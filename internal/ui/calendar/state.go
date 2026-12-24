@@ -492,9 +492,3 @@ func (v *View) ShowDate(date components.Date) { v.commit(func() { v.showDate(dat
 func (v *View) ShowToday() { v.ShowDate(v.today()) }
 
 func (v *View) ChangePeriod(count int) { v.ShowDate(v.period.Kind().shift(v.anchor, count)) }
-
-// showsToday is true on a weekend for the work week just ended.
-func (v *View) showsToday() bool {
-	current, ok := v.period.Containing(v.today(), v.period.FirstWeekday())
-	return ok && current.Start() == v.period.Start()
-}

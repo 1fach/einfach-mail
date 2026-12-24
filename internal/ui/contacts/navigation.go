@@ -9,7 +9,13 @@ import (
 	"einfach-mail/internal/ui/theme"
 )
 
-const jumpButtonHeight float32 = 28
+const (
+	jumpButtonWidth  float32 = 28
+	jumpButtonHeight float32 = 26
+	// jumpRowGap is the space between rows of letters. The design's cells sit on
+	// a 32 px pitch both ways.
+	jumpRowGap float32 = 6
+)
 
 // BuildNavigation has no action to create a contact: the address book is read
 // only. Its one row is the whole list, with the count once the contacts are
@@ -54,13 +60,13 @@ func (v *View) buildJumpIndex() {
 	ui.Row().Key("contacts-jump-heading").
 		Style(s.Padding(theme.SpaceXS, theme.SpaceM, theme.SpaceS, theme.SpaceM)).
 		Children(func() {
-			ui.Text(jumpToLabel).Style(s.FontSize(theme.Caption), s.FontWeight(s.Bold), s.TextColor(p.TextSubtle))
+			ui.Text(jumpToLabel).Style(s.FontSize(theme.Caption), s.FontWeight(s.Semibold), s.TextColor(p.TextSubtle))
 		})
 	ui.Column().Key("contacts-jump-index").Role(ui.RoleGroup).Label(jumpToLabel).
-		Style(s.Gap(theme.SpaceXS)).
+		Style(s.Gap(jumpRowGap)).
 		Children(func() {
 			for _, row := range jumpRows {
-				ui.Row().Style(s.Gap(theme.SpaceXXS)).Children(func() {
+				ui.Row().Style(s.Gap(theme.SpaceXS)).Children(func() {
 					for _, letter := range row {
 						v.buildJumpLetter(letter)
 					}
@@ -80,7 +86,7 @@ func (v *View) buildJumpLetter(letter string) {
 		Disabled(empty.Get).
 		OnClick(v.leaving(func() { v.jump(letter) })).
 		Style(
-			s.Grow(1), s.Basis(0), s.Height(theme.Length(jumpButtonHeight)), s.Radius(theme.RadiusXS),
+			s.Width(theme.Length(jumpButtonWidth)), s.MinWidth(0), s.Height(theme.Length(jumpButtonHeight)), s.Radius(theme.RadiusXS),
 			s.Align(s.Center), s.Justify(s.Center),
 			s.Hover(s.Background(p.ListHover)),
 			s.When(active.Get, s.Background(p.ListActive)),

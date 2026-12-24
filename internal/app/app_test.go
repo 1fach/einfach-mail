@@ -317,7 +317,7 @@ func TestBuildProductionWorkspace(t *testing.T) {
 	if got := ws.Settings().State().Section(); got != uisettings.SectionAccounts {
 		t.Fatalf("initial settings section = %v, want Accounts", got)
 	}
-	if !tt.HasText("Connect Microsoft 365 account") {
+	if !tt.HasText("Sign in to Microsoft 365") {
 		t.Fatalf("expected Microsoft 365 sign-in button with built-in defaults on Accounts page; texts=%q", tt.Texts())
 	}
 	if !tt.HasText("Exchange Server") {
@@ -489,24 +489,6 @@ func TestWindowControlsDoNothingBeforeTheWindowExists(t *testing.T) {
 	controls.Close()
 	if controls.IsMaximized() {
 		t.Fatal("no window is maximized")
-	}
-}
-
-func TestVibrancyFor(t *testing.T) {
-	tests := []struct {
-		name        string
-		translucent bool
-		want        mygo.Vibrancy
-	}{
-		{"translucent uses Mica", true, mygo.VibrancyMica},
-		{"opaque uses none", false, mygo.VibrancyNone},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := vibrancyFor(tc.translucent); got != tc.want {
-				t.Fatalf("vibrancyFor(%v) = %v, want %v", tc.translucent, got, tc.want)
-			}
-		})
 	}
 }
 

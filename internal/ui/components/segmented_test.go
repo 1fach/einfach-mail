@@ -195,3 +195,45 @@ func TestPillSegmentedWithoutASelectionBindingStillBuilds(t *testing.T) {
 		t.Error("the first segment should read as chosen without a binding")
 	}
 }
+
+func TestPillSegmentedLabelsKeepTheirWidthInANarrowColumn(t *testing.T) {
+	labels := []string{"Day", "Week", "Month", "Agenda"}
+	widths := func(column float32) []float32 {
+		view := func() {
+			segments := make([]PillSegment, len(labels))
+			for i, l := range labels {
+				segments[i] = PillSegment{Label: l}
+			}
+			ui.Column().Style(s.Width(column), s.Padding(theme.SpaceXL)).Children(func() {
+				PillSegmented(PillSegmentedSpec{ID: "range", Label: "Range", Segments: Fixed(segments)})
+			})
+		}
+		tt := newTester(t, view, 800, 300)
+		got := make([]float32, len(labels))
+		for i, l := range labels {
+			got[i] = radio(t, tt, l).Bounds.W
+		}
+		return got
+	}
+	roomy := widths(600)
+	for i, got := range widths(160) {
+		if got < roomy[i]-0.01 {
+			t.Errorf("segment %q is %v px wide in a narrow column, %v px when it fits", labels[i], got, roomy[i])
+		}
+	}
+}
+
+func TestPillSegmentedEqualWidthSegmentsAreAnOption(t *testing.T) {
+	view := func() {
+		segments := []PillSegment{{Label: "Basic"}, {Label: "NTLM"}, {Label: "Bearer"}}
+		ui.Column().Style(s.Padding(theme.SpaceXL)).Children(func() {
+			PillSegmented(PillSegmentedSpec{ID: "auth", Label: "Auth", Hug: true, SegmentWidth: 96, Segments: Fixed(segments)})
+		})
+	}
+	tt := newTester(t, view, 600, 300)
+	for _, l := range []string{"Basic", "NTLM", "Bearer"} {
+		if got := radio(t, tt, l).Bounds.W; got != 96 {
+			t.Errorf("segment %q is %v px wide, want the shared 96", l, got)
+		}
+	}
+}

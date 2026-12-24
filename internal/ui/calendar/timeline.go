@@ -46,7 +46,7 @@ func newTimeLayout(spans []eventSpan, days []dayColumn) timeLayout {
 				allDay++
 			}
 		}
-		layout.allDayRows = max(layout.allDayRows, allDay)
+		layout.allDayRows = max(layout.allDayRows, min(allDay, maxAllDayRows))
 		layout.placements = append(layout.placements, dayPlacements...)
 	}
 	return layout

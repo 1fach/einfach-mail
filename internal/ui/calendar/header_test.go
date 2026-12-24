@@ -8,7 +8,9 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"einfach-mail/internal/application/applicationtest"
 	domainaccount "einfach-mail/internal/domain/account"
+	"einfach-mail/internal/ui/components"
 	"einfach-mail/internal/ui/theme"
 )
 
@@ -21,7 +23,7 @@ var headerControls = []struct {
 	{ui.RoleButton, "Go to today"},
 	{ui.RoleButton, "Previous week"},
 	{ui.RoleButton, "Next week"},
-	{ui.RoleHeading, "Jan 7 – 13, 2030"},
+	{ui.RoleHeading, "January 7 – 13, 2030"},
 	{ui.RoleRadioGroup, "Calendar period"},
 	{ui.RoleToggleButton, "Grid"},
 	{ui.RoleToggleButton, "Agenda"},
@@ -32,12 +34,13 @@ func TestHeaderIsOneStripOfToggleTodayStepRangeSwitchersAndSync(t *testing.T) {
 	h := newHarness(t, domainaccount.FullCalendarCapabilities(), nil)
 	h.waitSynced()
 
+	// The strip starts at the top of the pane and ends in a 1 px line.
+	center := (theme.PaneHeaderHeight - 1) / 2
 	previous := float32(-1)
 	for _, control := range headerControls {
 		info := h.mustHave(control.role, control.name)
-		mid := info.Bounds.Y + info.Bounds.H/2
-		if mid < 0 || mid > theme.PaneHeaderHeight {
-			t.Errorf("%q is centered at y=%v, outside the %v px header strip", control.name, mid, theme.PaneHeaderHeight)
+		if mid := info.Bounds.Y + info.Bounds.H/2; mid < center-1 || mid > center+1 {
+			t.Errorf("%q is centered at y=%v, want %v in the header strip", control.name, mid, center)
 		}
 		if info.Bounds.X < previous {
 			t.Errorf("%q starts at x=%v, left of the control before it (x=%v)", control.name, info.Bounds.X, previous)
@@ -58,25 +61,11 @@ func TestHeaderIsOneStripOfToggleTodayStepRangeSwitchersAndSync(t *testing.T) {
 	}
 }
 
-func TestHeaderControlsAreCentredInTheStrip(t *testing.T) {
-	h := newHarness(t, domainaccount.FullCalendarCapabilities(), nil)
-	h.waitSynced()
-
-	// The strip starts at the top of the pane and ends in a 1 px line.
-	want := (theme.PaneHeaderHeight - 1) / 2
-	for _, control := range headerControls {
-		b := h.mustHave(control.role, control.name).Bounds
-		if mid := b.Y + b.H/2; mid < want-1 || mid > want+1 {
-			t.Errorf("%q is centered at y=%v, want %v", control.name, mid, want)
-		}
-	}
-}
-
 func TestHeaderRangeNamesThePeriodOnceWithItsZoneAsTheDescription(t *testing.T) {
 	h := newHarness(t, domainaccount.FullCalendarCapabilities(), nil)
 	h.waitSynced()
 
-	title := h.mustHave(ui.RoleHeading, "Jan 7 – 13, 2030")
+	title := h.mustHave(ui.RoleHeading, "January 7 – 13, 2030")
 	if title.Description != "Times in UTC" {
 		t.Errorf("the range describes %q, want the zone its times are in", title.Description)
 	}
@@ -111,7 +100,7 @@ func TestSidebarKeepsOnlyNewEventTheMonthAndTheCalendarList(t *testing.T) {
 	if got := h.countRoles(ui.RoleRadioGroup, "Calendar layout"); got != 0 {
 		t.Errorf("%d layout radio groups, want none: the header toggles the layout", got)
 	}
-	h.mustHave(ui.RoleButton, "New event…")
+	h.mustHave(ui.RoleButton, "New event")
 	h.mustHave(ui.RoleGroup, "Mini calendar")
 	h.mustHave(ui.RoleGroup, "Calendars")
 	if got := countTexts(h.tt.Texts(), "Read-only"); got != 2 {
@@ -119,17 +108,18 @@ func TestSidebarKeepsOnlyNewEventTheMonthAndTheCalendarList(t *testing.T) {
 	}
 }
 
-func TestTodayIsDisabledOnlyWhileThePeriodShowsToday(t *testing.T) {
+func TestTodayStaysEnabledAndBringsBackTheWeekThatHoldsIt(t *testing.T) {
 	h := newHarness(t, domainaccount.FullCalendarCapabilities(), nil)
 	h.waitSynced()
-	if !h.mustHave(ui.RoleButton, "Go to today").Disabled {
-		t.Fatal("Today is enabled in the week that holds today")
+	if h.mustHave(ui.RoleButton, "Go to today").Disabled {
+		t.Fatal("Today is disabled in the week that holds today")
 	}
 	h.click("Next week")
 	h.waitSynced()
-	if h.mustHave(ui.RoleButton, "Go to today").Disabled {
-		t.Fatal("Today is disabled in another week")
-	}
+	h.mustHave(ui.RoleHeading, "January 14 – 20, 2030")
+	h.click("Go to today")
+	h.waitSynced()
+	h.mustHave(ui.RoleHeading, "January 7 – 13, 2030")
 }
 
 func countTexts(texts []string, want string) int {
@@ -253,9 +243,10 @@ func TestSyncButtonTurnsAndIsDisabledWhileLoading(t *testing.T) {
 
 func (h *harness) pixelsOf(r ui.Rect) []byte {
 	var out []byte
+	img := h.tt.Image()
 	for y := r.Y; y < r.Y+r.H; y += 2 {
 		for x := r.X; x < r.X+r.W; x += 2 {
-			p := h.pixelAt(x, y)
+			p := pixelOf(img, x, y)
 			out = append(out, p.R, p.G, p.B)
 		}
 	}
@@ -294,4 +285,23 @@ func overlap(a, b ui.Rect) float32 {
 		return 0
 	}
 	return w * height
+}
+
+func TestRangeTitleNamesTheYearOnBothEndsWhenTheRangeCrossesIt(t *testing.T) {
+	account := applicationtest.AccountID("calendar")
+	for _, tc := range []struct {
+		kind  PeriodKind
+		start components.Date
+		want  string
+	}{
+		{PeriodWeek, date(2029, time.December, 31), "December 31, 2029 – January 6, 2030"},
+		{PeriodWeek, date(2030, time.January, 28), "January 28 – February 3, 2030"},
+		{PeriodWeek, date(2030, time.January, 7), "January 7 – 13, 2030"},
+		{PeriodDay, date(2030, time.January, 9), "January 9, 2030"},
+	} {
+		got := periodRangeLabel(periodForZone(tc.kind, account, tc.start, time.UTC, time.Monday))
+		if got != tc.want {
+			t.Errorf("%v from %v reads %q, want %q", tc.kind, tc.start, got, tc.want)
+		}
+	}
 }

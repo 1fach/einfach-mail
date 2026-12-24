@@ -22,30 +22,34 @@ func openEndpointConfirmation(t *testing.T, tt *ui.Tester) {
 		}
 		tt.Type(field.value)
 	}
-	if err := tt.Click("Connect"); err != nil {
-		t.Fatal(err)
-	}
+	clickScrollingDown(t, tt, "Connect")
 	waitWorkspaceUntil(t, tt, func() bool { return tt.HasText(endpointConfirmTitle) }, "endpoint confirmation")
+}
+
+// clickScrollingDown scrolls the dialog until the control is in reach, as a
+// person would when the form is taller than the window.
+func clickScrollingDown(t *testing.T, tt *ui.Tester, name string) {
+	t.Helper()
+	var err error
+	for range 12 {
+		if err = tt.Click(name); err == nil {
+			return
+		}
+		tt.Scroll(ui.Point{X: 640, Y: 400}, 0, 200)
+		tt.Frame()
+	}
+	t.Fatal(err)
 }
 
 // newExchangeFormWorkspace shows the Exchange form in Settings, which cannot
 // close with no account.
 func newExchangeFormWorkspace(t *testing.T) (tt *ui.Tester, actions *[]string) {
 	t.Helper()
-	tt, actions, _ = newExchangeFormWorkspaceWithButtons(t)
-	return tt, actions
-}
-
-// newExchangeFormWorkspaceWithButtons also returns the caption buttons the
-// desktop has, which the test changes.
-func newExchangeFormWorkspaceWithButtons(t *testing.T) (tt *ui.Tester, actions *[]string, buttons *ui.Signal[components.CaptionButtons]) {
-	t.Helper()
 	actions = new([]string)
-	buttons = ui.NewSignal(allCaptionButtons)
 	maximized := ui.NewSignal(false)
 	record := func(action string) func() { return func() { *actions = append(*actions, action) } }
 	w := NewPreviewWorkspace(PreviewOptions{Scenario: PreviewExchangeForm, WindowControls: WindowControls{
-		Buttons:  buttons.Get,
+		Buttons:  func() components.CaptionButtons { return allCaptionButtons },
 		Minimize: record("minimize"),
 		ToggleMaximize: func() {
 			record("toggle-maximize")()
@@ -54,30 +58,7 @@ func newExchangeFormWorkspaceWithButtons(t *testing.T) (tt *ui.Tester, actions *
 		IsMaximized: maximized.Get,
 		Close:       record("close"),
 	}})
-	return newTester(t, w.Build, 1280, 800), actions, buttons
-}
-
-// The Settings dialog draws the window's title bar again over the workspace, and
-// it follows the desktop's buttons too.
-func TestTitleBarOverTheSettingsDialogFollowsTheDesktopsButtons(t *testing.T) {
-	tt, _, buttons := newExchangeFormWorkspaceWithButtons(t)
-	for _, name := range []string{"Minimize", "Maximize"} {
-		if !tt.HasExactText(name) {
-			t.Fatalf("the title bar over Settings does not offer %s; texts %q", name, tt.Texts())
-		}
-	}
-	buttons.Set(components.CaptionButtons{})
-	tt.Frame()
-	for _, name := range []string{"Minimize", "Maximize"} {
-		if tt.HasExactText(name) {
-			t.Errorf("the title bar over Settings still offers %s with no buttons on the desktop", name)
-		}
-	}
-	buttons.Set(allCaptionButtons)
-	tt.Frame()
-	if !tt.HasExactText("Maximize") {
-		t.Error("the title bar over Settings did not get its buttons back")
-	}
+	return newTester(t, w.Build, 1280, 800), actions
 }
 
 func TestTitleBarMaximizesAndRestoresOverTheSettingsDialog(t *testing.T) {

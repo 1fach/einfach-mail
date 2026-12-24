@@ -49,3 +49,18 @@ func (s *windowButtonsState) follow(win interface{ Update(fn func()) }, desktop 
 		win.Update(func() { s.Set(buttons) })
 	})
 }
+
+// buttonsWindow is a window whose title bar draws the desktop's buttons.
+type buttonsWindow interface {
+	Update(fn func())
+	OnClosed(fn func()) (off func())
+}
+
+// openFollowingDesktop opens a window whose title bar has the desktop's
+// buttons from its first frame and follows them until the window closes.
+func openFollowingDesktop[W buttonsWindow](buttons *windowButtonsState, desktop desktopButtons, open func() W) W {
+	buttons.sync(desktop)
+	win := open()
+	win.OnClosed(buttons.follow(win, desktop))
+	return win
+}

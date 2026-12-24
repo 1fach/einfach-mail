@@ -76,6 +76,9 @@ type View struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 
+	// navMode is how the sidebar shows, set once by BuildContent.
+	navMode func() components.NavigationMode
+
 	rowFocus  components.FocusGroup[string]
 	backFocus components.FocusTarget
 

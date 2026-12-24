@@ -82,6 +82,10 @@ type GlassPillOptions struct {
 	// button and the arrow keys stay with the page, as where the arrows page
 	// through attachments.
 	Plain bool
+	// Segmented draws the pill as the design's icon switch: a flat track with
+	// the active button raised on it, in place of the glass pill with rules
+	// between its buttons.
+	Segmented bool
 }
 
 // GlassPillGroup is a toolbar named label, hidden while it has no actions. It
@@ -111,6 +115,9 @@ func GlassPillGroupWith(id, label string, opts GlassPillOptions, actions func() 
 	if opts.Compact {
 		gap, shadow = s.Gap(compactPillGap), s.Shadow(s.BoxShadow{Y: 2, Blur: 8, Color: p.ShadowAmbient})
 		button = compactButton
+	}
+	if opts.Segmented {
+		return segmentedIconSwitch(id, label, actions)
 	}
 	build := ui.Toolbar
 	if opts.Plain {
@@ -149,7 +156,7 @@ func compactButton(action func() GlassPillAction) {
 		s.Width(theme.Length(theme.ControlHeight)), s.Height(theme.Length(theme.ControlHeight)),
 		s.Radius(theme.RadiusControl),
 	)
-	iconButton(action, size, theme.IconS)
+	iconButton(action, size, theme.IconS, activeGlass(theme.Of()))
 }
 
 // GlassIconButton is a button for the inside of a glass pill.
@@ -169,23 +176,30 @@ func glassButton(action func() GlassPillAction, solo func() bool) ui.Element {
 			return s.Of()
 		}))
 	}
-	return iconButton(action, size, glassGlyphSize)
+	return iconButton(action, size, glassGlyphSize, activeGlass(theme.Of()))
 }
 
 // ToolbarIconButton is a standalone icon button for a pane header: a square
 // with no surface of its own at rest. Inside a glass pill use [GlassIconButton].
 // glyph is the icon's size in pixels at the usual text size.
 func ToolbarIconButton(action func() GlassPillAction, glyph float32) ui.Element {
+	return GhostIconButton(action, toolbarButtonSize, glyph)
+}
+
+// GhostIconButton is [ToolbarIconButton] of another side, such as the 28 px
+// buttons of a month header or a details panel. side and glyph are in pixels at
+// the usual text size.
+func GhostIconButton(action func() GlassPillAction, side, glyph float32) ui.Element {
 	size := s.Of(
-		s.Width(theme.Length(toolbarButtonSize)), s.Height(theme.Length(toolbarButtonSize)),
+		s.Width(theme.Length(side)), s.Height(theme.Length(side)),
 		s.Radius(theme.RadiusControl),
 	)
-	return iconButton(action, size, glyph)
+	return iconButton(action, size, glyph, activeGlass(theme.Of()))
 }
 
 // iconButton is the button of [GlassIconButton] and [ToolbarIconButton], which
-// differ in their size and corners.
-func iconButton(action func() GlassPillAction, size s.Attr, glyph float32) ui.Element {
+// differ in their size, corners and the look of the active one.
+func iconButton(action func() GlassPillAction, size s.Attr, glyph float32, activeLook s.Attr) ui.Element {
 	p := theme.Of()
 	fixed := ui.Untrack(action)
 	active := func() bool { return action().Active }
@@ -206,7 +220,7 @@ func iconButton(action func() GlassPillAction, size s.Attr, glyph float32) ui.El
 			size, s.NoShrink(true), s.Padding(0),
 			s.TextColor(p.TextMuted),
 			s.Hover(s.Background(p.ListHover), s.TextColor(p.Text)),
-			s.When(active, activeGlass(p)),
+			s.When(active, activeLook),
 			s.Pressed(s.Background(p.Active), s.TextColor(p.Text)),
 			s.Disabled(s.Background(s.Transparent), s.TextColor(p.TextDisabled)),
 		).
@@ -263,4 +277,27 @@ func glassText(action func() GlassPillAction) ui.Element {
 func glassLabel(action func() GlassPillAction) {
 	glassText(action).Key(ui.Untrack(action).ID).
 		Style(s.Padding(0, theme.SpaceXS), s.TextColor(theme.Of().Text))
+}
+
+// segmentedIconSwitch is the track of [GlassPillOptions.Segmented]. It keeps
+// the toolbar and toggle button roles of the glass pill.
+func segmentedIconSwitch(id, label string, actions func() []GlassPillAction) ui.Element {
+	p := theme.Of()
+	size := s.Of(
+		s.Width(theme.Length(pillIconSegmentWidth)), s.Height(theme.Length(theme.ControlHeightSmall)),
+		s.Radius(theme.RadiusPill),
+	)
+	return ui.Toolbar(func() {
+		eachItem(actions, GlassPillAction.id, func(action func() GlassPillAction) {
+			iconButton(action, size, pillIconSize, raisedPill(p))
+		})
+	}).
+		Key(id).
+		Label(label).
+		Hidden(func() bool { return len(get(actions)) == 0 }).
+		Style(
+			s.Height(theme.Length(theme.ControlHeight)), s.Align(s.Center),
+			s.Gap(pillSegmentGap), s.Padding(pillTrackPadding), s.Radius(theme.RadiusPill),
+			s.Background(p.Active),
+		)
 }

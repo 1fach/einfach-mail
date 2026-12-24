@@ -77,12 +77,22 @@ Apply these skills in `.agents/skills/` (also linked in `.claude/skills/`) as ap
 
 ## Verification commands
 
-Run from the worktree root before committing or reporting completion:
+Run the local gate from the worktree root while you work and before you commit or report completion:
+
+```sh
+scripts/check-linux-local.sh
+```
+
+It compares the working tree with the merge base of `HEAD` and `origin/main`. Shell syntax, build, vet, `mygo vet`, import boundaries, both sync checks and the pure-Go tests always run in full. Race tests run only for the packages with a changed file and the packages that depend on them. The everystate models run only when `formal/` or `scripts/check-everystate.sh` changed. Each stage prints how long it took, and the last line says whether the run was full or affected-only.
+
+The gate runs everything when `go.mod`, `go.sum` or the gate script changed, when `origin/main` is missing, or when a changed path maps to no package. `scripts/check-linux-local.sh --plan` prints the scope and exits.
+
+Run `scripts/check-linux-local.sh --all` once before a release. A gate that ends with `PASSED (full run ...)` already ran everything. These are the commands behind the stages:
 
 ```sh
 CGO_ENABLED=0 go build ./...
 CGO_ENABLED=0 go vet ./...
-CGO_ENABLED=0 go test ./...
-go test -race ./...
+CGO_ENABLED=0 go test -count=1 ./...
+go test -race -count=1 ./...
 go tool mygo vet .
 ```

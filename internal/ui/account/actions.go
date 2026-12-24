@@ -42,8 +42,15 @@ func (v *View) StartRestore() {
 	}()
 }
 
+// ConnectMicrosoft365 closes the Exchange form once the sign-in starts, so a
+// password or bearer token typed there is gone before the browser opens and
+// does not come back after a cancel or a failure.
 func (v *View) ConnectMicrosoft365() {
-	v.commit(func() { v.beginConnect(appaccount.Microsoft365ConnectionRequest()) })
+	v.commit(func() {
+		if v.beginConnect(appaccount.Microsoft365ConnectionRequest()) {
+			v.wipeAndCloseEwsForm()
+		}
+	})
 }
 
 func (v *View) CancelConnect() {
@@ -97,6 +104,17 @@ func (v *View) wipeAndCloseEwsForm() {
 		v.ewsForm.secretSession++
 		v.ewsForm = nil
 	}
+}
+
+// chooseEwsAuthScheme keeps the secret between Basic and NTLM, which both take a
+// password. Bearer takes a token instead, so a secret typed for the other kind
+// is dropped rather than sent as the wrong one.
+func (v *View) chooseEwsAuthScheme(f *EwsFormState, scheme appaccount.EwsAuthScheme) {
+	if (f.AuthScheme == appaccount.EwsAuthBearer) != (scheme == appaccount.EwsAuthBearer) {
+		f.Password = ""
+		f.inputs.password.Set("")
+	}
+	f.AuthScheme = scheme
 }
 
 func (v *View) cancelDiscoveryInFlight() {
@@ -329,9 +347,10 @@ func (v *View) allowsConnect() bool {
 		(v.status.Kind == StatusFailed && v.status.SavedCredentialState == CredentialAbsent)
 }
 
-func (v *View) beginConnect(req appaccount.ConnectionRequest) {
+// beginConnect reports whether it started the sign-in.
+func (v *View) beginConnect(req appaccount.ConnectionRequest) bool {
 	if v.services.Workflow == nil || v.busy || !v.allowsConnect() {
-		return
+		return false
 	}
 	workflow := v.services.Workflow
 	cancellation := appaccount.NewOperationCancellation()
@@ -361,6 +380,7 @@ func (v *View) beginConnect(req appaccount.ConnectionRequest) {
 			v.status = Status{Kind: StatusConnected, Account: &acc}
 		})
 	}()
+	return true
 }
 
 func (v *View) PreparePermissionReview(request appaccount.PermissionRequest) {

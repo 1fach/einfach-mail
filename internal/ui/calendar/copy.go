@@ -16,10 +16,21 @@ const (
 	utcFallbackMessage        = "The system time zone is unavailable. Timed events are shown in UTC."
 	untitledEvent             = "(No title)"
 	newEventLabel             = "New event…"
+	newEventButtonLabel       = "New event"
 	permissionReview          = "Review calendar access…"
 	permissionNote            = "Einfach Mail needs permission to change your calendar. Try again after the review."
 	permissionUnavailableNote = "Check that this account is allowed to change events on this calendar."
 )
+
+// creationButtonLabel is the sidebar button, which has no ellipsis for a new
+// event as the design draws it. The other states keep the menu's labels.
+func creationButtonLabel(pending domaincalendar.PendingEventCreation, hasPending bool) string {
+	if !hasPending {
+		return newEventButtonLabel
+	}
+	label, _ := creationAction(pending, hasPending)
+	return label
+}
 
 func creationAction(pending domaincalendar.PendingEventCreation, hasPending bool) (button, title string) {
 	switch {
@@ -81,11 +92,13 @@ func periodRangeLabel(p CalendarPeriod) string {
 	s, e := noonUTC(start), noonUTC(last)
 	switch {
 	case start == last:
-		return s.Format("Jan 2, 2006")
+		return s.Format("January 2, 2006")
+	case start.Year != last.Year:
+		return s.Format("January 2, 2006") + " – " + e.Format("January 2, 2006")
 	case start.Month == last.Month:
-		return fmt.Sprintf("%s – %d, %d", s.Format("Jan 2"), last.Day, last.Year)
+		return fmt.Sprintf("%s – %d, %d", s.Format("January 2"), last.Day, last.Year)
 	default:
-		return s.Format("Jan 2") + " – " + e.Format("Jan 2, 2006")
+		return s.Format("January 2") + " – " + e.Format("January 2, 2006")
 	}
 }
 

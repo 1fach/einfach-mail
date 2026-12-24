@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 
 	mygostyle "github.com/egoist/mygo/style"
@@ -81,7 +82,7 @@ var textScreens = []textScreen{
 	{name: "calendar-month-overflow", scenario: workspace.PreviewFullAccess, dest: workspace.DestinationCalendar,
 		clicks: []string{"Month", "+4 more"}, ready: "Quarterly Planning", layer: true, pageReady: "Architecture Sync"},
 	{name: "calendar-composer", scenario: workspace.PreviewFullAccess, dest: workspace.DestinationCalendar,
-		clicks: []string{"New event…"}, ready: "New calendar event", layer: true, footer: "Cancel"},
+		clicks: []string{"New event"}, ready: "New calendar event", layer: true, footer: "Cancel"},
 	{name: "calendar-meeting-details", scenario: workspace.PreviewFullAccess, dest: workspace.DestinationCalendar,
 		clicks: []string{"Agenda", "Project Kickoff"}, ready: "Casey Lane"},
 	{name: "calendar-invitation-details", scenario: workspace.PreviewFullAccess, dest: workspace.DestinationCalendar,
@@ -131,6 +132,22 @@ type textScreenView struct {
 	rules  map[string]bool
 	footer string
 	dialog bool
+	// nodes is the access tree of a frozen view.
+	nodes []ui.AccessInfo
+}
+
+// freeze keeps the access tree of a view that the checks only read. Building it
+// takes a whole layout pass, and a check reads it once for each text.
+func (v *textScreenView) freeze() *textScreenView {
+	v.nodes = v.Tester.AccessAll()
+	return v
+}
+
+func (v *textScreenView) AccessAll() []ui.AccessInfo {
+	if v.nodes != nil {
+		return v.nodes
+	}
+	return v.Tester.AccessAll()
 }
 
 func openTextScreen(t *testing.T, s textScreen, size windowSize, scale float32) *textScreenView {
@@ -155,6 +172,9 @@ func openTextScreen(t *testing.T, s textScreen, size windowSize, scale float32) 
 // drawer.
 func ruleLabels(t *testing.T, s textScreen) map[string]bool {
 	t.Helper()
+	if cached, ok := ruleLabelsByScreen.Load(s.name); ok {
+		return cached.(map[string]bool)
+	}
 	page := s
 	if s.layer {
 		page.clicks = s.clicks[:len(s.clicks)-1]
@@ -177,8 +197,14 @@ func ruleLabels(t *testing.T, s textScreen) map[string]bool {
 			rules[a.Name] = true
 		}
 	}
-	return rules
+	cached, _ := ruleLabelsByScreen.LoadOrStore(s.name, rules)
+	return cached.(map[string]bool)
 }
+
+// ruleLabelsByScreen holds the labels ruleLabels found for each screen. They
+// do not depend on the window size or the text scale, and finding them takes a
+// workspace of its own. Nothing writes to a stored map.
+var ruleLabelsByScreen sync.Map
 
 // driveTextScreen returns, for a screen with a layer, the texts drawn before the
 // last click.
@@ -401,10 +427,10 @@ func TestTextScaleFollowsTheDesktopWhileTheAppRuns(t *testing.T) {
 func TestTextScaleKeepsEveryScreenReadable(t *testing.T) {
 	for _, s := range textScreens {
 		for _, size := range textScaleWindows {
-			base := openTextScreen(t, s, size, 1)
+			base := openTextScreen(t, s, size, 1).freeze()
 			for _, scale := range textScales {
 				t.Run(fmt.Sprintf("%s/%s/%vx", s.name, size.name, scale), func(t *testing.T) {
-					tt := openTextScreen(t, s, size, scale)
+					tt := openTextScreen(t, s, size, scale).freeze()
 					if s.layer && len(tt.layerTexts()) == 0 {
 						t.Fatalf("%s drew no text over the screen", s.name)
 					}

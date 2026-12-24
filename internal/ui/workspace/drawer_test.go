@@ -210,7 +210,7 @@ func TestDialogFromTheDrawerKeepsTheKeyboardWhenPressed(t *testing.T) {
 	}{
 		{"new folder", DestinationMail, []string{rightClickPrefix + "Projects", "New folder…"}, "Folder name"},
 		{"rename folder", DestinationMail, []string{rightClickPrefix + "Projects", "Rename…"}, "Folder name"},
-		{"new event", DestinationCalendar, []string{"New event…"}, "Title"},
+		{"new event", DestinationCalendar, []string{"New event"}, "Title"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ui.TakeTurn(t)

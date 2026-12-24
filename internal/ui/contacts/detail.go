@@ -60,7 +60,7 @@ func (v *View) buildContact(id string) {
 	c := v.contact(id)
 	name := label(c)
 	p := theme.Of()
-	avatar := theme.Length(theme.AvatarXL)
+
 	ui.Column().Key("contact-"+id).
 		Style(
 			s.Width(s.Fill), s.MaxWidth(detailMaxWidth),
@@ -68,10 +68,9 @@ func (v *View) buildContact(id string) {
 		).
 		Children(func() {
 			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(theme.Length(identityGap))).Children(func() {
-				ui.Avatar(name, nil).
-					Style(s.Width(avatar), s.Height(avatar), s.Radius(theme.RadiusPill), s.NoShrink(true))
+				components.Avatar(name, theme.AvatarXL)
 				ui.Text(name).Role(ui.RoleHeading).Level(2).
-					Style(s.FontSize(theme.Title), s.FontWeight(s.Bold), s.TextColor(p.Text), s.Grow(1), s.MinWidth(0))
+					Style(s.FontSize(theme.Title), s.FontWeight(s.Semibold), s.TextColor(p.Text), s.Grow(1), s.MinWidth(0))
 			})
 			v.buildNewMailButton(primaryAddress(c))
 			v.buildAddresses(c.Addresses())
@@ -99,7 +98,7 @@ func (v *View) buildAddresses(addresses []domainmail.Recipient) {
 	p := theme.Of()
 	ui.Column().Key("contact-addresses-section").Style(s.Width(s.Fill), s.Gap(theme.SpaceS)).Children(func() {
 		ui.Text(addressesLabel).Role(ui.RoleHeading).Level(3).
-			Style(s.FontSize(theme.Caption), s.FontWeight(s.Bold), s.TextColor(p.TextSubtle))
+			Style(s.FontSize(theme.Caption), s.FontWeight(s.Semibold), s.TextColor(p.TextSubtle))
 		ui.Column().Key("contact-addresses").
 			Role(ui.RoleGroup).
 			Label(addressesLabel).
@@ -153,9 +152,9 @@ func (v *View) buildPrimaryPill() {
 	ui.Row().Key("contact-primary-pill").
 		Style(
 			s.Height(theme.Length(primaryPillSize)), s.NoShrink(true), s.Padding(0, theme.SpaceS, 0, theme.SpaceS),
-			s.Align(s.Center), s.Radius(theme.RadiusPill), s.Background(p.ListActive),
+			s.Align(s.Center), s.Radius(theme.RadiusPill), s.Background(p.AccentSoft),
 		).
 		Children(func() {
-			ui.Text(primaryLabel).Style(s.FontSize(theme.Length(primaryTextSize)), s.FontWeight(s.Bold), s.TextColor(p.TextAccent), s.SingleLine(true))
+			ui.Text(primaryLabel).Style(s.FontSize(theme.Length(primaryTextSize)), s.FontWeight(s.Semibold), s.TextColor(p.TextAccent), s.SingleLine(true))
 		})
 }

@@ -8,6 +8,7 @@ import (
 	domainaccount "einfach-mail/internal/domain/account"
 	domaincalendar "einfach-mail/internal/domain/calendar"
 	"einfach-mail/internal/ui/components"
+	"einfach-mail/internal/ui/icons"
 )
 
 // In the right-click menus a destructive item is red, comes last and always
@@ -21,6 +22,9 @@ const (
 	syncCalendarsLabel  = "Sync calendars"
 )
 
+// responseIcons are in responseActions order.
+var responseIcons = []*ui.SVG{icons.CheckCircle, icons.Question, icons.XCircle}
+
 const newEventDuration = (defaultEndMinute - defaultStartMinute) * time.Minute
 
 // buildEventMenu acts on its event and never on the selection, so a right-click
@@ -28,9 +32,10 @@ const newEventDuration = (defaultEndMinute - defaultStartMinute) * time.Minute
 // follow the same gates as the details panel.
 func (v *View) buildEventMenu(m *ui.Menu, event displayEvent) {
 	occurrence := event.event
-	m.Item(openDetailsLabel).ID("open-details").OnClick(func() {
-		v.selectEvent(event.key)
-	})
+	components.MenuItem(m, components.MenuItemSpec{
+		Label: openDetailsLabel, Icon: icons.Info,
+		OnClick: func() { v.selectEvent(event.key) },
+	}).ID("open-details")
 	switch {
 	case !occurrence.Reference().IsPrimaryCalendar():
 		return
@@ -46,15 +51,17 @@ func (v *View) buildOwnEventMenuItems(m *ui.Menu, event displayEvent) {
 	canEdit := v.supports(domainaccount.CalendarActionUpdateEvent)
 	canDelete := v.supports(domainaccount.CalendarActionDeleteEvent)
 	if canEdit {
-		m.Item(editEventLabel).ID("edit-event").Disabled(!enabled).OnClick(func() {
-			v.OpenEventComposer(event.event)
-		})
+		components.MenuItem(m, components.MenuItemSpec{
+			Label: editEventLabel, Icon: icons.Compose, Disabled: !enabled,
+			OnClick: func() { v.OpenEventComposer(event.event) },
+		}).ID("edit-event")
 	}
 	if canDelete {
 		m.Separator()
-		m.Item(deleteEventLabel).ID("delete-event").Danger().Disabled(!enabled).OnClick(func() {
-			v.openEventForDeletion(event)
-		})
+		components.MenuItem(m, components.MenuItemSpec{
+			Label: deleteEventLabel, Icon: icons.Trash, Danger: true, Disabled: !enabled,
+			OnClick: func() { v.openEventForDeletion(event) },
+		}).ID("delete-event")
 	}
 }
 
@@ -67,9 +74,10 @@ func (v *View) buildInvitationMenuItems(m *ui.Menu, event domaincalendar.Occurre
 	m.Separator()
 	enabled := v.canRespond(event)
 	for i, action := range responseActions {
-		m.Item(responseLabels[i]).ID("respond-" + responseLabels[i]).Disabled(!enabled).OnClick(func() {
-			v.OpenResponder(event, action)
-		})
+		components.MenuItem(m, components.MenuItemSpec{
+			Label: responseLabels[i], Icon: responseIcons[i], Disabled: !enabled,
+			OnClick: func() { v.OpenResponder(event, action) },
+		}).ID("respond-" + responseLabels[i])
 	}
 }
 
@@ -80,21 +88,25 @@ func (v *View) buildSlotMenu(m *ui.Menu, day components.Date, minute int) {
 	pending, hasPending := v.pendingCreation.Get()
 	label, _ := creationAction(pending, hasPending)
 	enabled := v.canCreate()
-	m.Item(label).ID("new-event").Disabled(!enabled).OnClick(func() {
-		v.openCreateComposerAt(day, minute, false)
-	})
+	components.MenuItem(m, components.MenuItemSpec{
+		Label: label, Icon: icons.Plus, Disabled: !enabled,
+		OnClick: func() { v.openCreateComposerAt(day, minute, false) },
+	}).ID("new-event")
 	if !hasPending && v.supports(domainaccount.CalendarActionWriteAllDayEvents) {
-		m.Item(newAllDayEventLabel).ID("new-all-day-event").Disabled(!enabled).OnClick(func() {
-			v.openCreateComposerAt(day, minute, true)
-		})
+		components.MenuItem(m, components.MenuItemSpec{
+			Label: newAllDayEventLabel, Icon: icons.Calendar, Disabled: !enabled,
+			OnClick: func() { v.openCreateComposerAt(day, minute, true) },
+		}).ID("new-all-day-event")
 	}
 	m.Separator()
-	m.Item(goToTodayMenuLabel).ID("go-to-today").Disabled(v.showsToday()).OnClick(func() {
-		v.ShowToday()
-	})
-	m.Item(syncCalendarsLabel).ID("sync-calendars").Disabled(v.status.active()).OnClick(func() {
-		v.syncOnRequest()
-	})
+	components.MenuItem(m, components.MenuItemSpec{
+		Label: goToTodayMenuLabel, Icon: icons.Calendar,
+		OnClick: v.ShowToday,
+	}).ID("go-to-today")
+	components.MenuItem(m, components.MenuItemSpec{
+		Label: syncCalendarsLabel, Icon: icons.Sync, Disabled: v.status.active(),
+		OnClick: v.syncOnRequest,
+	}).ID("sync-calendars")
 }
 
 const noSlotMinute = -1

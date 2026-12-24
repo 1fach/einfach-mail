@@ -224,7 +224,7 @@ func TestComposerOffersAllDayOnlyWithTheCapability(t *testing.T) {
 	} {
 		h := newHarness(t, tc.caps, nil)
 		h.waitSynced()
-		h.click("New event…")
+		h.click("New event")
 		h.mustHave(ui.RoleDialog, "")
 		if _, found := h.tt.AccessByRole(ui.RoleCheckBox, "All day"); found != tc.want {
 			t.Errorf("%s: All day toggle present = %v, want %v", name, found, tc.want)
@@ -241,7 +241,7 @@ func TestCreateAllDayEventFromTheComposer(t *testing.T) {
 		}
 	})
 	h.waitSynced()
-	h.click("New event…")
+	h.click("New event")
 	if _, found := h.tt.AccessByRole(ui.RoleGroup, "Starts time"); !found {
 		t.Fatal("a timed event does not ask for a start time")
 	}

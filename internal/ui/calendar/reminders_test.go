@@ -109,7 +109,7 @@ func TestComposerSendsTheReminderAndOnlineMeetingTheFormSpecifies(t *testing.T) 
 				}
 			})
 			h.waitSynced()
-			h.click("New event…")
+			h.click("New event")
 			h.waitMeetingSupport(meetingSupportAllowed)
 			tc.prepare(h)
 			h.cal.composer.subject = "Synthetic planning"
@@ -152,7 +152,7 @@ func TestComposerSaysWhyOnlineMeetingsAreUnavailable(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			h := newHarness(t, tc.caps, tc.prepare)
 			h.waitSynced()
-			h.click("New event…")
+			h.click("New event")
 			h.waitMeetingSupport(tc.want)
 			h.waitFor("note", func() bool { return h.tt.HasText(tc.note) })
 			if info := h.mustHave(ui.RoleCheckBox, "Online meeting"); !info.Disabled {
@@ -181,7 +181,7 @@ func TestComposerOffersRemindersAndOnlineMeetingsOnlyWithTheirCapabilities(t *te
 		t.Run(name, func(t *testing.T) {
 			h := newHarness(t, tc.caps, nil)
 			h.waitSynced()
-			h.click("New event…")
+			h.click("New event")
 			h.mustHave(ui.RoleDialog, "")
 			if _, found := h.tt.AccessByRole(ui.RoleCheckBox, "Online meeting"); found != tc.wantMeeting {
 				t.Errorf("Online meeting box present = %v, want %v", found, tc.wantMeeting)
@@ -217,7 +217,7 @@ func TestPolicyRefusalOfAnOnlineMeetingIsExplainedAndLeavesNothingPending(t *tes
 		}
 	})
 	h.waitSynced()
-	h.click("New event…")
+	h.click("New event")
 	h.waitMeetingSupport(meetingSupportAllowed)
 	h.clickCheckbox("Online meeting")
 	h.cal.composer.subject = "Synthetic planning"
@@ -243,7 +243,7 @@ func TestServerThatDeclinesTheOnlineMeetingStillCreatesTheEventAndSaysSo(t *test
 		}
 	})
 	h.waitSynced()
-	h.click("New event…")
+	h.click("New event")
 	h.waitMeetingSupport(meetingSupportAllowed)
 	h.clickCheckbox("Online meeting")
 	h.cal.composer.subject = "Synthetic planning"
@@ -406,7 +406,7 @@ func TestMeetingSupportCheckIsReadOnlyAndNeverWritesOrRetries(t *testing.T) {
 		h.provider.OnlineMeetingSupportErr = errors.New("synthetic failure")
 	})
 	h.waitSynced()
-	h.click("New event…")
+	h.click("New event")
 	h.waitMeetingSupport(meetingSupportFailed)
 	h.tt.Frame()
 	if got := h.provider.Count("CalendarOnlineMeetingSupport"); got != 1 {
@@ -454,7 +454,7 @@ func TestAllDayCreationOffersAndSendsTheReminderAndOnlineMeeting(t *testing.T) {
 		}
 	})
 	h.waitSynced()
-	h.click("New event…")
+	h.click("New event")
 	h.waitMeetingSupport(meetingSupportAllowed)
 	h.clickCheckbox("All day")
 	if !h.cal.composer.allDay {

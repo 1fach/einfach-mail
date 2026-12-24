@@ -85,7 +85,7 @@ func TestBannersThatNeedActionStayInlineAndHaveNoDismissButton(t *testing.T) {
 	t.Run("a saved creation of unknown outcome", func(t *testing.T) {
 		h := newHarness(t, domainaccount.FullCalendarCapabilities(), nil)
 		h.waitSynced()
-		h.click("New event…")
+		h.click("New event")
 		h.cal.composer.subject = "Synthetic retry"
 		h.provider.CreateFn = func(domaincalendar.EventCreation) (domaincalendar.Occurrence, error) {
 			return domaincalendar.Occurrence{}, appcalendar.ErrCreationOutcomeUnknown
@@ -154,7 +154,7 @@ func TestConfirmedWritesAnnounceWhenTheirDialogCloses(t *testing.T) {
 			}
 		})
 		h.waitSynced()
-		h.click("New event…")
+		h.click("New event")
 		h.cal.composer.subject = "Synthetic planning"
 		h.click("Create event")
 		h.waitFor("created", func() bool { return h.tt.HasText("Event created and saved to the calendar.") })
@@ -215,7 +215,7 @@ func TestUncertainWriteNeverAnnouncesSuccess(t *testing.T) {
 		}
 	})
 	h.waitSynced()
-	h.click("New event…")
+	h.click("New event")
 	h.cal.composer.subject = "Synthetic retry"
 	h.click("Create event")
 	h.waitFor("unresolved", func() bool { return h.tt.HasText("It's still unclear whether this event exists.") })
