@@ -1,0 +1,291 @@
+package account
+
+import (
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+
+	appaccount "einfach-mail/internal/application/account"
+	appshared "einfach-mail/internal/application/shared"
+	domainaccount "einfach-mail/internal/domain/account"
+)
+
+// stateFixture shows the Accounts body in a state the test sets.
+type stateFixture struct {
+	tt   *ui.Tester
+	view *View
+	acc  appaccount.ConnectedAccount
+}
+
+func newStateFixture(t *testing.T, hooks Hooks, set func(v *View, acc appaccount.ConnectedAccount)) *stateFixture {
+	t.Helper()
+	acc := syntheticAccount(appaccount.ProviderMicrosoftGraph, domainaccount.FullAccessCapabilities())
+	id := acc.Profile.ID()
+	view := NewView(Options{
+		SkipInitialRestore: true,
+		Services: Services{
+			Workflow:       appaccount.NewAccountWorkflow(&fakeProvider{savedID: &id}),
+			SessionFactory: &fakeRemover{},
+		},
+		Hooks: hooks,
+	})
+	tt := newTester(t, renderAccount(view), 1000, 800)
+	view.commit(func() { set(view, acc) })
+	tt.Frame()
+	return &stateFixture{tt: tt, view: view, acc: acc}
+}
+
+// within fails unless the text is drawn inside the group with the given name.
+func (f *stateFixture) within(t *testing.T, group, text string) {
+	t.Helper()
+	card, ok := f.tt.AccessByRole(ui.RoleGroup, group)
+	if !ok {
+		t.Fatalf("no %q card; texts %q", group, f.tt.Texts())
+	}
+	at, ok := f.tt.Find(text)
+	if !ok {
+		t.Fatalf("no %q on the page; texts %q", text, f.tt.Texts())
+	}
+	b := card.Bounds
+	if at.X < b.X || at.Y < b.Y || at.X+at.W > b.X+b.W || at.Y+at.H > b.Y+b.H {
+		t.Errorf("%q is drawn at %+v, outside the %q card %+v", text, at, group, b)
+	}
+}
+
+func (f *stateFixture) missing(t *testing.T, text string) {
+	t.Helper()
+	if f.tt.HasText(text) {
+		t.Errorf("%q is shown, want it hidden; texts %q", text, f.tt.Texts())
+	}
+}
+
+func connectedState(v *View, acc appaccount.ConnectedAccount) {
+	v.status = Status{Kind: StatusConnected, Account: &acc}
+}
+
+func TestEachMessageSitsInTheCardItIsAbout(t *testing.T) {
+	type state struct {
+		name, card, text string
+		hooks            Hooks
+		set              func(v *View, acc appaccount.ConnectedAccount)
+		hidden           []string
+	}
+	for _, c := range []state{
+		{
+			name: "a failed Microsoft 365 sign-in", card: "Microsoft 365",
+			text: OperationErrorMessage(appaccount.ErrSignInFailed),
+			set: func(v *View, _ appaccount.ConnectedAccount) {
+				v.status = Status{Kind: StatusFailed, Error: appaccount.ErrSignInFailed, Provider: appaccount.ProviderMicrosoftGraph}
+			},
+			hidden: []string{"Connecting to account…"},
+		},
+		{
+			name: "a saved sign-in that expired", card: "Saved sign-in",
+			text: OperationErrorMessage(appaccount.ErrSignInExpired),
+			set: func(v *View, _ appaccount.ConnectedAccount) {
+				v.status = Status{Kind: StatusFailed, Error: appaccount.ErrSignInExpired, SavedCredentialState: CredentialMayExist}
+			},
+		},
+		{
+			name: "a sign-out that left the saved sign-in", card: "Ada Example",
+			text: OperationErrorMessage(appshared.ErrCredentialStoreUnavailable),
+			set: func(v *View, acc appaccount.ConnectedAccount) {
+				v.status = Status{Kind: StatusSignOutFailed, Account: &acc, Error: appshared.ErrCredentialStoreUnavailable}
+			},
+		},
+		{
+			name: "a sign-out that an unresolved send blocks", card: "Ada Example",
+			text: CacheRemovalErrorMessage(appaccount.ErrPendingMailSend),
+			set: func(v *View, acc appaccount.ConnectedAccount) {
+				connectedState(v, acc)
+				v.cacheRemovalError = appaccount.ErrPendingMailSend
+			},
+		},
+		{
+			name: "a missing cache key", card: "Ada Example",
+			text:  CacheOpenErrorMessage(appshared.ErrCacheMissingEncryptionKey),
+			hooks: Hooks{CacheOpenError: func() error { return appshared.ErrCacheMissingEncryptionKey }},
+			set:   connectedState,
+		},
+		{
+			name: "the cache that opens", card: "Ada Example",
+			text:  "Opening account…",
+			hooks: Hooks{OpeningLabel: func() string { return "Opening account…" }},
+			set:   connectedState,
+		},
+		{
+			name: "a sign-out that runs", card: "Ada Example",
+			text: "Removing saved sign-in…",
+			set: func(v *View, acc appaccount.ConnectedAccount) {
+				v.status = Status{Kind: StatusSigningOut, Account: &acc}
+			},
+		},
+		{
+			name: "a saved sign-in that is removed", card: "Removing saved sign-in…",
+			text: "Removing saved sign-in…",
+			set:  func(v *View, _ appaccount.ConnectedAccount) { v.status = Status{Kind: StatusSigningOut} },
+		},
+		{
+			name: "a permission review that failed", card: "Permissions",
+			text: ReauthorizationErrorMessage(appaccount.ErrSignInCancelled),
+			set: func(v *View, acc appaccount.ConnectedAccount) {
+				request := appaccount.PermissionCurrent
+				v.status = Status{Kind: StatusReauthorizationFailed, Account: &acc, Error: appaccount.ErrSignInCancelled}
+				v.pendingPermissionReview = &request
+			},
+		},
+		{
+			name: "a permission review that waits for the browser", card: "Permissions",
+			text: "Waiting for Microsoft in your browser…",
+			set: func(v *View, acc appaccount.ConnectedAccount) {
+				v.status = Status{Kind: StatusReauthorizing, Account: &acc, Cancellation: appaccount.NewOperationCancellation()}
+			},
+		},
+		{
+			name: "a sign-in that waits for the browser", card: "Microsoft 365",
+			text: "Connecting to account…",
+			set: func(v *View, _ appaccount.ConnectedAccount) {
+				v.status = Status{
+					Kind: StatusConnecting, Provider: appaccount.ProviderMicrosoftGraph,
+					Cancellation: appaccount.NewOperationCancellation(),
+				}
+			},
+		},
+		{
+			name: "a Microsoft 365 setup that is missing", card: "Microsoft 365",
+			text: SetupIssueMissingClientID.Message(),
+			set: func(v *View, _ appaccount.ConnectedAccount) {
+				v.services.Microsoft365SetupIssue = SetupIssueMissingClientID
+			},
+		},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newStateFixture(t, c.hooks, c.set)
+			f.within(t, c.card, c.text)
+			if n := countText(f.tt, c.text); n != 1 {
+				t.Errorf("%q is said %d times, want once; texts %q", c.text, n, f.tt.Texts())
+			}
+		})
+	}
+}
+
+func countText(tt *ui.Tester, text string) int {
+	n := 0
+	for _, shown := range tt.Texts() {
+		if shown == text {
+			n++
+		}
+	}
+	return n
+}
+
+func TestNoBannerSitsAboveTheCards(t *testing.T) {
+	f := newStateFixture(t, Hooks{}, func(v *View, acc appaccount.ConnectedAccount) {
+		v.status = Status{Kind: StatusFailed, Error: appaccount.ErrSignInFailed, Provider: appaccount.ProviderMicrosoftGraph}
+	})
+	card, ok := f.tt.AccessByRole(ui.RoleGroup, "Microsoft 365")
+	if !ok {
+		t.Fatal("no Microsoft 365 card")
+	}
+	if alert, ok := f.tt.AccessByRole(ui.RoleAlert, OperationErrorMessage(appaccount.ErrSignInFailed)); !ok ||
+		alert.Bounds.Y < card.Bounds.Y {
+		t.Errorf("the error is not an alert inside the card: %+v ok=%v card=%+v", alert.Bounds, ok, card.Bounds)
+	}
+}
+
+func TestAConnectingSignInHidesTheOtherProviderAndOffersCancelOnItsCard(t *testing.T) {
+	f := newStateFixture(t, Hooks{}, func(v *View, _ appaccount.ConnectedAccount) {
+		v.status = Status{
+			Kind: StatusConnecting, Provider: appaccount.ProviderExchangeEws,
+			Cancellation: appaccount.NewOperationCancellation(),
+		}
+	})
+	f.within(t, "Exchange Server", "Cancel")
+	f.missing(t, "Microsoft 365")
+	if _, ok := f.tt.AccessByRole(ui.RoleButton, "Cancel sign-in"); !ok {
+		t.Error("the Cancel button has no accessible name that holds its text")
+	}
+}
+
+func TestFinishingASignInLeavesNothingToPress(t *testing.T) {
+	f := newStateFixture(t, Hooks{}, func(v *View, _ appaccount.ConnectedAccount) {
+		v.status = Status{Kind: StatusCancellingConnect, Provider: appaccount.ProviderMicrosoftGraph}
+	})
+	f.within(t, "Microsoft 365", "Finishing sign-in…")
+	f.missing(t, "Cancel")
+}
+
+func TestWhileAReviewRunsReviewAndSignOutAreGoneAndCancelIsInThePermissionsCard(t *testing.T) {
+	f := newStateFixture(t, Hooks{}, func(v *View, acc appaccount.ConnectedAccount) {
+		v.status = Status{Kind: StatusReauthorizing, Account: &acc, Cancellation: appaccount.NewOperationCancellation()}
+	})
+	f.within(t, "Permissions", "Cancel")
+	f.missing(t, "Review")
+	f.missing(t, "Sign out")
+}
+
+func TestAFailedReviewKeepsItsWayOutInTheCard(t *testing.T) {
+	f := newStateFixture(t, Hooks{}, func(v *View, acc appaccount.ConnectedAccount) {
+		request := appaccount.PermissionCurrent
+		v.status = Status{Kind: StatusReauthorizationFailed, Account: &acc, Error: appaccount.ErrSignInCancelled}
+		v.pendingPermissionReview = &request
+	})
+	f.within(t, "Permissions", "Continue to Microsoft")
+	f.within(t, "Permissions", "Cancel")
+	f.missing(t, "Sign out")
+}
+
+func TestASignInThatFailedInTheExchangeFormIsSaidInTheForm(t *testing.T) {
+	f := newStateFixture(t, Hooks{}, func(v *View, _ appaccount.ConnectedAccount) {
+		v.status = Status{Kind: StatusDisconnected}
+		v.OpenEwsForm()
+		v.status = Status{Kind: StatusFailed, Error: appshared.ErrAccessDenied, Provider: appaccount.ProviderExchangeEws}
+	})
+	message := OperationErrorMessage(appshared.ErrAccessDenied)
+	f.within(t, "Exchange Server", message)
+	form, _ := f.tt.Find(message)
+	submit, ok := f.tt.AccessByRole(ui.RoleButton, "Connect")
+	if !ok || form.Y > submit.Bounds.Y {
+		t.Errorf("the message is not above the buttons: message %+v, Connect %+v", form, submit.Bounds)
+	}
+	// Cancel closes the form, and the refusal goes with it instead of landing
+	// on a card it is not about.
+	if err := f.tt.Click("Cancel"); err != nil {
+		t.Fatalf("click Cancel: %v", err)
+	}
+	f.tt.Frame()
+	f.missing(t, message)
+	if f.view.Status().Kind != StatusDisconnected {
+		t.Errorf("status after cancelling the form = %v, want disconnected", f.view.Status().Kind)
+	}
+}
+
+func TestErrorsAreAnnouncedAsAlertsAndWorkAsStatus(t *testing.T) {
+	f := newStateFixture(t, Hooks{}, func(v *View, _ appaccount.ConnectedAccount) {
+		v.status = Status{Kind: StatusDisconnected}
+	})
+	f.tt.UseScreenReader()
+	f.view.commit(func() {
+		v := f.view
+		v.status = Status{Kind: StatusFailed, Error: appaccount.ErrSignInFailed, Provider: appaccount.ProviderMicrosoftGraph}
+	})
+	f.tt.Frame()
+	message := OperationErrorMessage(appaccount.ErrSignInFailed)
+	found := false
+	for _, alert := range f.tt.Alerts() {
+		found = found || alert == message
+	}
+	if !found {
+		t.Errorf("the error was not read out at once")
+	}
+	f.view.commit(func() {
+		f.view.status = Status{
+			Kind: StatusConnecting, Provider: appaccount.ProviderMicrosoftGraph,
+			Cancellation: appaccount.NewOperationCancellation(),
+		}
+	})
+	f.tt.Frame()
+	if _, ok := f.tt.AccessByRole(ui.RoleStatus, "Connecting to account…"); !ok {
+		t.Errorf("progress is not a status a screen reader follows")
+	}
+}

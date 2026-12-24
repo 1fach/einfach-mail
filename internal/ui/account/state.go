@@ -60,6 +60,9 @@ type Status struct {
 	Cancellation         *appaccount.OperationCancellation
 	Error                error
 	SavedCredentialState SavedCredentialState
+	// Provider is the one a connection attempt was for, so its card or form
+	// says what went wrong.
+	Provider appaccount.ProviderKind
 }
 
 func (s Status) connectedAccount() (appaccount.ConnectedAccount, bool) {
@@ -230,7 +233,12 @@ type Hooks struct {
 	// the removal, so the person is told before any confirmation opens. The
 	// removal itself still refuses by the same rule.
 	SignOutBlock func() func(context.Context) error
-	PostUI       func(func())
+	// CacheOpenError is the error that kept the account's cache from opening, or
+	// nil. OpeningLabel names what the workspace is opening, or is empty. Both
+	// are read in bindings, so they must follow the workspace's own state.
+	CacheOpenError func() error
+	OpeningLabel   func() string
+	PostUI         func(func())
 }
 
 type Options struct {

@@ -42,78 +42,11 @@ func (v *View) HeaderDescription() string {
 // Settings can embed it in its own scroll container.
 func (v *View) BuildBody() {
 	v.attach()
-	v.buildStatusBanner()
-	v.buildCacheRemovalError()
 	ui.DynamicOn(components.Derive(&v.rev, v.shownAccount).Get, v.buildAccountDetails)
 	ui.DynamicOn(components.Derive(&v.rev, v.primaryArea).Get, v.buildPrimaryArea)
 	v.buildDiscoveryConfirmationDialog()
 	v.buildEndpointConfirmationDialog()
 	v.buildRemovalDialog()
-}
-
-func (v *View) buildStatusBanner() {
-	ui.Show(live(v, func() bool { return v.statusBanner().ID != "" }), func() {
-		components.InfoBar(live(v, v.statusBanner))
-	})
-}
-
-// statusBanner returns the zero spec when there is no banner.
-func (v *View) statusBanner() components.InfoBarSpec {
-	banner := func(label, message string, tone theme.Tone, alert bool) components.InfoBarSpec {
-		return components.InfoBarSpec{
-			ID:              "account-status",
-			Tone:            tone,
-			Message:         message,
-			Alert:           alert,
-			AccessibleLabel: label,
-		}
-	}
-	progress := func(label, message string) components.InfoBarSpec {
-		return banner(label, message, theme.ToneInfo, false)
-	}
-	failure := func(message string) components.InfoBarSpec {
-		return banner(message, message, theme.ToneError, true)
-	}
-	switch v.status.Kind {
-	case StatusRestoring:
-		return progress("Checking for a saved account", "Checking for a saved account…")
-	case StatusDisconnected:
-		// The provider cards already say what to do.
-		return components.InfoBarSpec{}
-	case StatusConnecting:
-		return progress("Connecting to account", "Connecting to account…")
-	case StatusCancellingConnect:
-		return progress("Finishing account connection", "Finishing connection…")
-	case StatusSigningOut:
-		return progress("Removing saved sign-in", "Removing saved sign-in…")
-	case StatusSignOutFailed:
-		return failure(OperationErrorMessage(v.status.Error))
-	case StatusReauthorizing:
-		return progress("Reviewing Microsoft permissions", "Waiting for Microsoft permission review in your browser…")
-	case StatusCancellingReauthorization:
-		return progress("Finishing Microsoft permission review", "Finishing permission review…")
-	case StatusReauthorizationFailed:
-		return failure(ReauthorizationErrorMessage(v.status.Error))
-	case StatusFailed:
-		return failure(OperationErrorMessage(v.status.Error))
-	default:
-		return components.InfoBarSpec{}
-	}
-}
-
-func (v *View) buildCacheRemovalError() {
-	ui.Show(live(v, func() bool { return v.cacheRemovalError != nil }), func() {
-		components.InfoBar(live(v, func() components.InfoBarSpec {
-			message := CacheRemovalErrorMessage(v.cacheRemovalError)
-			return components.InfoBarSpec{
-				ID:              "account-cache-removal-error",
-				Tone:            theme.ToneError,
-				Message:         message,
-				Alert:           true,
-				AccessibleLabel: message,
-			}
-		}))
-	})
 }
 
 func (v *View) shownAccount() *appaccount.ConnectedAccount {
@@ -127,17 +60,19 @@ func (v *View) buildAccountDetails(acc *appaccount.ConnectedAccount) {
 	if acc == nil {
 		return
 	}
-	label := acc.Profile.Label()
 	caps := acc.Profile.Capabilities()
-	rows := []components.InsetRow{{ID: "identity", Build: func() { v.buildAccountRow(acc) }}}
-	if limitedAccess(caps) {
-		rows = append(rows, noteRow("access", MailAccessSummary(caps.Mail())+" "+CalendarActionsSummary(caps.Calendar())))
-	}
 	components.InsetGroup(components.InsetGroupSpec{
 		ID:    "connected-account",
-		Label: label,
+		Label: acc.Profile.Label(),
 		Glass: true,
-		Rows:  components.Fixed(rows),
+		Rows: live(v, func() []components.InsetRow {
+			rows := []components.InsetRow{{ID: "identity", Build: func() { v.buildAccountRow(acc) }}}
+			rows = append(rows, v.noticeRows(v.accountNotices)...)
+			if limitedAccess(caps) {
+				rows = append(rows, noteRow("access", MailAccessSummary(caps.Mail())+" "+CalendarActionsSummary(caps.Calendar())))
+			}
+			return rows
+		}),
 	})
 	ui.Show(live(v, v.canReviewPermissions), v.buildPermissionReviewCard)
 }
@@ -155,7 +90,8 @@ func noteRow(id, text string) components.InsetRow {
 func (v *View) canReviewPermissions() bool {
 	profile, ok := v.status.connectedProfile()
 	return ok &&
-		(v.status.Kind == StatusConnected || v.status.Kind == StatusReauthorizationFailed) &&
+		(v.status.Kind == StatusConnected || v.status.Kind == StatusReauthorizationFailed ||
+			v.status.Kind == StatusReauthorizing || v.status.Kind == StatusCancellingReauthorization) &&
 		profile.Capabilities().CanReviewWritePermission()
 }
 
@@ -197,13 +133,13 @@ func (v *View) buildPermissionDisclosure() {
 				}
 				return PermissionReviewDisclosure(*v.pendingPermissionReview)
 			}))
-			ui.Row().Style(s.Gap(theme.SpaceS)).Children(func() {
-				ui.PrimaryButton("Continue to Microsoft").Key("continue-permission-review").
-					Disabled(live(v, func() bool { return v.busy || v.workspaceOpening })).
-					OnClick(v.ContinuePermissionReview)
+			ui.Row().Style(s.Gap(theme.SpaceS), s.Justify(s.End)).Children(func() {
 				ui.Button("Cancel").Key("cancel-permission-review").
 					Disabled(live(v, func() bool { return v.busy })).
 					OnClick(v.CancelPermissionReview)
+				ui.PrimaryButton("Continue to Microsoft").Key("continue-permission-review").
+					Disabled(live(v, func() bool { return v.busy || v.workspaceOpening })).
+					OnClick(v.ContinuePermissionReview)
 			})
 		})
 }
@@ -213,8 +149,7 @@ type areaKind int
 const (
 	areaNone areaKind = iota
 	areaProgress
-	areaCancelSignIn
-	areaCancelReview
+	areaConnecting
 	areaRestoreRetry
 	areaProviders
 	areaExchangeForm
@@ -225,6 +160,10 @@ const (
 type primaryArea struct {
 	kind     areaKind
 	progress string
+	// provider and cancelling describe a connection that runs. Cancel stops
+	// waiting for the browser, and then nothing can be pressed until it ends.
+	provider   appaccount.ProviderKind
+	cancelling bool
 	// formSession tells one opening of the Exchange Server form from another.
 	formSession uint64
 }
@@ -232,17 +171,16 @@ type primaryArea struct {
 func (v *View) primaryArea() primaryArea {
 	switch v.status.Kind {
 	case StatusRestoring:
-		return primaryArea{kind: areaProgress, progress: "Checking account…"}
+		return primaryArea{kind: areaProgress, progress: "Checking for a saved account…"}
 	case StatusSigningOut:
-		return primaryArea{kind: areaProgress, progress: "Signing out…"}
+		if v.status.Account != nil {
+			return primaryArea{}
+		}
+		return primaryArea{kind: areaProgress, progress: "Removing saved sign-in…"}
 	case StatusCancellingConnect:
-		return primaryArea{kind: areaProgress, progress: "Finishing sign-in…"}
-	case StatusCancellingReauthorization:
-		return primaryArea{kind: areaProgress, progress: "Finishing permission review…"}
+		return primaryArea{kind: areaConnecting, provider: v.status.Provider, cancelling: true}
 	case StatusConnecting:
-		return primaryArea{kind: areaCancelSignIn}
-	case StatusReauthorizing:
-		return primaryArea{kind: areaCancelReview}
+		return primaryArea{kind: areaConnecting, provider: v.status.Provider}
 	case StatusFailed:
 		if v.status.SavedCredentialState == CredentialMayExist {
 			return primaryArea{kind: areaRestoreRetry}
@@ -265,17 +203,11 @@ func (v *View) disconnectedArea() primaryArea {
 func (v *View) buildPrimaryArea(area primaryArea) {
 	switch area.kind {
 	case areaProgress:
-		buildProgressIndicator(area.progress)
-	case areaCancelSignIn:
-		ui.Row().Children(func() {
-			ui.Button("Cancel sign-in").Key("cancel-sign-in").OnClick(v.CancelConnect)
-		})
-	case areaCancelReview:
-		ui.Row().Children(func() {
-			ui.Button("Cancel permission review").Key("cancel-permission-update").OnClick(v.CancelReauthorization)
-		})
+		buildProgressCard(area.progress)
+	case areaConnecting:
+		v.buildConnectingCard(area)
 	case areaRestoreRetry:
-		v.buildRestoreRetryRow()
+		v.buildRestoreCard()
 	case areaProviders:
 		v.buildProviders()
 	case areaExchangeForm:
@@ -283,17 +215,87 @@ func (v *View) buildPrimaryArea(area primaryArea) {
 	}
 }
 
-func (v *View) buildRestoreRetryRow() {
+// buildProgressCard is a card that only says what the app is doing.
+func buildProgressCard(message string) {
+	components.InsetGroup(components.InsetGroupSpec{
+		ID:    "account-progress",
+		Label: message,
+		Glass: true,
+		Rows: components.Fixed([]components.InsetRow{{ID: "progress", Build: func() {
+			ui.Column().Key("row").Style(s.Padding(theme.SpaceM, theme.SpaceL)).Children(func() {
+				components.StatusLine(components.Fixed(progress("progress", message).spec()))
+			})
+		}}}),
+	})
+}
+
+// buildConnectingCard is the card of the provider being signed in to, with the
+// ring and Cancel in the place of its button. The other provider stays hidden
+// until the attempt ends.
+func (v *View) buildConnectingCard(area primaryArea) {
+	title, tile, id := "Microsoft 365", microsoftTile, "microsoft365-provider"
+	if area.provider == appaccount.ProviderExchangeEws {
+		title, tile, id = "Exchange Server", exchangeTile, "exchange-ews-provider"
+	}
+	subtitle := "Connecting to account…"
+	if area.cancelling {
+		subtitle = "Finishing sign-in…"
+	}
+	v.buildProviderCard(providerCardSpec{
+		id: id, title: title, subtitle: subtitle, tile: tile, running: true,
+		action: func() {
+			ui.Spinner().Label("In progress").Style(
+				s.Width(theme.Length(theme.IconS)), s.Height(theme.Length(theme.IconS)),
+				s.TextColor(theme.Of().TextSubtle), s.Margin(0, theme.SpaceM, 0, 0),
+			)
+			if !area.cancelling {
+				ui.Button("Cancel").Key("cancel-sign-in").
+					Label("Cancel sign-in").
+					Style(quietPill()...).
+					OnClick(v.CancelConnect)
+			}
+		},
+	})
+}
+
+// buildRestoreCard says why the saved sign-in could not be restored, and offers
+// Retry and, unless the app cannot tell whose sign-in it is, Remove.
+func (v *View) buildRestoreCard() {
 	busy := live(v, func() bool { return v.busy })
-	ui.Row().Style(s.Gap(theme.SpaceS)).Children(func() {
-		ui.PrimaryButton("Retry account restore").Key("retry-account-restore").
-			Disabled(busy).
-			OnClick(v.StartRestore)
-		ui.Show(live(v, func() bool { return v.signOutLabel() != "" }), func() {
-			dangerButton("remove-saved-sign-in", live(v, v.signOutLabel)).
-				Disabled(busy).
-				OnClick(v.AskSignOut)
-		})
+	notices := func() []notice {
+		v.rev.Follow()
+		var found []notice
+		if v.status.Kind == StatusFailed {
+			found = append(found, failure("restore", OperationErrorMessage(v.status.Error)))
+		}
+		if v.cacheRemovalError != nil {
+			found = append(found, failure("cache-removal", CacheRemovalErrorMessage(v.cacheRemovalError)))
+		}
+		return found
+	}
+	components.InsetGroup(components.InsetGroupSpec{
+		ID:    "account-restore",
+		Label: "Saved sign-in",
+		Glass: true,
+		Rows: components.Fixed([]components.InsetRow{{ID: "restore", Build: func() {
+			ui.Column().Key("row").Style(s.Padding(theme.SpaceM, theme.SpaceL), s.Gap(theme.SpaceM)).Children(func() {
+				ui.Column().Style(s.Gap(theme.SpaceS)).Children(func() {
+					v.buildNoticeLines(notices)
+				})
+				ui.Row().Style(s.Gap(theme.SpaceS), s.Justify(s.End)).Children(func() {
+					ui.Show(live(v, func() bool { return v.signOutLabel() != "" }), func() {
+						ui.Button("Remove saved sign-in").Key("remove-saved-sign-in").
+							Style(dangerText()).
+							Disabled(busy).
+							OnClick(v.AskSignOut)
+					})
+					ui.PrimaryButton("Retry").Key("retry-account-restore").
+						Label("Retry account restore").
+						Disabled(busy).
+						OnClick(v.StartRestore)
+				})
+			})
+		}}}),
 	})
 }
 
@@ -301,19 +303,12 @@ func (v *View) buildProviders() {
 	v.buildProviderStack("account-providers", v.buildExchangeEwsCard)
 }
 
-// buildProviderStack keeps the Microsoft 365 card first and what signing in asks
-// for, or what stops it, right under it where it is not missed before the
-// browser opens. Exchange Server follows, as a card or its form.
+// buildProviderStack keeps the Microsoft 365 card first. Exchange Server
+// follows, as a card or its form.
 func (v *View) buildProviderStack(key string, exchange func()) {
 	ui.Column().Key(key).Style(s.Gap(theme.SpaceL)).Children(func() {
 		v.buildMicrosoft365Card()
-		if issue := v.services.Microsoft365SetupIssue; issue != SetupIssueNone {
-			components.InfoBar(components.Fixed(components.InfoBarSpec{
-				ID:      "microsoft365-setup-status",
-				Tone:    theme.ToneWarning,
-				Message: issue.Message(),
-			}))
-		} else {
+		if v.services.Microsoft365SetupIssue == SetupIssueNone {
 			v.buildRequestedAccess()
 		}
 		exchange()
@@ -444,31 +439,17 @@ func (v *View) buildEwsAdvanced(f *EwsFormState, disabled func() bool) {
 		})
 }
 
-// discoveryNotice returns the zero spec when there is nothing to say.
-func discoveryNotice(f *EwsFormState) components.InfoBarSpec {
-	notice := func(tone theme.Tone, message string) components.InfoBarSpec {
-		return components.InfoBarSpec{ID: "ews-discovery-status", Tone: tone, Message: message}
-	}
-	switch f.DiscoveryStatus {
-	case DiscoverySearching:
-		return notice(theme.ToneInfo, "Looking for your server…")
-	case DiscoveryCancelling:
-		return notice(theme.ToneInfo, "Cancelling discovery…")
-	case DiscoveryFailed:
-		message := f.DiscoveryError
-		if message == "" {
-			message = OperationErrorMessage(appaccount.ErrAutodiscoverFailed)
-		}
-		return notice(theme.ToneWarning, message)
-	default:
-		return components.InfoBarSpec{}
-	}
-}
-
-func (v *View) buildEwsDiscoveryFeedback(f *EwsFormState) {
-	notice := live(v, func() components.InfoBarSpec { return discoveryNotice(f) })
-	ui.Show(func() bool { return notice().ID != "" }, func() {
-		components.InfoBar(notice)
+// buildEwsFormNotice says in the form what the search found or why the server
+// refused, above the buttons.
+func (v *View) buildEwsFormNotice(f *EwsFormState) {
+	read := func() []notice { return v.formNotice(f) }
+	ui.Show(func() bool { return len(read()) > 0 }, func() {
+		components.StatusLine(func() components.StatusLineSpec {
+			if notices := read(); len(notices) > 0 {
+				return notices[0].spec()
+			}
+			return components.StatusLineSpec{ID: "status"}
+		})
 	})
 }
 
@@ -542,23 +523,10 @@ func dialogButtons(build func()) {
 	ui.Row().Style(s.Gap(theme.SpaceS), s.Justify(s.End)).Children(build)
 }
 
-func buildProgressIndicator(label string) {
-	ui.Row().Key("account-progress").
-		Style(s.Gap(theme.SpaceS), s.Align(s.Center)).
-		Role(ui.RoleStatus).
-		Label(label).
-		Children(func() {
-			ui.Spinner().Label(label)
-			ui.Text(label)
-		})
-}
-
-// dangerButton keeps its fill while hovered or pressed.
-func dangerButton(key string, label func() string) ui.Element {
-	p := theme.Of()
-	fill := s.Background(p.Danger.Base)
-	return ui.Button(label).Key(key).
-		Style(fill, s.TextColor(p.Danger.OnBase), s.BorderWidth(1), s.BorderColor(p.Danger.Base), s.Hover(fill), s.Pressed(fill))
+// dangerText is the look of an action that removes something: the red text of
+// the app's danger color on a normal button.
+func dangerText() s.Attr {
+	return s.TextColor(theme.Of().Danger.Base)
 }
 
 func (v *View) headerDescription() string {

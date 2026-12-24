@@ -115,6 +115,8 @@ func NewWorkspace(opts Options) *Workspace {
 			OnSignOutRequest:  w.onSignOutRequested,
 			OnSignOutFinished: w.onSignOutFinished,
 			SignOutBlock:      w.signOutBlock,
+			CacheOpenError:    live(w, func() error { return w.sessionOpenErr }),
+			OpeningLabel:      live(w, w.openingLabel),
 			PostUI:            w.postUI,
 		},
 		SkipInitialRestore: opts.SkipInitialRestore,
@@ -874,19 +876,6 @@ func (w *Workspace) buildContent(mode func() components.NavigationMode) {
 }
 
 func (w *Workspace) buildAccountsSectionBody() {
-	ui.Show(derive(w, func() bool { return w.sessionOpenErr != nil }), func() {
-		components.InfoBar(live(w, func() components.InfoBarSpec {
-			message := uiaccount.CacheOpenErrorMessage(w.sessionOpenErr)
-			return components.InfoBarSpec{
-				ID:              "account-cache-error",
-				Tone:            theme.ToneError,
-				Message:         message,
-				Alert:           true,
-				AccessibleLabel: message,
-			}
-		}))
-	})
-	ui.DynamicOn(derive(w, w.openingLabel).Get, buildOpeningStatus)
 	w.accountView.BuildBody()
 	ui.DynamicOn(derive(w, w.signatureKey).Get, func(uint64) { w.buildSignatureSection(w.signatureSession()) })
 }
@@ -904,16 +893,6 @@ func (w *Workspace) openingLabel() string {
 	default:
 		return "Opening mail…"
 	}
-}
-
-func buildOpeningStatus(label string) {
-	if label == "" {
-		return
-	}
-	ui.Column().Key("workspace-opening-status").
-		Role(ui.RoleStatus).
-		Label(label).
-		Children(func() { components.InlineLoading(label) })
 }
 
 // signatureSession is the connected account's session, whose encrypted cache

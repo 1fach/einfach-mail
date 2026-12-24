@@ -550,3 +550,21 @@ func TestAnUnresolvedSendBlocksSignOutOnTheCardBeforeAnyConfirmation(t *testing.
 		t.Errorf("sign-out went ahead: removals %d, status %v", removals, w.Account().Status().Kind)
 	}
 }
+
+func TestACacheThatCannotOpenIsSaidInTheAccountCard(t *testing.T) {
+	w, _, _, _ := newConnectedTestWorkspace(t, false)
+	tt := newTester(t, w.Build, 1280, 800)
+	waitLaunchSession(t, tt)
+	w.commit(func() { w.sessionOpenErr = appshared.ErrCacheMissingEncryptionKey })
+	tt.Frame()
+
+	message := uiaccount.CacheOpenErrorMessage(appshared.ErrCacheMissingEncryptionKey)
+	card, ok := tt.AccessByRole(ui.RoleGroup, "Einfach Mail Preview")
+	if !ok {
+		t.Fatalf("no account card; texts %q", tt.Texts())
+	}
+	at, found := tt.Find(message)
+	if !found || at.Y < card.Bounds.Y || at.Y+at.H > card.Bounds.Y+card.Bounds.H {
+		t.Errorf("the message is not inside the account card: %+v in %+v (found=%v)", at, card.Bounds, found)
+	}
+}

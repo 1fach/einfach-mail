@@ -139,18 +139,31 @@ func (v *View) buildProviderCard(spec providerCardSpec) {
 		ID:    spec.id,
 		Label: spec.title,
 		Glass: true,
-		Rows: components.Fixed([]components.InsetRow{{ID: "provider", Build: func() {
-			buildCardRow(theme.SpaceS+2, spec.tile, func() {
-				cardTitle(spec.title)
-				cardCaption(spec.subtitle)
-			}, spec.action)
-		}}}),
+		Rows: live(v, func() []components.InsetRow {
+			rows := []components.InsetRow{{ID: "provider", Build: func() {
+				buildCardRow(theme.SpaceS+2, spec.tile, func() {
+					cardTitle(spec.title)
+					caption := cardCaption(spec.subtitle)
+					if spec.running {
+						caption.Role(ui.RoleStatus)
+					}
+				}, spec.action)
+			}}}
+			if spec.notices != nil {
+				rows = append(rows, v.noticeRows(spec.notices)...)
+			}
+			return rows
+		}),
 	})
 }
 
 type providerCardSpec struct {
 	id, title, subtitle string
 	tile, action        func()
+	// notices is what the card says about its last attempt.
+	notices func() []notice
+	// running makes the subtitle a status, for work that goes on and ends.
+	running bool
 }
 
 func microsoftTile() {
@@ -177,15 +190,18 @@ func (v *View) buildMicrosoft365Card() {
 	v.buildProviderCard(providerCardSpec{
 		id: "microsoft365-provider", title: "Microsoft 365", subtitle: "Work, school or Outlook.com",
 		tile: microsoftTile, action: action,
+		notices: func() []notice { return v.providerNotices(appaccount.ProviderMicrosoftGraph) },
 	})
 }
 
 func (v *View) buildExchangeEwsCard() {
 	v.buildProviderCard(providerCardSpec{
 		id: "exchange-ews-provider", title: "Exchange Server", subtitle: "Your organization's own server",
-		tile: exchangeTile,
+		tile:    exchangeTile,
+		notices: func() []notice { return v.providerNotices(appaccount.ProviderExchangeEws) },
 		action: func() {
-			ui.Button("Connect Exchange Server…").Key("connect-exchange-ews").
+			ui.Button("Connect").Key("connect-exchange-ews").
+				Label("Connect Exchange Server…").
 				Style(quietPill()...).
 				Disabled(live(v, v.connectUnavailable)).
 				OnClick(v.OpenEwsForm)
@@ -218,8 +234,10 @@ func (v *View) buildPermissionReviewCard() {
 			p := theme.Of()
 			components.IconTile(icons.Shield, p.AccentSoft, p.Folder.Inbox)
 		}, func() { cardTitle("Permissions") }, func() {
-			ui.Show(live(v, func() bool { return v.pendingPermissionReview == nil }), func() {
-				ui.Button("Review sign-in permissions").Key("review-app-permissions").
+			ui.Show(live(v, v.canStartPermissionReview), func() {
+				ui.Button("Review").Key("review-app-permissions").
+					Label("Review sign-in permissions").
+					Tooltip("Review sign-in permissions").
 					Style(quietPill()...).
 					Disabled(live(v, func() bool { return v.workspaceOpening || v.busy })).
 					OnClick(func() { v.PreparePermissionReview(appaccount.PermissionCurrent) })
@@ -232,11 +250,45 @@ func (v *View) buildPermissionReviewCard() {
 		Label: "Permissions",
 		Glass: true,
 		Rows: live(v, func() []components.InsetRow {
-			if v.pendingPermissionReview == nil {
-				return []components.InsetRow{header}
+			rows := []components.InsetRow{header}
+			if v.status.Kind == StatusReauthorizing || v.status.Kind == StatusCancellingReauthorization {
+				return append(rows, components.InsetRow{ID: "waiting", Build: v.buildReviewWaitingRow})
 			}
-			return []components.InsetRow{header, review}
+			rows = append(rows, v.noticeRows(v.permissionNotices)...)
+			if v.pendingPermissionReview != nil {
+				rows = append(rows, review)
+			}
+			return rows
 		}),
+	})
+}
+
+// canStartPermissionReview is false while a review is asked for or runs, so
+// Review is not there to press twice.
+func (v *View) canStartPermissionReview() bool {
+	return v.pendingPermissionReview == nil &&
+		(v.status.Kind == StatusConnected || v.status.Kind == StatusReauthorizationFailed)
+}
+
+// buildReviewWaitingRow says that Microsoft holds the review, with Cancel while
+// the browser can still be left. After Cancel the line says it is finishing and
+// nothing can be pressed.
+func (v *View) buildReviewWaitingRow() {
+	ui.Row().Key("row").Style(s.Align(s.Center), s.Gap(theme.SpaceM), s.Padding(theme.SpaceM, theme.SpaceL)).Children(func() {
+		ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0)).Children(func() {
+			components.StatusLine(func() components.StatusLineSpec {
+				if notices := v.permissionNotices(); len(notices) > 0 {
+					return notices[0].spec()
+				}
+				return components.StatusLineSpec{ID: "status"}
+			})
+		})
+		ui.Show(live(v, func() bool { return v.status.Kind == StatusReauthorizing }), func() {
+			ui.Button("Cancel").Key("cancel-permission-update").
+				Label("Cancel permission review").
+				Style(quietPill()...).
+				OnClick(v.CancelReauthorization)
+		})
 	})
 }
 
@@ -267,7 +319,7 @@ func (v *View) buildEwsFields(f *EwsFormState, disabled func() bool) {
 		})
 		v.buildEwsMailServerField(f, disabled)
 		v.buildEwsAdvanced(f, disabled)
-		v.buildEwsDiscoveryFeedback(f)
+		v.buildEwsFormNotice(f)
 		v.buildEwsFormActions(f, disabled)
 	})
 }
