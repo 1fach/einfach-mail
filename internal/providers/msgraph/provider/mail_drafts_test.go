@@ -713,3 +713,62 @@ func TestProvider_HTMLDraftsSendHTMLAndPassTheServerDocumentUp(t *testing.T) {
 		t.Errorf("confirmed body = %q, want the server's document for the application to check", body.HTML())
 	}
 }
+
+// TestProvider_UpdateServerDraftSendsTheBodyWhenOnlyTheFormatChanged pins that
+// a switch between plain text and HTML with the same text is a body change the
+// PATCH carries.
+func TestProvider_UpdateServerDraftSendsTheBodyWhenOnlyTheFormatChanged(t *testing.T) {
+	t.Parallel()
+	plain := draftContent(t, "Synthetic subject", "Synthetic body", "bob@example.test")
+	html, err := domainmail.NewHTMLOutgoingBody("<p>Synthetic body</p>", "Synthetic body")
+	if err != nil {
+		t.Fatal(err)
+	}
+	formatted := plain.WithBody(html)
+	for name, tc := range map[string]struct {
+		held, updated domainmail.DraftContent
+		wantType      string
+		serverBody    map[string]any
+	}{
+		"plain to HTML": {plain, formatted, "HTML", map[string]any{"contentType": "text", "content": "Synthetic body"}},
+		"HTML to plain": {formatted, plain, "Text", map[string]any{"contentType": "html", "content": "<p>Synthetic body</p>"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			p, accountID, graph := newDraftProvider(t, map[string]func(http.ResponseWriter, *http.Request){
+				"GET " + draftPath:   respond(http.StatusOK, draftJSON(map[string]any{"body": tc.serverBody})),
+				"PATCH " + draftPath: respond(http.StatusOK, draftJSON(map[string]any{"changeKey": "ck-2"})),
+			})
+			version, err := domainmail.NewDraftVersion(draftChangeKey)
+			if err != nil {
+				t.Fatal(err)
+			}
+			id, err := shared.NewMessageID("draft-1")
+			if err != nil {
+				t.Fatal(err)
+			}
+			held, err := domainmail.NewVersionedServerDraft(accountID, id, version, tc.held)
+			if err != nil {
+				t.Fatal(err)
+			}
+			update, err := domainmail.NewDraftUpdate(held, tc.updated)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, _ = p.UpdateServerDraft(context.Background(), accountID, update)
+			patches := graph.seen(http.MethodPatch, draftPath)
+			if len(patches) != 1 {
+				t.Fatalf("PATCH requests = %d, want 1", len(patches))
+			}
+			var sent struct {
+				Body map[string]string `json:"body"`
+			}
+			if err := json.Unmarshal([]byte(patches[0].body), &sent); err != nil {
+				t.Fatal(err)
+			}
+			if sent.Body["contentType"] != tc.wantType {
+				t.Errorf("PATCH body = %s, want the body as %s", patches[0].body, tc.wantType)
+			}
+		})
+	}
+}

@@ -310,3 +310,54 @@ func TestRecoverPendingDraftCreationReadsHTML(t *testing.T) {
 		})
 	}
 }
+
+// TestPlainDraftEchoMustHoldTheSentText pins the write-safety contract that a
+// create or update confirms only when the server echoes the plain text that was
+// sent, up to line endings. Any other echo is an unknown outcome that keeps its
+// marker, and nothing is retried.
+func TestPlainDraftEchoMustHoldTheSentText(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	for name, tc := range map[string]struct {
+		echoed string
+		want   error
+	}{
+		"the same text":            {"first line\nsecond line", nil},
+		"the text with CRLF":       {"first line\r\nsecond line", nil},
+		"other text":               {"first line\nanother line", appmail.ErrDraftSaveOutcomeUnknown},
+		"the text without a line":  {"first line", appmail.ErrDraftSaveOutcomeUnknown},
+		"the text with a trailing": {"first line\nsecond line\n", appmail.ErrDraftSaveOutcomeUnknown},
+	} {
+		echo := domainmail.NewPlainOutgoingBody(tc.echoed)
+		t.Run("create echoing "+name, func(t *testing.T) {
+			t.Parallel()
+			f := newDraftFixture(t)
+			f.provider.CreateServerDraftFn = func(_ domainmail.DraftOperationID, sent domainmail.DraftContent) (domainmail.VersionedServerDraft, error) {
+				return applicationtest.ServerDraft(f.account, applicationtest.MessageID("created"), "v1", sent.WithBody(echo)), nil
+			}
+			_, err := f.workflow.SaveNewDraft(ctx, f.content(t, "", "Plan", "first line\nsecond line"), draftTime)
+			if !errors.Is(err, tc.want) || (tc.want == nil && err != nil) {
+				t.Fatalf("error = %v, want %v", err, tc.want)
+			}
+			if _, found := f.cache.PendingDraft(); found != (tc.want != nil) || f.count("CreateServerDraft") != 1 {
+				t.Fatalf("marker kept = %v with %d creates, want it kept only for an unknown outcome and one create", found, f.count("CreateServerDraft"))
+			}
+		})
+		t.Run("update echoing "+name, func(t *testing.T) {
+			t.Parallel()
+			f := newDraftFixture(t)
+			source := f.saved(t, f.content(t, "", "Plan", "old"))
+			update := applicationtest.Must(domainmail.NewDraftUpdate(source, f.content(t, "", "Plan", "first line\nsecond line")))
+			f.provider.UpdateServerDraftFn = func(u domainmail.DraftUpdate) (domainmail.VersionedServerDraft, error) {
+				return applicationtest.ServerDraft(f.account, source.MessageID(), "v2", u.Updated().WithBody(echo)), nil
+			}
+			_, err := f.workflow.UpdateServerDraft(ctx, update)
+			if !errors.Is(err, tc.want) || (tc.want == nil && err != nil) {
+				t.Fatalf("error = %v, want %v", err, tc.want)
+			}
+			if required, _ := f.cache.FolderWriteSyncRequired(ctx, f.drafts); required != (tc.want != nil) || f.count("UpdateServerDraft") != 1 {
+				t.Fatalf("Drafts marker kept = %v with %d updates, want it kept only for an unknown outcome and one update", required, f.count("UpdateServerDraft"))
+			}
+		})
+	}
+}

@@ -340,3 +340,34 @@ func randomEditorText(rng *rand.Rand) richtext.Text {
 	}
 	return richtext.TextOf(paragraphs...)
 }
+
+// TestDraftRichParagraphsRefusesWhatADraftWouldLose checks the editor styles a
+// draft cannot keep. Each would otherwise be saved without a word, such as a
+// centred paragraph saved left-aligned.
+func TestDraftRichParagraphsRefusesWhatADraftWouldLose(t *testing.T) {
+	t.Parallel()
+	paragraph := func(st richtext.ParagraphStyle, a richtext.Attributes) richtext.Text {
+		return richtext.TextOf(richtext.Paragraph{Style: st, Runs: []richtext.Run{{Text: "x", Attributes: a}}})
+	}
+	for name, tc := range map[string]struct {
+		text richtext.Text
+		keep bool
+	}{
+		"plain":               {paragraph(richtext.ParagraphStyle{}, richtext.Attributes{}), true},
+		"regular weight":      {paragraph(richtext.ParagraphStyle{}, richtext.Attributes{Weight: 400}), true},
+		"bold":                {paragraph(richtext.ParagraphStyle{}, richtext.Attributes{Weight: 700}), true},
+		"semibold":            {paragraph(richtext.ParagraphStyle{}, richtext.Attributes{Weight: 600}), false},
+		"black":               {paragraph(richtext.ParagraphStyle{}, richtext.Attributes{Weight: 900}), false},
+		"centred":             {paragraph(richtext.ParagraphStyle{Align: richtext.AlignCenter}, richtext.Attributes{}), false},
+		"heading in a list":   {paragraph(richtext.ParagraphStyle{List: richtext.Bullets, Heading: 1}, richtext.Attributes{}), false},
+		"code in a list":      {paragraph(richtext.ParagraphStyle{List: richtext.Numbers, CodeBlock: true}, richtext.Attributes{}), false},
+		"code heading":        {paragraph(richtext.ParagraphStyle{CodeBlock: true, Heading: 2}, richtext.Attributes{}), false},
+		"indent outside list": {paragraph(richtext.ParagraphStyle{Indent: 1}, richtext.Attributes{}), false},
+		"indented list item":  {paragraph(richtext.ParagraphStyle{List: richtext.Bullets, Indent: 1}, richtext.Attributes{}), true},
+		"table row":           {paragraph(richtext.ParagraphStyle{Row: richtext.BodyRow}, richtext.Attributes{}), false},
+	} {
+		if _, ok := draftRichParagraphs(tc.text); ok != tc.keep {
+			t.Errorf("%s: kept = %v, want %v", name, ok, tc.keep)
+		}
+	}
+}
