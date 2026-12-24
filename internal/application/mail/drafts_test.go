@@ -319,7 +319,7 @@ func TestRecoverPendingDraftCreation(t *testing.T) {
 			t.Error("a found draft left its marker behind")
 		}
 		updated := f.content(t, "ada@example.test", "s", "b changed")
-		update, err := domainmail.NewDraftUpdate(recovery.Draft, updated)
+		update, err := domainmail.NewDraftUpdate(recovery.Draft.VersionedServerDraft, updated)
 		if err != nil {
 			t.Fatal(err)
 		}

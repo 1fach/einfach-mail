@@ -115,26 +115,26 @@ func ParseRichDraftHTML(raw string) ([]RichParagraph, error) {
 	return normal, nil
 }
 
-// canonicalDraftBody returns body as the composer writes it. HTML that shows
-// nothing, such as a server's empty wrapper, is empty plain text, as it was
-// before rich text drafts. Other HTML must parse as a draft the editor can
-// show, or it is ErrDraftNotEditable.
-func canonicalDraftBody(body domainmail.OutgoingBody) (domainmail.OutgoingBody, error) {
+// canonicalDraftBody returns body as the composer writes it, and the paragraphs
+// of an HTML body. HTML that shows nothing, such as a server's empty wrapper,
+// is empty plain text, as it was before rich text drafts. Other HTML must parse
+// as a draft the editor can show, or it is ErrDraftNotEditable.
+func canonicalDraftBody(body domainmail.OutgoingBody) (domainmail.OutgoingBody, []RichParagraph, error) {
 	if !body.IsHTML() {
-		return body, nil
+		return body, nil, nil
 	}
 	paragraphs, err := ParseRichDraftHTML(body.HTML())
 	if err != nil {
-		return domainmail.OutgoingBody{}, err
+		return domainmail.OutgoingBody{}, nil, err
 	}
 	if len(paragraphs) == 0 {
-		return domainmail.NewPlainOutgoingBody(""), nil
+		return domainmail.NewPlainOutgoingBody(""), nil, nil
 	}
 	canonical, err := NewRichDraftBody(paragraphs)
 	if err != nil {
-		return domainmail.OutgoingBody{}, ErrDraftNotEditable
+		return domainmail.OutgoingBody{}, nil, ErrDraftNotEditable
 	}
-	return canonical, nil
+	return canonical, paragraphs, nil
 }
 
 // normalizeRichParagraphs checks the paragraphs and puts them in one form:
@@ -160,7 +160,7 @@ func normalizeRichParagraph(p RichParagraph) (RichParagraph, error) {
 	if !validRichShape(p) {
 		return RichParagraph{}, ErrRichTextNotSupported
 	}
-	var runs []RichRun
+	var runs runJoiner
 	for _, run := range p.Runs {
 		run.Text = strings.ReplaceAll(run.Text, "\u00a0", " ")
 		if !validRichText(run.Text, p.Block == RichCode) {
@@ -176,17 +176,44 @@ func normalizeRichParagraph(p RichParagraph) (RichParagraph, error) {
 			}
 			run.Link = link.URL()
 		}
-		if run.Text == "" {
-			continue
-		}
-		if n := len(runs); n > 0 && runs[n-1].sameFormat(run) {
-			runs[n-1].Text += run.Text
-			continue
-		}
-		runs = append(runs, run)
+		runs.add(run)
 	}
-	p.Runs = runs
+	p.Runs = runs.done()
 	return p, nil
+}
+
+// runJoiner joins neighbouring runs with the same formats and drops empty
+// ones. It builds the text of the last run in place, so joining many runs
+// stays linear.
+type runJoiner struct {
+	runs []RichRun
+	last strings.Builder
+}
+
+func (j *runJoiner) add(run RichRun) {
+	if run.Text == "" {
+		return
+	}
+	if n := len(j.runs); n > 0 && j.runs[n-1].sameFormat(run) {
+		j.last.WriteString(run.Text)
+		return
+	}
+	j.closeLast()
+	j.last.WriteString(run.Text)
+	j.runs = append(j.runs, run)
+}
+
+func (j *runJoiner) closeLast() {
+	if n := len(j.runs); n > 0 {
+		j.runs[n-1].Text = j.last.String()
+		j.last.Reset()
+	}
+}
+
+// done returns the joined runs, or nil when there are none.
+func (j *runJoiner) done() []RichRun {
+	j.closeLast()
+	return j.runs
 }
 
 func validRichShape(p RichParagraph) bool {
@@ -712,51 +739,66 @@ func (p *richParser) code(n *nethtml.Node, quotes, depth int) bool {
 // final <br>, which a browser does not show. shown is false when the nodes show
 // no line at all.
 func inlineRuns(first, stop *nethtml.Node, depth int) (runs []RichRun, shown, ok bool) {
-	var atoms []richAtom
+	var lines lineCollector
 	for c := first; c != stop; c = c.NextSibling {
-		if atoms, ok = appendInline(atoms, c, RichRun{}, depth); !ok {
+		if !appendInline(&lines, c, RichRun{}, depth) {
 			return nil, false, false
 		}
 	}
-	lines := []richLine{{}}
-	for _, a := range atoms {
-		if a.lineBreak {
-			lines = append(lines, richLine{breakFormat: a.format})
-			continue
-		}
-		lines[len(lines)-1].atoms = append(lines[len(lines)-1].atoms, a)
-	}
-	for i := range lines {
-		lines[i].atoms = foldLine(lines[i].atoms)
-	}
-	if len(lines) == 1 && len(lines[0].atoms) == 0 {
-		return nil, false, true
-	}
-	if len(lines[len(lines)-1].atoms) == 0 {
-		lines = lines[:len(lines)-1]
-	}
-	for i, line := range lines {
-		if i > 0 {
-			runs = append(runs, withText(line.breakFormat, string(RichLineBreak)))
-		}
-		for _, a := range line.atoms {
-			runs = append(runs, withText(a.format, a.text))
-		}
-	}
-	return runs, true, true
+	runs, shown = lines.done()
+	return runs, shown, true
 }
 
-// richAtom is a piece of text in one format, or a line break.
+// richAtom is a piece of text in one format.
 type richAtom struct {
-	text      string
-	format    RichRun
-	lineBreak bool
+	text   string
+	format RichRun
 }
 
-// richLine is the text of one line and the format of the break before it.
-type richLine struct {
-	atoms       []richAtom
+// lineCollector lays out inline content line by line as it arrives, so it
+// keeps only the open line and the joined runs.
+type lineCollector struct {
+	runs runJoiner
+	// line holds the open line, and breakFormat the format of the break
+	// before it.
+	line        []richAtom
 	breakFormat RichRun
+	closed      int
+	// pieces counts the text nodes and breaks read.
+	pieces int
+}
+
+func (c *lineCollector) text(format RichRun, text string) {
+	c.line = append(c.line, richAtom{text: text, format: format})
+	c.pieces++
+}
+
+func (c *lineCollector) lineBreak(format RichRun) {
+	c.closeLine(foldLine(c.line))
+	c.line, c.breakFormat = c.line[:0], format
+	c.pieces++
+}
+
+func (c *lineCollector) closeLine(folded []richAtom) {
+	if c.closed > 0 {
+		c.runs.add(withText(c.breakFormat, string(RichLineBreak)))
+	}
+	for _, a := range folded {
+		c.runs.add(withText(a.format, a.text))
+	}
+	c.closed++
+}
+
+// done ends the last line, unless it is the empty line after a final break.
+func (c *lineCollector) done() (runs []RichRun, shown bool) {
+	last := foldLine(c.line)
+	if len(last) == 0 && c.closed == 0 {
+		return nil, false
+	}
+	if len(last) > 0 {
+		c.closeLine(last)
+	}
+	return c.runs.done(), true
 }
 
 func withText(format RichRun, text string) RichRun {
@@ -764,39 +806,40 @@ func withText(format RichRun, text string) RichRun {
 	return format
 }
 
-func appendInline(atoms []richAtom, n *nethtml.Node, format RichRun, depth int) ([]richAtom, bool) {
+func appendInline(lines *lineCollector, n *nethtml.Node, format RichRun, depth int) bool {
 	if depth > maxRichHTMLDepth {
-		return nil, false
+		return false
 	}
 	switch n.Type {
 	case nethtml.TextNode:
 		if hasSeparator(n.Data) {
-			return nil, false
+			return false
 		}
-		return append(atoms, richAtom{text: n.Data, format: format}), true
+		lines.text(format, n.Data)
+		return true
 	case nethtml.ElementNode:
 	default:
-		return nil, false
+		return false
 	}
 	if n.DataAtom == atom.Br {
 		if len(n.Attr) > 0 || n.FirstChild != nil {
-			return nil, false
+			return false
 		}
-		return append(atoms, richAtom{format: format, lineBreak: true}), true
+		lines.lineBreak(format)
+		return true
 	}
 	if !applyInlineTag(n, &format) {
-		return nil, false
+		return false
 	}
-	before := len(atoms)
+	before := lines.pieces
 	for c := n.FirstChild; c != nil; c = c.NextSibling {
-		var ok bool
-		if atoms, ok = appendInline(atoms, c, format, depth+1); !ok {
-			return nil, false
+		if !appendInline(lines, c, format, depth+1) {
+			return false
 		}
 	}
 	// An element with nothing in it shows nothing, and our writer never
 	// writes one.
-	return atoms, len(atoms) > before
+	return lines.pieces > before
 }
 
 // applyInlineTag adds the format of an inline element. Only a carries an

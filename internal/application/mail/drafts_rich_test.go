@@ -3,6 +3,7 @@ package mail_test
 import (
 	"context"
 	"errors"
+	"reflect"
 	"testing"
 
 	"einfach-mail/internal/application/applicationtest"
@@ -79,6 +80,12 @@ func TestLoadServerDraftOpensHTMLTheEditorCanShow(t *testing.T) {
 			}
 			if tc.err == nil && draft.Content().Body() != tc.want {
 				t.Fatalf("body = %q, want %q", draft.Content().Body().HTML(), tc.want.HTML())
+			}
+			if tc.err == nil && (draft.Rich != nil) != tc.want.IsHTML() {
+				t.Fatalf("Rich = %v, want paragraphs only for an HTML body", draft.Rich)
+			}
+			if tc.want == formatted && !reflect.DeepEqual(draft.Rich, formattedParagraphs) {
+				t.Fatalf("Rich = %#v, want the paragraphs the workflow read", draft.Rich)
 			}
 			if required, _ := f.cache.FolderWriteSyncRequired(ctx, f.drafts); required {
 				t.Error("a load marked Drafts")

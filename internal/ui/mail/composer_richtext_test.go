@@ -121,7 +121,7 @@ func TestBoundDraftOpensInItsOwnFormat(t *testing.T) {
 	h, tt := newRichHarness(t, "")
 	plain := applicationtest.ServerDraft(h.accountID, applicationtest.MessageID("draft-1"), "v1",
 		draftContent(t, []string{"bob@example.test"}, "Plan", "Draft body"))
-	h.view.commit(func() { _ = h.view.openBoundComposer(plain) })
+	h.view.commit(func() { h.view.openBoundComposer(loadedFor(t, plain)) })
 	tt.Frame()
 	cs := h.view.composer
 	if cs == nil || !cs.bound || cs.richMode || !tt.HasText("Rich text") {
@@ -131,7 +131,7 @@ func TestBoundDraftOpensInItsOwnFormat(t *testing.T) {
 
 	formatted := applicationtest.ServerDraft(h.accountID, applicationtest.MessageID("draft-2"), "v1",
 		draftContent(t, []string{"bob@example.test"}, "Plan", "").WithBody(richDraftBody(t, "<p><b>Bold</b> body</p>")))
-	h.view.commit(func() { _ = h.view.openBoundComposer(formatted) })
+	h.view.commit(func() { h.view.openBoundComposer(loadedFor(t, formatted)) })
 	tt.Frame()
 	cs = h.view.composer
 	if cs == nil || !cs.richMode || cs.formatChoice.Peek() != formatRich {
@@ -842,7 +842,9 @@ func TestFillFromDraftLeavesRichMode(t *testing.T) {
 	openComposer(t, h, tt, "New mail", composerNewMessage)
 	cs := switchToRich(t, h, tt)
 	cs.richDoc.SetText(richtext.NewText("rich text before the reload"))
-	h.view.commit(func() { cs.fillFromDraft(draftContent(t, []string{"bob@example.test"}, "Plan", "Reloaded body")) })
+	h.view.commit(func() {
+		cs.fillFromDraft(loadedFor(t, applicationtest.ServerDraft(h.accountID, applicationtest.MessageID("d1"), "v1", draftContent(t, []string{"bob@example.test"}, "Plan", "Reloaded body"))))
+	})
 	if cs.richMode || cs.richDoc != nil || cs.formatChoice.Peek() != formatPlain {
 		t.Fatalf("a reloaded draft kept the rich editor: rich=%v doc=%v choice=%d", cs.richMode, cs.richDoc != nil, cs.formatChoice.Peek())
 	}

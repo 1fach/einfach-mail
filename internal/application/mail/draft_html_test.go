@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -505,4 +506,36 @@ func normalizedRich(paragraphs []appmail.RichParagraph) []appmail.RichParagraph 
 		out = append(out, p)
 	}
 	return out
+}
+
+// TestParseRichDraftHTMLWorkStaysLinear bounds the bytes a parse of the
+// largest draft allocates. Joining runs by repeated concatenation made the
+// many-line-break document allocate hundreds of gigabytes and take 44 s
+// (audit of #760). It runs alone, not in parallel, so the count is its own.
+func TestParseRichDraftHTMLWorkStaysLinear(t *testing.T) {
+	fill := func(open, piece, closing string) string {
+		return open + strings.Repeat(piece, (domainmail.MaxOutgoingHTMLBytes-len(open)-len(closing))/len(piece)) + closing
+	}
+	for name, raw := range map[string]string{
+		"line breaks":      fill("<p>", "<br>", "</p>"),
+		"bold pieces":      fill("<p>", "<b>a</b>", "</p>"),
+		"spaced words":     fill("<p>", "a &nbsp;", "</p>"),
+		"paragraphs":       fill("", "<p>a</p>", ""),
+		"list items":       fill("<ul>", "<li>a</li>", "</ul>"),
+		"lines of code":    fill("<pre>", "a\n", "</pre>"),
+		"breaks in a link": fill(`<p><a href="https://example.test">`, "a<br>", "</a></p>"),
+	} {
+		var before, after runtime.MemStats
+		runtime.GC()
+		runtime.ReadMemStats(&before)
+		if _, err := appmail.ParseRichDraftHTML(raw); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		runtime.ReadMemStats(&after)
+		// Linear work allocates up to about 220 bytes per input byte here. The
+		// quadratic join allocated over 100000 times the input.
+		if got, limit := after.TotalAlloc-before.TotalAlloc, uint64(256*len(raw)); got > limit {
+			t.Errorf("%s: a %d byte draft allocated %d bytes, over %d", name, len(raw), got, limit)
+		}
+	}
 }

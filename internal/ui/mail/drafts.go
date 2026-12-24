@@ -9,6 +9,7 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/richtext"
 
 	appmail "einfach-mail/internal/application/mail"
 	appshared "einfach-mail/internal/application/shared"
@@ -97,6 +98,7 @@ func (v *View) openEditDraft(pane *readerPane) {
 	folder, id := msg.Folder(), msg.ID()
 	go func() {
 		draft, err := workflow.LoadServerDraft(ctx, folder, id)
+		loaded := newLoadedDraft(draft)
 		v.postUI(func() {
 			v.draftBusy = false
 			if err != nil {
@@ -104,9 +106,7 @@ func (v *View) openEditDraft(pane *readerPane) {
 				return
 			}
 			if v.composer == nil {
-				if err := v.openBoundComposer(draft); err != nil {
-					v.draftNotice = draftNotice{msg: draftLoadMessage(err), tone: theme.ToneError, alert: true}
-				}
+				v.openBoundComposer(loaded)
 			}
 		})
 	}()
@@ -119,15 +119,29 @@ func draftLoadMessage(err error) string {
 	return draftErrorMessage(err, "The draft could not be opened. Check your connection and try again.")
 }
 
-func (v *View) openBoundComposer(draft domainmail.VersionedServerDraft) error {
-	cs := newComposerState(composerNewMessage, v.nextComposerSession())
-	cs.bindDraft(draft)
-	if err := cs.fillFromDraft(draft.Content()); err != nil {
-		return err
+// loadedDraft is a server draft ready for the composer. newLoadedDraft builds
+// the editor's text from the paragraphs the workflow read, off the UI thread,
+// so a large draft does not stall the window.
+type loadedDraft struct {
+	draft  domainmail.VersionedServerDraft
+	rich   richtext.Text
+	isRich bool
+}
+
+func newLoadedDraft(draft appmail.EditableDraft) loadedDraft {
+	loaded := loadedDraft{draft: draft.VersionedServerDraft}
+	if draft.Rich != nil {
+		loaded.rich, loaded.isRich = draftEditorText(draft.Rich), true
 	}
+	return loaded
+}
+
+func (v *View) openBoundComposer(loaded loadedDraft) {
+	cs := newComposerState(composerNewMessage, v.nextComposerSession())
+	cs.bindDraft(loaded.draft)
+	cs.fillFromDraft(loaded)
 	v.openComposerState(cs)
-	cs.chooseSenderOf(draft.Content())
-	return nil
+	cs.chooseSenderOf(loaded.draft.Content())
 }
 
 // bindDraft makes a later save update the server draft and a send send it.
@@ -137,27 +151,19 @@ func (cs *composerState) bindDraft(draft domainmail.VersionedServerDraft) {
 }
 
 // fillFromDraft shows a formatted draft in Rich text and any other in Plain
-// text. It changes nothing when the draft's HTML does not parse.
-func (cs *composerState) fillFromDraft(content domainmail.DraftContent) error {
-	var rich []appmail.RichParagraph
-	if content.Body().IsHTML() {
-		paragraphs, err := appmail.ParseRichDraftHTML(content.Body().HTML())
-		if err != nil {
-			return err
-		}
-		rich = paragraphs
-	}
+// text.
+func (cs *composerState) fillFromDraft(loaded loadedDraft) {
+	content := loaded.draft.Content()
 	cs.to.Set(joinRecipients(content.To()))
 	cs.cc.Set(joinRecipients(content.Cc()))
 	cs.bcc.Set(joinRecipients(content.Bcc()))
 	cs.subject.Set(content.Subject())
-	if rich == nil {
+	if !loaded.isRich {
 		cs.leaveRichMode()
 		cs.body.Set(content.Body().PlainText())
-		return nil
+		return
 	}
-	cs.showRichText(draftEditorText(rich))
-	return nil
+	cs.showRichText(loaded.rich)
 }
 
 func (cs *composerState) chooseSenderOf(content domainmail.DraftContent) {
@@ -466,6 +472,7 @@ func (v *View) reloadDraft() {
 	workflow, ctx := v.workflow, v.rootCtx
 	go func() {
 		draft, err := workflow.ReloadServerDraft(ctx, id)
+		loaded := newLoadedDraft(draft)
 		v.postUI(func() {
 			cs.inFlight = false
 			cs.statusErr = nil
@@ -473,12 +480,9 @@ func (v *View) reloadDraft() {
 				cs.status, cs.statusErr = composerDraftFailed, err
 				return
 			}
-			if err := cs.fillFromDraft(draft.Content()); err != nil {
-				cs.status, cs.statusErr = composerDraftFailed, err
-				return
-			}
-			cs.bindDraft(draft)
-			cs.chooseSenderOf(draft.Content())
+			cs.fillFromDraft(loaded)
+			cs.bindDraft(loaded.draft)
+			cs.chooseSenderOf(loaded.draft.Content())
 			cs.status = composerDraftReloaded
 		})
 	}()
@@ -554,18 +558,19 @@ func (v *View) recoverPendingDraft() {
 	workflow, ctx := v.workflow, v.rootCtx
 	go func() {
 		recovery, err := workflow.RecoverPendingDraftCreation(ctx, operationID)
+		loaded := newLoadedDraft(recovery.Draft)
 		pending, pendingErr := loadPendingDraft(ctx, workflow)
 		v.postUI(func() {
 			v.draftBusy = false
 			v.applyPendingDraft(pending, pendingErr)
-			v.finishRecovery(recovery, err)
+			v.finishRecovery(recovery, loaded, err)
 		})
 	}()
 }
 
 // finishRecovery binds a found draft to the composer that tried to create it,
 // so the next save updates it in place.
-func (v *View) finishRecovery(recovery appmail.DraftRecovery, err error) {
+func (v *View) finishRecovery(recovery appmail.DraftRecovery, loaded loadedDraft, err error) {
 	cs := v.composer
 	retryNote := ""
 	if err == nil && recovery.MarkerErr != nil {
@@ -580,14 +585,11 @@ func (v *View) finishRecovery(recovery appmail.DraftRecovery, err error) {
 			alert: true,
 		}
 	case recovery.Kind == appmail.DraftRecoveryFound && cs == nil:
-		if err := v.openBoundComposer(recovery.Draft); err != nil {
-			v.draftNotice = draftNotice{msg: draftLoadMessage(err), tone: theme.ToneError, alert: true}
-			return
-		}
+		v.openBoundComposer(loaded)
 		v.composer.serverDirty = true
 		v.composer.status, v.composer.statusCacheErr = composerDraftSaved, recovery.MarkerErr
 	case recovery.Kind == appmail.DraftRecoveryFound && !cs.bound:
-		cs.bindDraft(recovery.Draft)
+		cs.bindDraft(loaded.draft)
 		cs.serverDirty = true
 		cs.status, cs.statusCacheErr = composerDraftSaved, recovery.MarkerErr
 	case recovery.Kind == appmail.DraftRecoveryFound:

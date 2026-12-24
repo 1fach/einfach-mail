@@ -19,6 +19,20 @@ func richDraftBody(t *testing.T, html string) domainmail.OutgoingBody {
 	return applicationtest.Must(domainmail.NewHTMLOutgoingBody(html, ""))
 }
 
+// loadedFor is what the workflow hands the composer for draft.
+func loadedFor(t *testing.T, draft domainmail.VersionedServerDraft) loadedDraft {
+	t.Helper()
+	editable := appmail.EditableDraft{VersionedServerDraft: draft}
+	if body := draft.Content().Body(); body.IsHTML() {
+		rich, err := appmail.ParseRichDraftHTML(body.HTML())
+		if err != nil {
+			t.Fatal(err)
+		}
+		editable.Rich = rich
+	}
+	return newLoadedDraft(editable)
+}
+
 // graphWrapped is the document Microsoft Graph returns for an HTML body.
 func graphWrapped(fragment string) string {
 	return "<html>\r\n<head>\r\n<meta http-equiv=\"Content-Type\" content=\"text/html; charset=utf-8\">\r\n" +
@@ -162,7 +176,7 @@ func TestSwitchingALoadedDraftsFormatIsAChange(t *testing.T) {
 			h, tt := newRichHarness(t, "")
 			draft := applicationtest.ServerDraft(h.accountID, applicationtest.MessageID("d1"), "v1",
 				draftContent(t, []string{"bob@example.test"}, "Plan", "").WithBody(tc.body(t)))
-			h.view.commit(func() { _ = h.view.openBoundComposer(draft) })
+			h.view.commit(func() { h.view.openBoundComposer(loadedFor(t, draft)) })
 			tt.Frame()
 			click(t, tt, tc.to)
 			tt.Frame()
@@ -220,7 +234,7 @@ func TestRichDraftRefusesWhatItCannotKeep(t *testing.T) {
 func TestSendingAFormattedDraftSendsWhatIsShown(t *testing.T) {
 	h, tt := newRichHarness(t, "")
 	draft := richServerDraft(t, h, applicationtest.MessageID("d1"), "v1", "<p><b>Body</b></p>")
-	h.view.commit(func() { _ = h.view.openBoundComposer(draft) })
+	h.view.commit(func() { h.view.openBoundComposer(loadedFor(t, draft)) })
 	tt.Frame()
 	cs := h.view.composer
 	cs.richDoc.SetSelection(cs.richDoc.Text().Len(), cs.richDoc.Text().Len())
@@ -244,7 +258,7 @@ func TestSendingAFormattedDraftSendsWhatIsShown(t *testing.T) {
 func TestDiscardingAFormattedDraftDiscardsOnce(t *testing.T) {
 	h, tt := newRichHarness(t, "")
 	draft := richServerDraft(t, h, applicationtest.MessageID("d1"), "v1", "<h1>Title</h1>")
-	h.view.commit(func() { _ = h.view.openBoundComposer(draft) })
+	h.view.commit(func() { h.view.openBoundComposer(loadedFor(t, draft)) })
 	tt.Frame()
 	click(t, tt, "Discard draft")
 	click(t, tt, "Discard draft")
