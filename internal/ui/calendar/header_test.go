@@ -8,7 +8,9 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"einfach-mail/internal/application/applicationtest"
 	domainaccount "einfach-mail/internal/domain/account"
+	"einfach-mail/internal/ui/components"
 	"einfach-mail/internal/ui/theme"
 )
 
@@ -296,4 +298,23 @@ func overlap(a, b ui.Rect) float32 {
 		return 0
 	}
 	return w * height
+}
+
+func TestRangeTitleNamesTheYearOnBothEndsWhenTheRangeCrossesIt(t *testing.T) {
+	account := applicationtest.AccountID("calendar")
+	for _, tc := range []struct {
+		kind  PeriodKind
+		start components.Date
+		want  string
+	}{
+		{PeriodWeek, date(2029, time.December, 31), "December 31, 2029 – January 6, 2030"},
+		{PeriodWeek, date(2030, time.January, 28), "January 28 – February 3, 2030"},
+		{PeriodWeek, date(2030, time.January, 7), "January 7 – 13, 2030"},
+		{PeriodDay, date(2030, time.January, 9), "January 9, 2030"},
+	} {
+		got := periodRangeLabel(periodForZone(tc.kind, account, tc.start, time.UTC, time.Monday))
+		if got != tc.want {
+			t.Errorf("%v from %v reads %q, want %q", tc.kind, tc.start, got, tc.want)
+		}
+	}
 }

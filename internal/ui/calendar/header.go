@@ -38,7 +38,7 @@ func (v *View) buildHeader(p theme.Palette) {
 			ui.Button(todayLabel).Key("calendar-today").
 				Label(goToTodayLabel).
 				Tooltip(goToTodayLabel).
-				Style(s.Height(theme.Length(todayHeight)), s.Radius(theme.RadiusPill), s.Padding(0, theme.SpaceM), s.FontSize(theme.Label), s.FontWeight(s.Medium)).
+				Style(s.Height(theme.Length(todayHeight)), s.Radius(theme.RadiusPill), s.Padding(0, theme.SpaceM), s.FontSize(theme.Label), s.FontWeight(s.Medium), s.BorderColor(p.HairlineStrong)).
 				OnClick(v.ShowToday)
 			components.GlassPillGroup("calendar-step", "Change period", live(v, v.stepActions))
 			ui.Text(live(v, v.headerTitle)).Key("calendar-range").
@@ -90,7 +90,7 @@ func (v *View) buildPeriodSwitcher() {
 }
 
 func (v *View) buildLayoutSwitcher() {
-	components.GlassPillGroup("calendar-layout", "Calendar layout", live(v, v.layoutActions))
+	components.GlassPillGroupWith("calendar-layout", "Calendar layout", components.GlassPillOptions{Segmented: true}, live(v, v.layoutActions))
 }
 
 func (v *View) layoutActions() []components.GlassPillAction {

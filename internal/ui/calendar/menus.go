@@ -100,7 +100,7 @@ func (v *View) buildSlotMenu(m *ui.Menu, day components.Date, minute int) {
 	}
 	m.Separator()
 	components.MenuItem(m, components.MenuItemSpec{
-		Label: goToTodayMenuLabel, Icon: icons.Calendar, Disabled: v.showsToday(),
+		Label: goToTodayMenuLabel, Icon: icons.Calendar,
 		OnClick: v.ShowToday,
 	}).ID("go-to-today")
 	components.MenuItem(m, components.MenuItemSpec{

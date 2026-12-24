@@ -177,7 +177,7 @@ func (v *View) buildMiniMonthDay(day components.Date, offset int, clock func() c
 		Children(func() {
 			ui.Text(strconv.Itoa(day.Day)).Style(
 				s.FontSize(theme.Caption),
-				s.When(outside, s.TextColor(p.TextDisabled)),
+				s.When(outside, s.TextColor(outsideMonthDay(p))),
 				s.When(isToday, s.FontWeight(s.Semibold), s.TextColor(p.OnPrimary)),
 			)
 		})
@@ -216,36 +216,37 @@ func (v *View) BuildContent(mode func() components.NavigationMode) {
 	}, nil)
 	size := ui.Current().Size()
 	// The panel stands beside the header strip where the strip keeps the room it
-	// needs. In a narrow window it sits under the strip, beside the grid.
+	// needs. In a narrow window it sits under the strip, beside the grid. Two
+	// slots hold it, so a change of width remounts only the panel, never the
+	// grid.
 	beside := func() bool {
 		return size.Get().Width-mode().Width() >= detailsWidth+theme.Scaled(besideMainMinWidth)
 	}
 	ui.Row().Key("calendar-content").Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch)).Children(func() {
-		ui.DynamicOn(beside, func(beside bool) {
-			ui.Column().Key("calendar-main").Style(s.Grow(1), s.Basis(0), s.MinWidth(0)).Children(func() {
-				v.buildHeader(p)
-				v.buildNotices()
-				ui.Row().Key("calendar-body").Style(s.Grow(1), s.Basis(0), s.MinHeight(0), s.Align(s.Stretch)).Children(func() {
-					ui.DynamicOn(v.bodyShape, func(shape bodyShape) {
-						switch {
-						case shape.agenda:
-							v.buildAgenda(agenda)
-						case shape.month:
-							v.buildMonthGrid(agenda)
-						default:
-							v.buildGrid(agenda)
-						}
-					})
-					if !beside {
-						v.buildEventDetails(agenda)
+		ui.Column().Key("calendar-main").Style(s.Grow(1), s.Basis(0), s.MinWidth(0)).Children(func() {
+			v.buildHeader(p)
+			v.buildNotices()
+			ui.Row().Key("calendar-body").Style(s.Grow(1), s.Basis(0), s.MinHeight(0), s.Align(s.Stretch)).Children(func() {
+				ui.DynamicOn(v.bodyShape, func(shape bodyShape) {
+					switch {
+					case shape.agenda:
+						v.buildAgenda(agenda)
+					case shape.month:
+						v.buildMonthGrid(agenda)
+					default:
+						v.buildGrid(agenda)
 					}
 				})
+				ui.Show(func() bool { return !beside() }, func() { v.buildEventDetails(agenda) })
 			})
-			if beside {
-				v.buildEventDetails(agenda)
-			}
 		})
+		ui.Show(beside, func() { v.buildEventDetails(agenda) })
 	})
 	v.buildComposer()
 	v.buildResponder()
 }
+
+// outsideMonthDay is the digits of a day of another month in the mini month.
+// The day can be clicked, so it is not drawn as a disabled control: it is the
+// most muted text that still reads at 4.5:1 on the sidebar and on the strip.
+func outsideMonthDay(p theme.Palette) s.Color { return p.TextSubtle }

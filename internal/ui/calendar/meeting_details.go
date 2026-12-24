@@ -29,7 +29,7 @@ func (v *View) buildMeetingDetails(event domaincalendar.Occurrence) {
 		ui.Text("Cancelled by the organizer").Key("event-cancelled").Style(s.FontSize(theme.Label), s.FontWeight(s.Semibold), s.TextColor(p.Danger.Base))
 	}
 	v.buildOrganizerFact(event, p)
-	attendees := event.Attendees()
+	attendees := withoutOrganizer(event)
 	if len(attendees) == 0 {
 		return
 	}
@@ -43,6 +43,21 @@ func (v *View) buildMeetingDetails(event domaincalendar.Occurrence) {
 				Style(s.FontSize(theme.Caption), s.TextColor(p.TextSubtle))
 		}
 	})
+}
+
+// withoutOrganizer is the attendees but the organizer, who is named once above.
+func withoutOrganizer(event domaincalendar.Occurrence) []domaincalendar.Attendee {
+	organizer, ok := event.Organizer().Get()
+	if !ok {
+		return event.Attendees()
+	}
+	var others []domaincalendar.Attendee
+	for _, attendee := range event.Attendees() {
+		if !strings.EqualFold(attendee.Address().Value(), organizer.Address().Value()) {
+			others = append(others, attendee)
+		}
+	}
+	return others
 }
 
 func (v *View) buildOrganizerFact(event domaincalendar.Occurrence, p theme.Palette) {
@@ -117,7 +132,7 @@ func (v *View) buildResponseActions(cancelled bool, current func() (displayEvent
 		} else {
 			button = ui.Button(responseLabels[i])
 		}
-		button.Key("event-respond-" + strconv.Itoa(i)).Disabled(disabled).
+		button.Style(components.CommandButton(i == 0)...).Key("event-respond-" + strconv.Itoa(i)).Disabled(disabled).
 			OnClick(func() {
 				if shown, ok := v.selectedEvent(v.periodAgenda()); ok {
 					v.OpenResponder(shown.event, action)

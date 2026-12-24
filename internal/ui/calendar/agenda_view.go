@@ -17,7 +17,7 @@ import (
 
 const (
 	detailsWidth    float32 = 296
-	agendaTimeWidth float32 = 120
+	agendaTimeWidth float32 = 164
 	// factIconSize is the icon of a fact row of the details.
 	factIconSize float32 = 18
 )
@@ -333,11 +333,11 @@ func (v *View) buildDetailActions(actions detailActions, current func() (display
 		buildDetailNote("event-meeting-unsupported", meetingEventUnsupported)
 	}
 	if v.supports(domainaccount.CalendarActionUpdateEvent) {
-		ui.Button("Edit…").Key("event-edit").Disabled(disabled).
+		ui.Button("Edit…").Style(components.CommandButton(false)...).Key("event-edit").Disabled(disabled).
 			OnClick(withSelected(func(shown displayEvent) { v.OpenEventComposer(shown.event) }))
 	}
 	if v.supports(domainaccount.CalendarActionDeleteEvent) {
-		ui.Button("Delete…").Key("event-delete").Disabled(disabled).
+		ui.Button("Delete…").Style(components.CommandButton(false)...).Key("event-delete").Disabled(disabled).
 			OnClick(withSelected(v.openEventForDeletion))
 	}
 }

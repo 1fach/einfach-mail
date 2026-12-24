@@ -377,7 +377,7 @@ func buildEventTitle(look eventLook, size func() float32) ui.Element {
 }
 
 func buildEventStripe(look eventLook) {
-	ui.Box().Key("event-stripe").Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(0), s.Width(eventStripeWidth), s.Background(func() s.Color { return look.colors().Accent }))
+	ui.Box().Key("event-stripe").Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(0), s.Width(eventStripeWidth), s.Radius(theme.RadiusControl-1, 0, 0, theme.RadiusControl-1), s.Background(func() s.Color { return look.colors().Accent }))
 }
 
 func timeUntilNextMinute(second, nanosecond int) time.Duration {

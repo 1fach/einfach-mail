@@ -282,10 +282,13 @@ func TestSlotMenuDisablesWhatDoesNotApply(t *testing.T) {
 	h := newHarness(t, domainaccount.FullCalendarCapabilities(), nil)
 	h.waitSynced()
 
-	// The week shows today, so Go to Today has nothing to do.
+	// Today in the header stays enabled in the week that shows today, and so
+	// does Go to Today.
 	h.rightClickSlot("Tuesday, January 8", 14)
-	h.requireDisabledItem("Go to Today")
-	h.closeMenu()
+	h.chooseItem("Go to Today")
+	if !h.cal.showsToday() {
+		t.Fatal("Go to Today left the week that shows today")
+	}
 
 	h.click("Next week")
 	h.waitSynced()

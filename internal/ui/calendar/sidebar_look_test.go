@@ -80,3 +80,17 @@ func TestShownCalendarSwatchesAreFilledWithATickAndHiddenOnesAreHollow(t *testin
 		t.Error("a hidden calendar's swatch is filled inside its rim")
 	}
 }
+
+func TestMiniMonthDaysOfOtherMonthsStayReadable(t *testing.T) {
+	for name, p := range map[string]theme.Palette{"light": theme.Light(), "dark": theme.Dark()} {
+		digits := outsideMonthDay(p)
+		for place, background := range map[string]s.Color{
+			"the sidebar": p.Navigation,
+			"the strip":   p.ListActive.Over(p.Navigation),
+		} {
+			if got := theme.ContrastRatio(digits, background); got < 4.5 {
+				t.Errorf("%s: days of other months have %.2f:1 on %s, want 4.5:1", name, got, place)
+			}
+		}
+	}
+}

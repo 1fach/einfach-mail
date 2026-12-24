@@ -65,6 +65,9 @@ func TestEventBarsPaintTheirCalendarsColors(t *testing.T) {
 		b := h.mustHave(ui.RoleButton, bar.name).Bounds
 		midY := b.Y + b.H/2
 		h.requirePixel(bar.name+" stripe", b.X+2, midY, colors.Accent)
+		if corner := h.pixelAt(b.X+1, b.Y+1); near(corner, colors.Accent) {
+			t.Errorf("%s: the stripe has a square corner, got %v", bar.name, corner)
+		}
 		// The wash lies over the column's own background, which is beside the bar.
 		column := p.Content
 		if bar.today {
