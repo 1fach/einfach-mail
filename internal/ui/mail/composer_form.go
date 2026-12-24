@@ -51,6 +51,16 @@ func validRecipient(address string) bool {
 	return err == nil
 }
 
+// recipientRow is a row of the form that takes recipients, with chips.
+type recipientRow struct {
+	id, label string
+	value     *ui.Signal[string]
+	multi     bool
+	focus     bool
+	// trailing ends the row after the input.
+	trailing func()
+}
+
 func (v *View) buildComposerFormFields(cs *composerState) {
 	disabled := live(v, v.composerFieldsDisabled)
 	draftsEnabled := v.draftWritesSupported()
@@ -63,23 +73,30 @@ func (v *View) buildComposerFormFields(cs *composerState) {
 	if cs.mode == composerForward {
 		labelWidth = composerForwardLabelWidth
 	}
-	recipients := func(id, label string, multi, focus bool) {
-		composerRow(fmt.Sprintf("%s-row-%d", id, cs.session), label, labelWidth, func() {
+	recipients := func(r recipientRow) {
+		composerRow(fmt.Sprintf("%s-row-%d", r.id, cs.session), r.label, labelWidth, func() {
 			components.RecipientInput(components.RecipientInputSpec{
-				ID:          fmt.Sprintf("%s-%d", id, cs.session),
-				Label:       label,
-				Value:       cs.to,
+				ID:          fmt.Sprintf("%s-%d", r.id, cs.session),
+				Label:       r.label,
+				Value:       r.value,
 				Suggestions: live(v, func() []components.RecipientSuggestion { return v.contactSuggestions }),
-				Multi:       multi,
+				Multi:       r.multi,
 				Disabled:    disabled,
-				AutoFocus:   focus,
+				AutoFocus:   r.focus,
 				Inline:      true,
 				Valid:       validRecipient,
 			})
+			if r.trailing != nil {
+				r.trailing()
+			}
 		})
+	}
+	// The notice of contacts that cannot be read is shown once, under the first
+	// recipient row.
+	contactsNotice := func() {
 		ui.Column().Style(s.Padding(0, theme.SpaceXL)).Children(v.buildContactsNotice)
 	}
-	field := func(id, label string, value *ui.Signal[string], focus bool, edited func(), trailing func()) {
+	field := func(id, label string, value *ui.Signal[string], focus bool) {
 		composerRow(fmt.Sprintf("%s-row-%d", id, cs.session), label, labelWidth, func() {
 			input := composerInput(value).
 				Key(fmt.Sprintf("%s-%d", id, cs.session)).
@@ -88,25 +105,21 @@ func (v *View) buildComposerFormFields(cs *composerState) {
 			if focus {
 				input.AutoFocus()
 			}
-			if edited != nil {
-				input.OnChange(edited)
-			}
-			if trailing != nil {
-				trailing()
-			}
 		})
 	}
 	v.buildComposerFromRow(cs, labelWidth, disabled)
 	switch cs.mode {
 	case composerNewMessage:
-		recipients("mail-recipient-input", "To", draftsEnabled, autoFocus && !focusSubject)
-		field("mail-cc-input", "Cc", cs.cc, false, nil, func() { v.buildBccReveal(cs, disabled) })
-		// Editing Bcc keeps its row, so clearing the text does not take the
-		// field from under the caret.
+		recipients(recipientRow{id: "mail-recipient-input", label: "To", value: cs.to, multi: draftsEnabled, focus: autoFocus && !focusSubject})
+		contactsNotice()
+		// Cc and Bcc take several recipients whether or not the account saves
+		// drafts, as their text always has.
+		recipients(recipientRow{id: "mail-cc-input", label: "Cc", value: cs.cc, multi: true, trailing: func() { v.buildBccReveal(cs, disabled) }})
 		v.show(func() bool { return cs.bccShown || strings.TrimSpace(cs.bcc.Get()) != "" }, func() {
-			field("mail-bcc-input", "Bcc", cs.bcc, false, v.act(func() { cs.bccShown = true }), nil)
+			v.keepBccRow(cs)
+			recipients(recipientRow{id: "mail-bcc-input", label: "Bcc", value: cs.bcc, multi: true})
 		})
-		field("mail-subject-input", "Subject", cs.subject, autoFocus && focusSubject, nil, nil)
+		field("mail-subject-input", "Subject", cs.subject, autoFocus && focusSubject)
 	case composerReply:
 		composerRow("mail-reply-context", "To", labelWidth, func() {
 			ui.Text("The mail service will use the original message's reply recipients, including Reply-To when present.").
@@ -118,7 +131,8 @@ func (v *View) buildComposerFormFields(cs *composerState) {
 		buildComposerSourceNote("mail-reply-all-context", labelWidth, "Reply all goes to exactly the recipients shown above.")
 		buildComposerSourceSubject("mail-reply-all-subject", labelWidth, cs.sourceSubject, cs.hasSourceSubj)
 	case composerForward:
-		recipients("mail-forward-recipient-input", "Forward to", true, autoFocus)
+		recipients(recipientRow{id: "mail-forward-recipient-input", label: "Forward to", value: cs.to, multi: true, focus: autoFocus})
+		contactsNotice()
 		buildComposerSourceSubject("mail-forward-subject", labelWidth, cs.sourceSubject, cs.hasSourceSubj)
 		buildComposerSourceNote("mail-forward-context", labelWidth, "Forward the original message.")
 		ui.Column().Style(s.Padding(0, theme.SpaceXL)).Children(func() { v.buildForwardAttachmentNotice(cs) })
@@ -168,6 +182,16 @@ func (v *View) senderIdentity() (name, address string) {
 		name = ""
 	}
 	return name, address
+}
+
+// keepBccRow remembers the Bcc row once it holds an address, so clearing the
+// text, or removing its last chip, does not take the row from under the caret.
+func (v *View) keepBccRow(cs *composerState) {
+	ui.Watch(cs.bcc.Get, func(text, _ string) {
+		if strings.TrimSpace(text) != "" && !cs.bccShown {
+			v.commit(func() { cs.bccShown = true })
+		}
+	})
 }
 
 // buildBccReveal ends the Cc row with a quiet text button that shows the Bcc

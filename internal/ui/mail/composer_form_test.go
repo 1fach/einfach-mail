@@ -17,14 +17,14 @@ func TestComposerBccRowStaysHiddenUntilRevealed(t *testing.T) {
 	ui.TakeTurn(t)
 	h, tt := newComposerFormHarness(t)
 
-	if _, ok := tt.AccessByRole(ui.RoleTextField, "Bcc"); ok {
+	if _, ok := tt.AccessByRole(ui.RoleComboBox, "Bcc"); ok {
 		t.Fatal("Bcc row shown on a fresh composer")
 	}
 	if err := tt.Click("Show Bcc"); err != nil {
 		t.Fatalf("Bcc button: %v", err)
 	}
 	tt.Frame()
-	if _, ok := tt.AccessByRole(ui.RoleTextField, "Bcc"); !ok {
+	if _, ok := tt.AccessByRole(ui.RoleComboBox, "Bcc"); !ok {
 		t.Fatal("Bcc row not shown after pressing the Bcc button")
 	}
 	if _, ok := tt.Find("Show Bcc"); ok {
@@ -42,14 +42,14 @@ func TestComposerBccRowShowsAtOnceWhenItHoldsAnAddress(t *testing.T) {
 
 	h.view.composer.bcc.Set("hidden@example.test")
 	tt.Frame()
-	if _, ok := tt.AccessByRole(ui.RoleTextField, "Bcc"); !ok {
+	if _, ok := tt.AccessByRole(ui.RoleComboBox, "Bcc"); !ok {
 		t.Fatal("a Bcc address must never sit in a hidden row")
 	}
 	// Clearing the address does not pull the row away under the user.
 	h.view.commit(func() { h.view.composer.bccShown = true })
 	h.view.composer.bcc.Set("")
 	tt.Frame()
-	if _, ok := tt.AccessByRole(ui.RoleTextField, "Bcc"); !ok {
+	if _, ok := tt.AccessByRole(ui.RoleComboBox, "Bcc"); !ok {
 		t.Fatal("the row closed after it was cleared")
 	}
 }
