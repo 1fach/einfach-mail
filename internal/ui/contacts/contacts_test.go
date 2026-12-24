@@ -259,7 +259,7 @@ func TestArrowKeysScrollTheSelectedRowToTheTopOfALongList(t *testing.T) {
 		}
 		before = want
 	}
-	if _, ok := option(f.tt, "B Person 7"); !ok {
+	if row, ok := option(f.tt, "B Person 7"); !ok || row.Offscreen {
 		t.Error("the rows after the selected one are not shown, so the row was not left at the top")
 	}
 }
@@ -405,7 +405,11 @@ func TestContactDetailPutsTheAvatarBesideTheNameAndThePillBesideTheAddress(t *te
 
 	address := detailItem(t, f, ui.RoleText, "elena@example.test", pane)
 	primary := detailItem(t, f, ui.RoleText, "Primary", pane)
-	copyButton := f.buttonsNamed("Copy address")[0]
+	copies := f.buttonsNamed("Copy address")
+	if len(copies) == 0 {
+		t.Fatalf("no Copy address button in the contact pane; texts=%q", f.tt.Texts())
+	}
+	copyButton := copies[0]
 	if gap := primary.Bounds.X - (address.Bounds.X + address.Bounds.W); gap < 0 || gap > 32 {
 		t.Errorf("Primary is %vpx from the address, want it right beside it", gap)
 	}

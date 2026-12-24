@@ -236,6 +236,32 @@ func TestPopOutFocusFollowsWhetherToIsFilled(t *testing.T) {
 			if popout.Focused(tc.wantNotFocus) {
 				t.Errorf("%s is focused in the pop-out", tc.wantNotFocus)
 			}
+
+			click(t, popout, "Dock back")
+			h.tt.Frame()
+			if !h.tt.Focused(tc.wantFocus) {
+				t.Errorf("%s is not focused after docking back", tc.wantFocus)
+			}
+			if h.tt.Focused(tc.wantNotFocus) {
+				t.Errorf("%s is focused after docking back", tc.wantNotFocus)
+			}
 		})
+	}
+}
+
+func TestSavedDraftWithToFilledStillFocusesTo(t *testing.T) {
+	h := newPopoutHarness(t)
+	draft := newOpenedDraft(t, h)
+	h.view.commit(func() { h.view.openBoundComposer(draft) })
+	clearPendingSend(h.view)
+	h.tt.Frame()
+	if got := h.view.composer.to.Peek(); got == "" {
+		t.Fatal("the saved draft has no recipient, so the test proves nothing")
+	}
+	if !h.tt.Focused("To") {
+		t.Error("To is not focused for a saved draft")
+	}
+	if h.tt.Focused("Subject") {
+		t.Error("Subject is focused for a saved draft")
 	}
 }
