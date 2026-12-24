@@ -14,6 +14,7 @@ import (
 	domainaccount "einfach-mail/internal/domain/account"
 	domainmail "einfach-mail/internal/domain/mail"
 	domainshared "einfach-mail/internal/domain/shared"
+	"einfach-mail/internal/ui/theme"
 )
 
 const (
@@ -469,5 +470,12 @@ func TestPickerRowsShowTheCategoryColorDotBesideTheCheckbox(t *testing.T) {
 	work, _ := h.checkbox("Work")
 	if work.Bounds.Y <= urgent.Bounds.Y {
 		t.Errorf("rows overlap: Urgent at %v, Work at %v", urgent.Bounds, work.Bounds)
+	}
+}
+
+func TestEveryDomainCategoryPresetHasAThemeColor(t *testing.T) {
+	last, ok := domainmail.CategoryColorPreset24.PresetIndex()
+	if !ok || last+1 != theme.CategoryPresetCount {
+		t.Errorf("the domain has %d presets, the theme %d", last+1, theme.CategoryPresetCount)
 	}
 }

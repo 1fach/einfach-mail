@@ -134,16 +134,16 @@ func TestPopoutWindowOptionsMatchTheMainWindowChrome(t *testing.T) {
 	if got.TitleBarStyle != mygo.TitleBarHidden || !got.HideWindowButtons || got.TitleBarHeight != int(theme.TitleBarHeight) {
 		t.Errorf("title bar = %q hide=%v height=%d, want hidden with the app's height", got.TitleBarStyle, got.HideWindowButtons, got.TitleBarHeight)
 	}
-	if got.Vibrancy != vibrancyFor(true) {
-		t.Errorf("vibrancy = %q, want the translucent navigation material", got.Vibrancy)
+	if got.Vibrancy != mygo.VibrancyMica {
+		t.Errorf("vibrancy = %q, want Mica for the translucent navigation", got.Vibrancy)
 	}
 	if got.Content == nil {
 		t.Error("the window has no content")
 	}
 	plain := newPopoutRig()
 	plain.openWindow(t, popoutOptions())
-	if plain.options[0].Vibrancy != vibrancyFor(false) {
-		t.Errorf("opaque vibrancy = %q", plain.options[0].Vibrancy)
+	if plain.options[0].Vibrancy != mygo.VibrancyNone {
+		t.Errorf("opaque vibrancy = %q, want none", plain.options[0].Vibrancy)
 	}
 }
 

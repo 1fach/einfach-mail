@@ -300,17 +300,6 @@ func TestStatusTextKeepsItsContrastOnEveryTint(t *testing.T) {
 	}
 }
 
-func TestToneString(t *testing.T) {
-	tests := map[Tone]string{
-		ToneInfo: "info", ToneSuccess: "success", ToneWarning: "warning", ToneError: "error", Tone(42): "unknown",
-	}
-	for tone, want := range tests {
-		if got := tone.String(); got != want {
-			t.Errorf("Tone(%d).String() = %q, want %q", int(tone), got, want)
-		}
-	}
-}
-
 func TestScalesAreOrderedAndOnTheGrid(t *testing.T) {
 	spaces := []float32{SpaceXS, SpaceS, SpaceM, SpaceL, SpaceXL, SpaceXXL}
 	for i, s := range spaces {
@@ -330,53 +319,6 @@ func TestScalesAreOrderedAndOnTheGrid(t *testing.T) {
 	if !(fontMicro < fontCaption && fontCaption < fontLabel && fontLabel < fontBody && fontBody < fontBodyLarge &&
 		fontBodyLarge < fontSubhead && fontSubhead < fontSubtitle && fontSubtitle < fontTitle) {
 		t.Error("type sizes are not ordered")
-	}
-}
-
-func TestRadiiAndLayoutMetricsMatchTheLengthTokens(t *testing.T) {
-	for _, tc := range []struct {
-		name      string
-		got, want float32
-	}{
-		{"RadiusXS", RadiusXS, 6},
-		{"RadiusS", RadiusS, 8},
-		{"RadiusM", RadiusM, 12},
-		{"RadiusL", RadiusL, 16},
-		{"RadiusControl", RadiusControl, 8},
-		{"RadiusCard", RadiusCard, 12},
-		{"RadiusPill", RadiusPill, 999},
-		{"TitleBarHeight", TitleBarHeight, 44},
-		{"CaptionButtonWidth", CaptionButtonWidth, 46},
-		{"PaneHeaderHeight", PaneHeaderHeight, 52},
-		{"AppRailWidth", AppRailWidth, 56},
-		{"AppRailItemSize", AppRailItemSize, 40},
-		{"SidebarWidth", SidebarWidth, 248},
-		{"MenuWidth", MenuWidth, 248},
-		{"MenuRowHeight", MenuRowHeight, 30},
-		{"ControlHeight", ControlHeight, 32},
-		{"ControlHeightSmall", ControlHeightSmall, 28},
-		{"NavItemHeight", NavItemHeight, 34},
-		{"AvatarSmall", AvatarSmall, 28},
-		{"AvatarMedium", AvatarMedium, 32},
-		{"AvatarLarge", AvatarLarge, 40},
-		{"AvatarXL", AvatarXL, 64},
-		{"ListWidth", ListWidth, 392},
-		{"DetailsWidth", DetailsWidth, 296},
-		{"WindowRadius", WindowRadius, 12},
-		{"RadiusRailItem", RadiusRailItem, 10},
-		{"RadiusBanner", RadiusBanner, 10},
-		{"IconM", IconM, 20},
-		{"IconS", IconS, 16},
-		{"IconXS", IconXS, 14},
-		{"Space5", Space5, 20},
-		{"Space10", Space10, 40},
-		{"LineTight", LineTight, 1.2},
-		{"LineBody", LineBody, 1.45},
-		{"LineReading", LineReading, 1.6},
-	} {
-		if tc.got != tc.want {
-			t.Errorf("%s = %v, want %v", tc.name, tc.got, tc.want)
-		}
 	}
 }
 

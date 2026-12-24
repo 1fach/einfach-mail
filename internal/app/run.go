@@ -175,10 +175,10 @@ func Run() error {
 		if attachmentFiles != nil {
 			attachmentFiles.markReady()
 		}
-		buttons.sync(mygo.Theme)
-		win := mygo.NewWindow(mainWindowOptions(width, height, stateKey, initialTranslucent, ui.View(ws.Build)))
+		win := openFollowingDesktop(buttons, mygo.Theme, func() *mygo.Window {
+			return mygo.NewWindow(mainWindowOptions(width, height, stateKey, initialTranslucent, ui.View(ws.Build)))
+		})
 		maximized.follow(win)
-		win.OnClosed(buttons.follow(win, mygo.Theme))
 		popouts.closeWithMain(win)
 		winMu.Lock()
 		mainWin = win

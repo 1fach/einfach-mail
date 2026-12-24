@@ -492,24 +492,6 @@ func TestWindowControlsDoNothingBeforeTheWindowExists(t *testing.T) {
 	}
 }
 
-func TestVibrancyFor(t *testing.T) {
-	tests := []struct {
-		name        string
-		translucent bool
-		want        mygo.Vibrancy
-	}{
-		{"translucent uses Mica", true, mygo.VibrancyMica},
-		{"opaque uses none", false, mygo.VibrancyNone},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := vibrancyFor(tc.translucent); got != tc.want {
-				t.Fatalf("vibrancyFor(%v) = %v, want %v", tc.translucent, got, tc.want)
-			}
-		})
-	}
-}
-
 func TestWindowDimensions(t *testing.T) {
 	tests := []struct {
 		name         string

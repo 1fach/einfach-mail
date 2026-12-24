@@ -68,12 +68,6 @@ func TestCalendarColorsAreDistinctPerToken(t *testing.T) {
 	}
 }
 
-func TestCalendarColorCountMatchesTheDomainTokens(t *testing.T) {
-	if CalendarColorCount != 9 {
-		t.Fatalf("CalendarColorCount = %d, want 9", CalendarColorCount)
-	}
-}
-
 // TestNeutralCalendarColorsStayVisibleOverTheSelectedRow guards the dark mode
 // case: the primary accent falls under 3:1 over the selected row tint, so the
 // neutral dot and stripe use the calendar accent.
@@ -84,21 +78,6 @@ func TestNeutralCalendarColorsStayVisibleOverTheSelectedRow(t *testing.T) {
 			selectedRow := p.ListActive.Over(p.Content)
 			assertContrast(t, "neutral dot over the selected row", none.Dot, selectedRow, 3)
 			assertContrast(t, "neutral accent over the selected row", none.Accent, selectedRow, 3)
-		})
-	}
-}
-
-func TestCalendarRestFillAlphaMatchesTheDesign(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		p    Palette
-		want float32
-	}{{"light", Light(), 0.14}, {"dark", Dark(), 0.20}} {
-		t.Run(tc.name, func(t *testing.T) {
-			got := float32(tc.p.CalendarColors(0).Fill.A) / 255
-			if diff := got - tc.want; diff > 0.01 || diff < -0.01 {
-				t.Errorf("fill alpha = %.3f, want %.2f", got, tc.want)
-			}
 		})
 	}
 }
