@@ -57,11 +57,14 @@ Exchange Server accounts can be configured from the **Accounts** view using HTTP
 
 ## Verification & Packaging
 
-- **Full local Linux gate** (pure-Go build/vet/tests, race detector tests, `go tool mygo vet`, import-boundary audit, and formal TLA+ sync check):
+- **Local Linux gate** (pure-Go build/vet/tests, race detector tests, `go tool mygo vet`, import-boundary audit, formal TLA+ sync checks and models):
 
   ```sh
-  bash scripts/check-linux-local.sh
+  bash scripts/check-linux-local.sh        # race tests and models only where the change matters
+  bash scripts/check-linux-local.sh --all  # every stage in full, before a release
   ```
+
+  The default run compares the working tree with the merge base of `HEAD` and `origin/main`. It runs race tests for the changed packages and their dependants. It runs the TLA+ models only when `formal/` or `scripts/check-everystate.sh` changed.
 
 - **Headless tests and live Hyprland verification:**
 
