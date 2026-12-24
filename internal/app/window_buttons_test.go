@@ -85,22 +85,29 @@ func requireDrawsFollowing(t *testing.T, tt *ui.Tester, desktop *fakeDesktop) {
 	}
 }
 
-func TestMainTitleBarFollowsTheDesktopsButtons(t *testing.T) {
+func TestMainWindowDrawsTheDesktopsButtonsUntilItCloses(t *testing.T) {
 	desktop := newFakeDesktop(desktopWithNone)
-	native := &fakeNative{}
 	buttons := newWindowButtonsState()
-	buttons.sync(desktop)
+	native := openFollowingDesktop(buttons, desktop, func() *fakeNative {
+		if got := buttons.Get(); got != (components.CaptionButtons{}) {
+			t.Fatalf("the window opens with %+v before the desktop is read, want none", got)
+		}
+		return &fakeNative{}
+	})
 	controls := windowControls(func() *mygo.Window { return nil }, newMaximizeState(), buttons)
 	tt := newTester(t, func() {
 		installTheme()
 		components.TitleBar(components.TitleBarSpec{ID: "bar", Title: components.Fixed("Synthetic"), Buttons: controls.Buttons})
 	}, 600, 400)
-	tt.Frame()
-	if got := offeredButtons(tt); got != nil {
-		t.Fatalf("a desktop without buttons: the title bar draws %v, want none", got)
-	}
-	buttons.follow(native, desktop)
 	requireDrawsFollowing(t, tt, desktop)
+
+	if native.onClosed == nil {
+		t.Fatal("the main window never stops following the desktop")
+	}
+	native.onClosed()
+	if len(desktop.listeners) != 0 {
+		t.Fatalf("a closed main window still follows the desktop %d times", len(desktop.listeners))
+	}
 }
 
 func TestPopoutTitleBarFollowsTheDesktopsButtons(t *testing.T) {
