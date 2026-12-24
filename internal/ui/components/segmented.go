@@ -96,7 +96,7 @@ func pillSegment(el ui.Element, segment func() PillSegment, width float32) {
 		Disabled(func() bool { return segment().Disabled }).
 		Style(
 			s.Height(theme.Length(theme.ControlHeightSmall)), s.Radius(theme.RadiusPill),
-			s.Align(s.Center), s.Justify(s.Center), s.Padding(0, theme.SpaceM), s.MinWidth(textSegmentWidth(width)),
+			s.Align(s.Center), s.Justify(s.Center), s.Padding(0, theme.SpaceM), sharedWidth(width),
 			s.FontSize(theme.Label), s.FontWeight(s.Medium), s.TextColor(p.TextMuted),
 			s.Dynamic(func() s.Attr {
 				if iconOnly() {
@@ -116,11 +116,13 @@ func pillSegment(el ui.Element, segment func() PillSegment, width float32) {
 		})
 }
 
-func textSegmentWidth(width float32) func() float32 {
+// sharedWidth gives a text segment the width of the widest, where the spec asks
+// for one. Otherwise a segment keeps the width of its label.
+func sharedWidth(width float32) s.Attr {
 	if width == 0 {
-		return func() float32 { return 0 }
+		return s.Of()
 	}
-	return theme.Length(width)
+	return s.MinWidth(theme.Length(width))
 }
 
 func raisedPill(p theme.Palette) s.Attr {
