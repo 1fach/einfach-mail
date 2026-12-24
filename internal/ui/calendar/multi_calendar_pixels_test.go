@@ -1,6 +1,7 @@
 package calendar
 
 import (
+	"image"
 	"image/color"
 	"testing"
 	"time"
@@ -14,9 +15,14 @@ import (
 	"einfach-mail/internal/ui/theme"
 )
 
-// pixelAt relies on the Tester drawing one pixel per DIP.
+// pixelAt relies on the Tester drawing one pixel per DIP. Image draws the whole
+// frame, so a check that reads many pixels takes one image and uses pixelOf.
 func (h *harness) pixelAt(x, y float32) color.RGBA {
-	return h.tt.Image().RGBAAt(int(x), int(y))
+	return pixelOf(h.tt.Image(), x, y)
+}
+
+func pixelOf(img *image.RGBA, x, y float32) color.RGBA {
+	return img.RGBAAt(int(x), int(y))
 }
 
 func near(got color.RGBA, want s.Color) bool {
@@ -32,8 +38,9 @@ func (h *harness) requirePixel(what string, x, y float32, want s.Color) {
 }
 
 func (h *harness) hasPixel(row ui.Rect, want s.Color) bool {
+	img := h.tt.Image()
 	for x := row.X; x < row.X+row.W; x++ {
-		if near(h.pixelAt(x, row.Y+row.H/2), want) {
+		if near(pixelOf(img, x, row.Y+row.H/2), want) {
 			return true
 		}
 	}
