@@ -24,7 +24,7 @@ func SettingsCard(spec SettingsCardSpec) ui.Element {
 		Role(ui.RoleGroup).
 		Label(spec.Title).
 		Style(
-s.Background(p.Glass.Pill), s.BorderWidth(1), s.BorderColor(p.Glass.PillRim), s.Radius(theme.RadiusCard),
+			s.Background(p.Glass.Pill), s.BorderWidth(1), s.BorderColor(p.Glass.PillRim), s.Radius(theme.RadiusCard),
 		).
 		Children(func() {
 			settingsHeader(spec)
@@ -48,7 +48,7 @@ func settingsHeader(spec SettingsCardSpec) {
 			}
 			ui.Column().Style(s.Grow(1), s.Basis(settingsMinTextWidth), s.Gap(theme.SpaceXXS)).Children(func() {
 				ui.Text(spec.Title).Style(s.FontWeight(s.Semibold))
-optionalText(spec.Description, s.FontSize(theme.Caption), s.TextColor(theme.Of().TextSubtle))
+				optionalText(spec.Description, s.FontSize(theme.Caption), s.TextColor(theme.Of().TextSubtle))
 			})
 			if spec.Trailing != nil {
 				ui.Row().Style(s.Align(s.Center)).Children(spec.Trailing)

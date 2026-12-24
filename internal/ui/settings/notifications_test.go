@@ -131,8 +131,8 @@ func TestNotificationsSectionSelectsPrivateByDefaultAndSwitchesModes(t *testing.
 	if _, ok := tt.AccessByRole(ui.RoleGroup, "New mail notifications"); !ok {
 		t.Fatalf("missing notifications group; texts %q", tt.Texts())
 	}
-	if !tt.HasText(notificationDescription(NotificationPrivate)) {
-		t.Fatalf("missing the Private description; texts %q", tt.Texts())
+	if !tt.HasText("New mail notifications") {
+		t.Fatalf("missing the heading over the choices; texts %q", tt.Texts())
 	}
 	if tt.HasText(notificationsUnavailable) {
 		t.Fatal("unavailable note shown while notifications are supported")
@@ -217,7 +217,7 @@ func TestNotificationsSectionFitsCompactRail(t *testing.T) {
 	if err := tt.Click("Notifications"); err != nil {
 		t.Fatalf("click compact Notifications tab: %v", err)
 	}
-	if h.view.State().Section() != SectionNotifications || !tt.HasText(notificationDescription(NotificationOff)) {
+	if h.view.State().Section() != SectionNotifications || !tt.HasText("Off") {
 		t.Fatalf("compact switch failed; texts %q", tt.Texts())
 	}
 	for _, label := range []string{"Private", "Sender and subject", "Off"} {

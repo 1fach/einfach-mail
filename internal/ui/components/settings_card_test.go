@@ -108,11 +108,12 @@ func TestSettingsCardBodyRowsSitUnderHairlines(t *testing.T) {
 			t.Errorf("rows are not stacked under the title: %v %v %v", title.Y, first.Y, second.Y)
 		}
 		card, _ := tt.AccessByRole(ui.RoleGroup, "Account")
-		assertColor(t, "card surface", pixelAt(tt, card.Bounds.X+card.Bounds.W-20, second.Y), p.Card)
+		surface := p.Glass.Pill.Over(p.Content)
+		assertColor(t, "card surface", pixelAt(tt, card.Bounds.X+card.Bounds.W-20, second.Y), surface)
 		found := false
 		img := tt.Image()
 		for y := title.Y + title.H; y < first.Y; y++ {
-			if near(pixelIn(img, card.Bounds.X+card.Bounds.W/2, y), p.Divider.Over(p.Card)) {
+			if near(pixelIn(img, card.Bounds.X+card.Bounds.W/2, y), p.Divider.Over(surface)) {
 				found = true
 			}
 		}
