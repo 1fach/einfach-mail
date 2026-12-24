@@ -35,6 +35,9 @@ func TestOnlyTheChosenNotificationShowsAFilledRadioWithADot(t *testing.T) {
 	if at(x, y-radioMarkSize/2+2) != [3]uint8{p.Primary.R, p.Primary.G, p.Primary.B} {
 		t.Errorf("the chosen radio is not filled with the accent: %v", at(x, y-radioMarkSize/2+2))
 	}
+	if at(x+radioMarkSize/3, y) != [3]uint8{p.Primary.R, p.Primary.G, p.Primary.B} {
+		t.Errorf("the chosen radio is not filled beside its dot: %v", at(x+radioMarkSize/3, y))
+	}
 	x, y = markCenter("Off")
 	if at(x, y) == [3]uint8{p.OnPrimary.R, p.OnPrimary.G, p.OnPrimary.B} || at(x, y-radioMarkSize/2+2) == [3]uint8{p.Primary.R, p.Primary.G, p.Primary.B} {
 		t.Errorf("a radio that is not chosen looks chosen")
@@ -65,5 +68,35 @@ func TestTheChosenAppearanceTileWearsAnAccentRing(t *testing.T) {
 		if got := topEdge(name); got == accent {
 			t.Errorf("%s is not chosen but has the accent edge", name)
 		}
+	}
+}
+
+func TestTheExperimentalSwitchTrackTurnsAccentWhenOn(t *testing.T) {
+	h := newSettingsHarness(NewMemoryStore(AppearanceSettings{}))
+	tt := newTester(t, h.build, 1280, 800)
+	if err := tt.Click("Experimental"); err != nil {
+		t.Fatal(err)
+	}
+	p := theme.Of()
+	accent := [3]uint8{p.Primary.R, p.Primary.G, p.Primary.B}
+	// The knob sits at one end, so the far end shows the bare track.
+	trackAt := func(onRight bool) [3]uint8 {
+		sw, ok := tt.AccessByRole(ui.RoleSwitch, "Translucent navigation pane")
+		if !ok {
+			t.Fatal("missing the translucent navigation switch")
+		}
+		x := sw.Bounds.X + 5
+		if onRight {
+			x = sw.Bounds.X + sw.Bounds.W - 5
+		}
+		return rgb(tt.Image().RGBAAt(int(x), int(sw.Bounds.Y+sw.Bounds.H/2)))
+	}
+	if got := trackAt(true); got == accent {
+		t.Errorf("the switch is off but its track is the accent")
+	}
+	sw, _ := tt.AccessByRole(ui.RoleSwitch, "Translucent navigation pane")
+	tt.ClickAt(ui.Point{X: sw.Bounds.X + sw.Bounds.W/2, Y: sw.Bounds.Y + sw.Bounds.H/2})
+	if got := trackAt(false); got != accent {
+		t.Errorf("the switch is on but its track is not the accent: %v", got)
 	}
 }

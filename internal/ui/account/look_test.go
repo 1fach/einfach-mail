@@ -48,6 +48,34 @@ func TestAWorkingAccountShowsNoAccessNoteButALimitedOneDoes(t *testing.T) {
 	})
 }
 
+func TestOnlyAnAccountThatCanReviewPermissionsOffersTheReview(t *testing.T) {
+	t.Parallel()
+	ui.TakeTurn(t)
+	working := domainaccount.NewCapabilities(domainaccount.FullMailCapabilities(), domainaccount.FullCalendarCapabilities())
+	for _, tc := range []struct {
+		name string
+		caps domainaccount.Capabilities
+		want bool
+	}{
+		{"without review", working, false},
+		{"with review", domainaccount.FullAccessCapabilities(), true},
+	} {
+		tt, _ := connectedTester(t, tc.caps, false)
+		if got := tt.HasText("Permissions"); got != tc.want {
+			t.Errorf("%s: Permissions card shown = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestTheSignOutWarningIsShownBeforeSigningOut(t *testing.T) {
+	t.Parallel()
+	ui.TakeTurn(t)
+	tt, _ := connectedTester(t, domainaccount.FullAccessCapabilities(), false)
+	if !tt.HasText("Signing out removes the saved sign-in and encrypted account cache from this device.") {
+		t.Errorf("no warning that signing out removes local data: %q", tt.Texts())
+	}
+}
+
 func TestSignOutIsAQuietButtonNotADangerOne(t *testing.T) {
 	t.Parallel()
 	ui.TakeTurn(t)
