@@ -33,6 +33,7 @@ export composerPane = frame {
     fromField,
     recipientsField,
     ccField,
+    bccField,
     subjectField,
     formatRow,
     editor,
@@ -168,39 +169,103 @@ export composerPane = frame {
   ccField = frame {
     width: 100%,
     height: 44px,
+    layout: {stack: {justify-content: .space-between, align-items: .center}},
+    border: {color: palette.colors.hairline, sides: .top},
+    padding: [0px, metrics.lengths.space-6],
+    children: [ccLead, bccButton],
+
+    ccLead = frame {
+      layout: {stack: {align-items: .center, item-gap: metrics.lengths.space-2}},
+      children: [ccLabel, samiraRecipient],
+
+      ccLabel = text {
+        width: 64px,
+        fill: palette.colors.text-subtle,
+        contents: "Cc",
+        font-size: typo.typeScale.body
+      }
+
+      samiraRecipient = frame {
+        height: 28px,
+        layout: {stack: {align-items: .center, item-gap: 6px}},
+        fill: palette.colors.surface-card,
+        border: palette.colors.hairline,
+        corner-radius: metrics.lengths.radius-pill,
+        padding: [0px, 10px, 0px, 3px],
+        children: [samiraAvatar, samiraName],
+
+        samiraAvatar = frame : controls.amberAvatar {
+          width: 22px,
+          height: 22px,
+
+          initials {
+            font-size: 10
+          }
+        }
+
+        samiraName = text {
+          fill: palette.colors.text-primary,
+          contents: "Samira Patel",
+          font-size: 13,
+          font-style: "Medium"
+        }
+      }
+    }
+
+    bccButton = frame : buttons.glassButton {
+      doc: "Shows the Bcc row. It is a quiet text button, and it goes once the row is open.",
+      left: 0px,
+      top: 0px,
+      padding-left: metrics.lengths.space-2,
+      padding-right: metrics.lengths.space-2,
+      overrides: [remove(buttons.button.glyph)],
+
+      label {
+        contents: "Bcc",
+        font-size: 13,
+        fill[0].color: palette.colors.text-subtle
+      }
+    }
+  }
+
+  bccField = frame {
+    width: 100%,
+    height: 44px,
+    display: .none,
     layout: {stack: {align-items: .center, item-gap: metrics.lengths.space-2}},
     border: {color: palette.colors.hairline, sides: .top},
     padding: [0px, metrics.lengths.space-6],
-    children: [ccLabel, samiraRecipient],
+    children: [bccLabel, priyaRecipient],
 
-    ccLabel = text {
+    bccLabel = text {
       width: 64px,
       fill: palette.colors.text-subtle,
-      contents: "Cc",
+      contents: "Bcc",
       font-size: typo.typeScale.body
     }
 
-    samiraRecipient = frame {
+    priyaRecipient = frame {
       height: 28px,
       layout: {stack: {align-items: .center, item-gap: 6px}},
       fill: palette.colors.surface-card,
       border: palette.colors.hairline,
       corner-radius: metrics.lengths.radius-pill,
       padding: [0px, 10px, 0px, 3px],
-      children: [samiraAvatar, samiraName],
+      children: [priyaAvatar, priyaName],
 
-      samiraAvatar = frame : controls.amberAvatar {
+      priyaAvatar = frame : controls.tealAvatar {
         width: 22px,
         height: 22px,
 
         initials {
+          contents: "PN",
           font-size: 10
         }
       }
 
-      samiraName = text {
+      priyaName = text {
         fill: palette.colors.text-primary,
-        contents: "Samira Patel",
+        contents: "Priya Nair",
         font-size: 13,
         font-style: "Medium"
       }
