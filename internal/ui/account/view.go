@@ -11,7 +11,7 @@ import (
 	appaccount "einfach-mail/internal/application/account"
 	appshared "einfach-mail/internal/application/shared"
 	"einfach-mail/internal/ui/components"
-	"einfach-mail/internal/ui/icons"
+
 	"einfach-mail/internal/ui/theme"
 )
 
@@ -77,7 +77,8 @@ func (v *View) statusBanner() components.InfoBarSpec {
 	case StatusRestoring:
 		return progress("Checking for a saved account", "Checking for a saved account…")
 	case StatusDisconnected:
-		return progress("Not connected", "No account is connected.")
+		// The provider cards already say what to do.
+		return components.InfoBarSpec{}
 	case StatusConnecting:
 		return progress("Connecting to account", "Connecting to account…")
 	case StatusCancellingConnect:
@@ -125,48 +126,27 @@ func (v *View) buildAccountDetails(acc *appaccount.ConnectedAccount) {
 	if acc == nil {
 		return
 	}
-	profile := acc.Profile
-	label := profile.Label()
-	caps := profile.Capabilities()
-
-	signOut := func() {
-		ui.Show(live(v, func() bool { return v.signOutLabel() != "" }), func() {
-			dangerButton("sign-out", live(v, v.signOutLabel)).
-				Disabled(live(v, func() bool { return v.workspaceOpening || v.busy })).
-				OnClick(v.RequestSignOut)
-		})
+	label := acc.Profile.Label()
+	caps := acc.Profile.Capabilities()
+	rows := []components.InsetRow{{ID: "identity", Build: func() { v.buildAccountRow(acc) }}}
+	if limitedAccess(caps) {
+		rows = append(rows, noteRow("access", MailAccessSummary(caps.Mail())+" "+CalendarActionsSummary(caps.Calendar())))
 	}
-	textRow := func(id, text string) components.InsetRow {
-		return components.InsetRow{ID: id, Build: func() {
-			components.PreferenceRow(components.PreferenceRowSpec{ID: "row", Title: text})
-		}}
-	}
-	rows := []components.InsetRow{
-		{ID: "identity", Build: func() {
-			components.PreferenceRow(components.PreferenceRowSpec{
-				ID:          "row",
-				Title:       label,
-				Description: live(v, func() string { return v.connectedAccountDescription(*acc) }),
-				Leading:     func() { ui.Avatar(label, nil) },
-				Trailing:    signOut,
-			})
-		}},
-		textRow("provider", "Provider: "+providerLabel(acc.ProviderKind)),
-		textRow("mail-access", MailAccessSummary(caps.Mail())),
-		textRow("calendar-access", CalendarActionsSummary(caps.Calendar())),
-		{ID: "sign-out-note", Build: func() {
-			components.PreferenceRow(components.PreferenceRowSpec{
-				ID:          "row",
-				Description: components.Fixed("Signing out removes the saved sign-in and encrypted account cache from this device."),
-			})
-		}},
-	}
+	rows = append(rows, noteRow("sign-out-note", "Signing out removes the saved sign-in and encrypted account cache from this device."))
 	components.InsetGroup(components.InsetGroupSpec{
 		ID:    "connected-account",
 		Label: label,
+		Glass: true,
 		Rows:  components.Fixed(rows),
 	})
 	ui.Show(live(v, v.canReviewPermissions), v.buildPermissionReviewCard)
+}
+
+// noteRow is a caption under the account, for what the person must know or do.
+func noteRow(id, text string) components.InsetRow {
+	return components.InsetRow{ID: id, Build: func() {
+		ui.Column().Key("row").Style(s.Padding(theme.SpaceS+2, theme.SpaceL)).Children(func() { cardCaption(text) })
+	}}
 }
 
 func (v *View) canReviewPermissions() bool {
@@ -174,28 +154,6 @@ func (v *View) canReviewPermissions() bool {
 	return ok &&
 		(v.status.Kind == StatusConnected || v.status.Kind == StatusReauthorizationFailed) &&
 		profile.Capabilities().CanReviewWritePermission()
-}
-
-func (v *View) connectedAccountDescription(acc appaccount.ConnectedAccount) string {
-	profile := acc.Profile
-	var parts []string
-	if v.status.Kind == StatusConnected {
-		parts = append(parts, "Connected")
-	}
-	if mailbox, ok := profile.Mailbox().Get(); ok {
-		parts = append(parts, "Mailbox: "+mailbox.Address())
-	}
-	if upn := profile.UserPrincipalName(); upn != "" && upn != profile.Label() {
-		parts = append(parts, "Sign-in: "+upn)
-	}
-	if len(parts) == 0 {
-		return ""
-	}
-	desc := parts[0]
-	for _, p := range parts[1:] {
-		desc += " · " + p
-	}
-	return desc
 }
 
 func (v *View) signOutLabel() string {
@@ -223,34 +181,6 @@ func (v *View) signOutLabel() string {
 func errorsIsIdentityLock(err error) bool {
 	return errors.Is(err, appaccount.ErrSavedAccountIdentityUnavailable) ||
 		errors.Is(err, appshared.ErrAccountMismatch)
-}
-
-func (v *View) buildPermissionReviewCard() {
-	header := components.InsetRow{ID: "header", Build: func() {
-		components.PreferenceRow(components.PreferenceRowSpec{
-			ID:      "row",
-			Title:   "Permissions",
-			Leading: func() { ui.Icon(icons.Shield).Style(s.FontSize(theme.Subtitle)) },
-			Trailing: func() {
-				ui.Show(live(v, func() bool { return v.pendingPermissionReview == nil }), func() {
-					ui.Button("Review sign-in permissions").Key("review-app-permissions").
-						Disabled(live(v, func() bool { return v.workspaceOpening || v.busy })).
-						OnClick(func() { v.PreparePermissionReview(appaccount.PermissionCurrent) })
-				})
-			},
-		})
-	}}
-	review := components.InsetRow{ID: "review", Build: v.buildPermissionDisclosure}
-	components.InsetGroup(components.InsetGroupSpec{
-		ID:    "account-permissions",
-		Label: "Permissions",
-		Rows: live(v, func() []components.InsetRow {
-			if v.pendingPermissionReview == nil {
-				return []components.InsetRow{header}
-			}
-			return []components.InsetRow{header, review}
-		}),
-	})
 }
 
 func (v *View) buildPermissionDisclosure() {
@@ -346,7 +276,7 @@ func (v *View) buildPrimaryArea(area primaryArea) {
 	case areaProviders:
 		v.buildProviders()
 	case areaExchangeForm:
-		v.buildEwsFormCard(v.ewsForm)
+		v.buildProviderStack("ews-form-area", func() { v.buildEwsFormCard(v.ewsForm) })
 	}
 }
 
@@ -365,136 +295,39 @@ func (v *View) buildRestoreRetryRow() {
 }
 
 func (v *View) buildProviders() {
-	ui.Column().Key("account-providers").Style(s.Gap(theme.SpaceL)).Children(func() {
+	v.buildProviderStack("account-providers", v.buildExchangeEwsCard)
+}
+
+// buildProviderStack keeps the Microsoft 365 card above whatever Exchange Server
+// shows, a card or its form. What signing in asks for comes last, where it is
+// not missed before the browser opens.
+func (v *View) buildProviderStack(key string, exchange func()) {
+	ui.Column().Key(key).Style(s.Gap(theme.SpaceL)).Children(func() {
 		v.buildMicrosoft365Card()
-		v.buildExchangeEwsCard()
+		exchange()
+		if issue := v.services.Microsoft365SetupIssue; issue != SetupIssueNone {
+			components.InfoBar(components.Fixed(components.InfoBarSpec{
+				ID:      "microsoft365-setup-status",
+				Tone:    theme.ToneWarning,
+				Message: issue.Message(),
+			}))
+			return
+		}
+		v.buildRequestedAccess()
 	})
 }
 
 func (v *View) connectUnavailable() bool { return v.busy || v.services.Workflow == nil }
 
-func (v *View) buildMicrosoft365Card() {
-	var trailing func()
-	if v.services.Microsoft365SetupIssue == SetupIssueNone {
-		trailing = func() {
-			ui.PrimaryButton("Connect Microsoft 365 account").Key("connect-account").
-				Disabled(live(v, v.connectUnavailable)).
-				OnClick(v.ConnectMicrosoft365)
-		}
-	}
-	components.InsetGroup(components.InsetGroupSpec{
-		ID:    "microsoft365-provider",
-		Label: "Microsoft 365",
-		Rows: components.Fixed([]components.InsetRow{{ID: "provider", Build: func() {
-			components.PreferenceRow(components.PreferenceRowSpec{
-				ID:          "row",
-				Title:       "Microsoft 365",
-				Description: components.Fixed("Connect a Microsoft 365 or personal Microsoft account with Microsoft Graph through the system browser."),
-				Leading:     func() { ui.Icon(icons.Envelope).Style(s.FontSize(theme.Subtitle)) },
-				Trailing:    trailing,
-			})
-		}}}),
-	})
-	if v.services.Microsoft365SetupIssue != SetupIssueNone {
-		components.InfoBar(components.Fixed(components.InfoBarSpec{
-			ID:      "microsoft365-setup-status",
-			Tone:    theme.ToneWarning,
-			Message: v.services.Microsoft365SetupIssue.Message(),
-		}))
-		return
-	}
-	components.InsetGroup(components.InsetGroupSpec{
-		ID:    "account-requested-access",
-		Label: "Requested access",
-		Rows: components.Fixed([]components.InsetRow{
-			{ID: "header", Build: func() {
-				components.PreferenceRow(components.PreferenceRowSpec{
-					ID:      "row",
-					Title:   "Requested access",
-					Leading: func() { ui.Icon(icons.Shield).Style(s.FontSize(theme.Subtitle)) },
-				})
-			}},
-			{ID: "scopes", Build: func() {
-				ui.Column().Key("scopes").Style(s.Padding(theme.SpaceM, theme.SpaceL)).Children(func() {
-					ui.Text("Lets the app read, send and manage your mail and calendar, and suggest contacts.")
-				})
-			}},
-		}),
-	})
-}
-
-func (v *View) buildExchangeEwsCard() {
-	components.InsetGroup(components.InsetGroupSpec{
-		ID:    "exchange-ews-provider",
-		Label: "Exchange Server",
-		Rows: components.Fixed([]components.InsetRow{{ID: "provider", Build: func() {
-			components.PreferenceRow(components.PreferenceRowSpec{
-				ID:          "row",
-				Title:       "Exchange Server",
-				Description: components.Fixed("Connect to your organization's own Exchange server."),
-				Leading:     func() { ui.Icon(icons.Server).Style(s.FontSize(theme.Subtitle)) },
-				Trailing: func() {
-					ui.Button("Connect Exchange Server…").Key("connect-exchange-ews").
-						Disabled(live(v, v.connectUnavailable)).
-						OnClick(v.OpenEwsForm)
-				},
-			})
-		}}}),
-	})
-}
-
-func (v *View) ewsInputsDisabled(f *EwsFormState) bool {
-	return v.busy ||
-		v.status.Kind == StatusConnecting ||
-		v.status.Kind == StatusCancellingConnect ||
-		f.DiscoveryStatus.isBusy() ||
-		f.DiscoveryStatus.isConfirming()
-}
-
-func (v *View) buildEwsFormCard(f *EwsFormState) {
-	disabled := live(v, func() bool { return v.ewsInputsDisabled(f) })
-	field := func(id string, build func()) components.InsetRow {
-		return components.InsetRow{ID: id, Build: func() { buildEwsFieldRow(build) }}
-	}
-	rows := []components.InsetRow{
-		{ID: "header", Build: func() {
-			components.PreferenceRow(components.PreferenceRowSpec{
-				ID:          "row",
-				Title:       "Exchange Server",
-				Description: components.Fixed("Leave the mail server empty to find it automatically."),
-				Leading:     func() { ui.Icon(icons.Server).Style(s.FontSize(theme.Subtitle)) },
-			})
-		}},
-		field("mailbox", func() { v.buildEwsMailboxField(f, disabled) }),
-		field("auth-scheme", func() { v.buildEwsAuthScheme(f, disabled) }),
-		field("username", func() { v.buildEwsUsernameField(f, disabled) }),
-		field("password", func() { v.buildEwsPasswordField(f, disabled) }),
-		field("mail-server", func() { v.buildEwsMailServerField(f, disabled) }),
-		field("advanced", func() { v.buildEwsAdvanced(f, disabled) }),
-	}
-	ui.Form(func() {
-		components.InsetGroup(components.InsetGroupSpec{
-			ID:    "exchange-ews-form",
-			Label: "Exchange Server",
-			Rows:  components.Fixed(rows),
-		})
-		v.buildEwsDiscoveryFeedback(f)
-		v.buildEwsFormActions(f, disabled)
-	}).Key("ews-form")
-}
-
-func buildEwsFieldRow(build func()) {
-	ui.Column().Key("field").Style(s.Padding(theme.SpaceM, theme.SpaceL), s.Gap(theme.SpaceS)).Children(build)
-}
-
 func (v *View) ewsTextInput(value *ui.Signal[string], store func(text string)) *ui.TextInputElement {
 	input := ui.TextInput(value)
+	input.Style(inputLook())
 	input.OnChange(func() { v.commit(func() { store(value.Peek()) }) })
 	return input
 }
 
 func (v *View) buildEwsMailboxField(f *EwsFormState, disabled func() bool) {
-	ui.Field("Mailbox address", func() {
+	labelledField("Mailbox address", "", func() {
 		v.ewsTextInput(f.inputs.mailbox, func(text string) {
 			f.MailboxAddress = text
 			f.mailboxEdited()
@@ -507,11 +340,14 @@ func (v *View) buildEwsMailboxField(f *EwsFormState, disabled func() bool) {
 }
 
 func (v *View) buildEwsAuthScheme(f *EwsFormState, disabled func() bool) {
-	ui.Field("Auth scheme", func() {
+	labelledField("Auth scheme", "", func() {
 		components.PillSegmented(components.PillSegmentedSpec{
-			ID:       "ews-auth-scheme",
-			Label:    "Auth scheme",
-			Selected: f.inputs.authScheme,
+			ID:           "ews-auth-scheme",
+			Label:        "Auth scheme",
+			Hug:          true,
+			Roomy:        true,
+			SegmentWidth: authSegmentWidth,
+			Selected:     f.inputs.authScheme,
 			Segments: func() []components.PillSegment {
 				off := disabled()
 				segments := make([]components.PillSegment, len(ewsAuthSchemes))
@@ -536,7 +372,7 @@ func ewsAuthIndex(scheme appaccount.EwsAuthScheme) int {
 }
 
 func (v *View) buildEwsUsernameField(f *EwsFormState, disabled func() bool) {
-	ui.Field("Username", func() {
+	labelledField("Username", "", func() {
 		v.ewsTextInput(f.inputs.username, func(text string) {
 			f.Username = text
 			f.usernameEdited()
@@ -549,7 +385,7 @@ func (v *View) buildEwsUsernameField(f *EwsFormState, disabled func() bool) {
 }
 
 func (v *View) buildEwsPasswordField(f *EwsFormState, disabled func() bool) {
-	ui.Field("Password", func() {
+	labelledField("Password", "", func() {
 		v.ewsTextInput(f.inputs.password, func(text string) { f.Password = text }).
 			Password(true).
 			Key(fmt.Sprintf("ews-password-%d", f.secretSession)).
@@ -559,7 +395,7 @@ func (v *View) buildEwsPasswordField(f *EwsFormState, disabled func() bool) {
 }
 
 func (v *View) buildEwsMailServerField(f *EwsFormState, disabled func() bool) {
-	ui.Field("Mail server (optional)", func() {
+	labelledField("Mail server", "(optional)", func() {
 		v.ewsTextInput(f.inputs.mailServer, func(text string) {
 			f.MailServer = text
 			f.discoveryInputEdited()
@@ -572,12 +408,12 @@ func (v *View) buildEwsMailServerField(f *EwsFormState, disabled func() bool) {
 	hint := live(v, func() string { return mailServerHint(f.MailServer) })
 	ui.Show(func() bool { return hint() != "" }, func() {
 		ui.Text(hint).Key("ews-mail-server-hint").
-			Style(s.FontSize(theme.Caption), s.TextColor(theme.Of().TextMuted))
+			Style(s.FontSize(theme.Caption), s.TextColor(theme.Of().TextSubtle))
 	})
 }
 
 func (v *View) buildEwsAdvanced(f *EwsFormState, disabled func() bool) {
-	muted := s.Of(s.FontSize(theme.Caption), s.TextColor(theme.Of().TextMuted))
+	muted := s.Of(s.FontSize(theme.Caption), s.TextColor(theme.Of().TextSubtle))
 	ui.Collapsible("Advanced", f.inputs.advancedOpen, func() {
 		ui.Column().Style(s.Gap(theme.SpaceS)).Children(func() {
 			ui.Show(live(v, func() bool { return f.DiscoveredEndpoint != "" }), func() {
@@ -585,7 +421,7 @@ func (v *View) buildEwsAdvanced(f *EwsFormState, disabled func() bool) {
 					Key("ews-discovered-endpoint").
 					Style(muted)
 			})
-			ui.Field("Server URL (optional)", func() {
+			labelledField("Server URL", "(optional)", func() {
 				v.ewsTextInput(f.inputs.manualEndpoint, func(text string) {
 					f.ManualEndpoint = text
 					f.discoveryInputEdited()
@@ -598,26 +434,11 @@ func (v *View) buildEwsAdvanced(f *EwsFormState, disabled func() bool) {
 			ui.Text("Only needed if your server can't be found automatically, such as https://mail.example.com/EWS/Exchange.asmx.").Key("ews-endpoint-help").
 				Style(muted)
 		})
-	}).Key("ews-advanced").OnChange(func() {
-		v.commit(func() { f.AdvancedOpen = f.inputs.advancedOpen.Peek() })
-	})
-}
-
-func (v *View) buildEwsFormActions(f *EwsFormState, disabled func() bool) {
-	label := live(v, func() string {
-		if v.status.Kind == StatusConnecting || f.DiscoveryStatus == DiscoverySearching {
-			return "Connecting…"
-		}
-		return "Connect"
-	})
-	ui.Row().Style(s.Gap(theme.SpaceS), s.Justify(s.End)).Children(func() {
-		ui.Button("Cancel").Key("cancel-ews-form").
-			Disabled(live(v, func() bool { return v.status.Kind == StatusCancellingConnect })).
-			OnClick(v.CancelEwsForm)
-		ui.PrimaryButton(label).Key("submit-ews-connection").
-			Disabled(disabled).
-			OnClick(v.ConnectEws)
-	})
+	}).Key("ews-advanced").
+		Style(s.BorderWidth(1, 0, 0, 0), s.BorderColor(theme.Of().Divider), s.Padding(theme.SpaceS, 0, 6, 0)).
+		OnChange(func() {
+			v.commit(func() { f.AdvancedOpen = f.inputs.advancedOpen.Peek() })
+		})
 }
 
 // discoveryNotice returns the zero spec when there is nothing to say.

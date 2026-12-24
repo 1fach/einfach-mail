@@ -388,7 +388,7 @@ func TestSettingsResponsiveLayoutsAndKeyboardNavigation(t *testing.T) {
 	}
 	tt.Resize(1280, 800)
 	list, ok := tt.AccessByRole(ui.RoleGroup, "Settings sections")
-	heading, _ := tt.AccessByRole(ui.RoleHeading, "Appearance")
+	heading, _ := tt.AccessByRole(ui.RoleGroup, "Appearance")
 	if !ok || list.Bounds.X+list.Bounds.W > heading.Bounds.X {
 		t.Fatalf("section list %+v (ok=%t) must come back left of the pane %+v", list.Bounds, ok, heading.Bounds)
 	}
@@ -433,7 +433,7 @@ func TestAccountsSectionIsHiddenUntilMounted(t *testing.T) {
 	if _, ok := tt.AccessByRole(ui.RoleButton, "Accounts"); ok {
 		t.Fatal("Accounts section must not be listed before SetAccountsSection")
 	}
-	if _, ok := tt.AccessByRole(ui.RoleHeading, "Appearance"); !ok {
+	if _, ok := tt.AccessByRole(ui.RoleGroup, "Appearance"); !ok {
 		t.Fatalf("unmounted Accounts selection should fall back to Appearance; texts %q", tt.Texts())
 	}
 }

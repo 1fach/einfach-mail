@@ -10,6 +10,8 @@ import (
 
 const (
 	pillTrackPadding     float32 = 2
+	pillRoomyPadding     float32 = 3
+	pillRoomyHeight      float32 = 38
 	pillSegmentGap       float32 = 2
 	pillIconSegmentWidth float32 = 36
 	pillIconSize         float32 = 16
@@ -35,6 +37,11 @@ type PillSegmentedSpec struct {
 	// Hug sizes the track to its segments, as for a switch with no labels. By
 	// default it fills the width it is given.
 	Hug bool
+	// SegmentWidth gives every text segment one width, which stays at least as
+	// wide as its label. Zero sizes each segment to its label.
+	SegmentWidth float32
+	// Roomy makes a taller track, for a switch that sits beside inputs.
+	Roomy bool
 }
 
 func (g PillSegment) tooltip() string {
@@ -56,11 +63,13 @@ func PillSegmented(spec PillSegmentedSpec) ui.Element {
 		Label(spec.Label).
 		Style(
 			s.Height(theme.Length(theme.ControlHeight)), s.NoShrink(true), s.Align(s.Center),
-			s.Padding(pillTrackPadding), s.Gap(pillSegmentGap),
+			s.Padding(pillTrackPadding), s.Gap(pillSegmentGap), roomy(spec),
 			s.Radius(theme.RadiusPill), s.Background(theme.Of().Active), fit,
 		).
 		Children(func() {
-			eachPlace(spec.Segments, func(_ int, segment func() PillSegment) { pillSegment(parts.Segment(), segment) })
+			eachPlace(spec.Segments, func(_ int, segment func() PillSegment) {
+				pillSegment(parts.Segment(), segment, spec.SegmentWidth)
+			})
 		})
 }
 
@@ -71,7 +80,14 @@ func orFirst(selected *ui.Signal[int]) *ui.Signal[int] {
 	return selected
 }
 
-func pillSegment(el ui.Element, segment func() PillSegment) {
+func roomy(spec PillSegmentedSpec) s.Attr {
+	if !spec.Roomy {
+		return s.Of()
+	}
+	return s.Of(s.Height(theme.Length(pillRoomyHeight)), s.Padding(pillRoomyPadding))
+}
+
+func pillSegment(el ui.Element, segment func() PillSegment, width float32) {
 	p := theme.Of()
 	iconOnly := func() bool { return segment().Icon != nil }
 	el.
@@ -80,7 +96,7 @@ func pillSegment(el ui.Element, segment func() PillSegment) {
 		Disabled(func() bool { return segment().Disabled }).
 		Style(
 			s.Height(theme.Length(theme.ControlHeightSmall)), s.Radius(theme.RadiusPill),
-			s.Align(s.Center), s.Justify(s.Center), s.Padding(0, theme.SpaceM),
+			s.Align(s.Center), s.Justify(s.Center), s.Padding(0, theme.SpaceM), s.MinWidth(textSegmentWidth(width)),
 			s.FontSize(theme.Label), s.FontWeight(s.Medium), s.TextColor(p.TextMuted),
 			s.Dynamic(func() s.Attr {
 				if iconOnly() {
@@ -98,6 +114,13 @@ func pillSegment(el ui.Element, segment func() PillSegment) {
 				ui.Text(func() string { return segment().Label }).Style(s.SingleLine(true))
 			})
 		})
+}
+
+func textSegmentWidth(width float32) func() float32 {
+	if width == 0 {
+		return func() float32 { return 0 }
+	}
+	return theme.Length(width)
 }
 
 func raisedPill(p theme.Palette) s.Attr {

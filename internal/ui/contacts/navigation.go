@@ -86,7 +86,7 @@ func (v *View) buildJumpLetter(letter string) {
 		Disabled(empty.Get).
 		OnClick(v.leaving(func() { v.jump(letter) })).
 		Style(
-			s.Width(theme.Length(jumpButtonWidth)), s.Height(theme.Length(jumpButtonHeight)), s.NoShrink(true), s.Radius(theme.RadiusXS),
+			s.Width(theme.Length(jumpButtonWidth)), s.MinWidth(0), s.Height(theme.Length(jumpButtonHeight)), s.Radius(theme.RadiusXS),
 			s.Align(s.Center), s.Justify(s.Center),
 			s.Hover(s.Background(p.ListHover)),
 			s.When(active.Get, s.Background(p.ListActive)),

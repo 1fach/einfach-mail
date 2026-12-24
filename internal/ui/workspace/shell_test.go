@@ -379,8 +379,8 @@ func TestSettingsDialogCannotBeClosedWithoutAnAccount(t *testing.T) {
 	if w.Destination() != DestinationSettings {
 		t.Fatalf("destination = %v, want the dialog to stay on Settings", w.Destination())
 	}
-	if !tt.HasText("No account is connected.") {
-		t.Fatalf("Accounts must stay reachable; texts %q", tt.Texts())
+	if !tt.HasText("Microsoft 365") {
+		t.Fatalf("Accounts must stay reachable and offer a provider; texts %q", tt.Texts())
 	}
 }
 
