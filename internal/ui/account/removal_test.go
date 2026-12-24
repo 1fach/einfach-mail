@@ -2,6 +2,7 @@ package account
 
 import (
 	"context"
+	"sync/atomic"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -202,5 +203,36 @@ func TestTheConfirmationClosesWhenTheAccountIsNoLongerThere(t *testing.T) {
 	f.tt.Frame()
 	if f.tt.HasText(removalBody) {
 		t.Error("the confirmation stays open for an account that is gone")
+	}
+}
+
+func TestTheOldBlockLineGoesWhenTheConfirmationOpens(t *testing.T) {
+	var blocked atomic.Bool
+	blocked.Store(true)
+	f := newRemovalFixture(t, Hooks{SignOutBlock: func() func(context.Context) error {
+		return func(context.Context) error {
+			if blocked.Load() {
+				return appaccount.ErrPendingMailSend
+			}
+			return nil
+		}
+	}})
+	message := CacheRemovalErrorMessage(appaccount.ErrPendingMailSend)
+	if err := f.tt.Click("Sign out"); err != nil {
+		t.Fatalf("click Sign out: %v", err)
+	}
+	waitUntil(t, f.tt, func() bool { return f.tt.HasText(message) }, "the block")
+
+	blocked.Store(false)
+	f.open(t)
+	if f.tt.HasText(message) {
+		t.Error("the old block line stays next to the confirmation")
+	}
+	if err := f.tt.Click("Cancel"); err != nil {
+		t.Fatalf("click Cancel: %v", err)
+	}
+	f.tt.Frame()
+	if f.tt.HasText(message) {
+		t.Error("the old block line is back after Cancel")
 	}
 }

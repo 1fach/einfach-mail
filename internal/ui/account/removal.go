@@ -68,7 +68,7 @@ func (v *View) AskSignOut() {
 		check = v.hooks.SignOutBlock()
 	}
 	if check == nil {
-		v.commit(func() { v.removal = prompt })
+		v.commit(func() { v.openRemoval(prompt) })
 		return
 	}
 	v.commit(func() { v.busy = true })
@@ -80,10 +80,17 @@ func (v *View) AskSignOut() {
 			case blocked != nil:
 				v.cacheRemovalError = blocked
 			case v.removalPromptFor() == prompt:
-				v.removal = prompt
+				v.openRemoval(prompt)
 			}
 		})
 	}()
+}
+
+// openRemoval shows the confirmation. A block said before is old by now, and
+// the removal says it again if it still holds.
+func (v *View) openRemoval(prompt removalPrompt) {
+	v.cacheRemovalError = nil
+	v.removal = prompt
 }
 
 // ConfirmRemoval signs out once. The dialog is gone before the removal starts,
