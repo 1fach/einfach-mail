@@ -298,3 +298,60 @@ func TestComposerToShowsNoChipsWhenTheAccountTakesOneRecipient(t *testing.T) {
 		t.Fatalf("To = %q", got)
 	}
 }
+
+// Enter, and a field left by Tab, turn the addresses in front of the caret into
+// chips. The caret has to end up after the text that is left.
+func TestComposerEnterAndLeavingARecipientRowKeepTheNextKeyOutOfLaterAddresses(t *testing.T) {
+	const tail = "dan, carol@example.test"
+	rows := []struct {
+		label string
+		value func(cs *composerState) *ui.Signal[string]
+	}{
+		{"To", func(cs *composerState) *ui.Signal[string] { return cs.to }},
+		{"Cc", func(cs *composerState) *ui.Signal[string] { return cs.cc }},
+		{"Bcc", func(cs *composerState) *ui.Signal[string] { return cs.bcc }},
+	}
+	for _, row := range rows {
+		for _, leave := range []struct {
+			name string
+			act  func(tt *ui.Tester)
+			want []string
+		}{
+			{"Enter", func(tt *ui.Tester) { tt.Key(0, ui.KeyEnter) }, []string{"bob@example.test, dan, carol@example.testZ"}},
+			// MyGo selects the whole text of a field entered by Tab, so the key
+			// replaces the tail or follows it.
+			{"Tab and back", func(tt *ui.Tester) { tt.Key(0, ui.KeyTab); tt.Key(ui.Shift, ui.KeyTab) },
+				[]string{"bob@example.test, Z", "bob@example.test, " + tail + "Z"}},
+		} {
+			t.Run(row.label+" "+leave.name, func(t *testing.T) {
+				t.Parallel()
+				ui.TakeTurn(t)
+				h, tt := newComposerFormHarness(t)
+				cs := h.view.composer
+				value := row.value(cs)
+				h.view.commit(func() { cs.bccShown = true })
+				value.Set("bob, " + tail)
+				tt.Frame()
+				if err := tt.Click(row.label); err != nil {
+					t.Fatal(err)
+				}
+				tt.Key(0, ui.KeyHome)
+				for range len("bob") {
+					tt.Key(0, ui.KeyRight)
+				}
+				for _, r := range "@example.test" {
+					tt.Type(string(r))
+				}
+				leave.act(tt)
+				tt.Frame()
+				if _, ok := tt.Find("Remove bob@example.test"); !ok {
+					t.Fatal("the address in front of the caret did not become a chip")
+				}
+				tt.Type("Z")
+				if got := value.Peek(); !slices.Contains(leave.want, got) {
+					t.Fatalf("%s = %q, want one of %q", row.label, got, leave.want)
+				}
+			})
+		}
+	}
+}

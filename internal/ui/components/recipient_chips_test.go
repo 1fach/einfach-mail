@@ -254,3 +254,90 @@ func TestRecipientChipsAChosenSuggestionLeavesTheCaretAfterIt(t *testing.T) {
 		t.Fatalf("selection = %s, want the caret after the address", app.selected())
 	}
 }
+
+// Enter and a field left by Tab turn the leading addresses into chips, which
+// shortens the tail. The caret has to follow, or the next key lands inside a
+// later address.
+func TestRecipientChipsEnterLeavesTheCaretAtTheEndOfTheCutTail(t *testing.T) {
+	app := newChipApp("bob, dan, carol@example.test")
+	app.valid = withAtSign
+	tt := newTester(t, app.view, 700, 500)
+	if err := tt.Click("To"); err != nil {
+		t.Fatal(err)
+	}
+	app.input.SetTextSelection(len("bob"), len("bob"))
+	tt.Frame()
+	typeEach(tt, "@example.test")
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if _, ok := tt.Find("Remove bob@example.test"); !ok {
+		t.Fatal("Enter did not make a chip of the address in front of the caret")
+	}
+	typeEach(tt, "Z")
+	if want := "bob@example.test, dan, carol@example.testZ"; app.to != want {
+		t.Fatalf("value = %q, want %q", app.to, want)
+	}
+}
+
+func TestRecipientChipsLeavingTheFieldPutsTheCaretAtTheEndOfTheCutTail(t *testing.T) {
+	app := newChipApp("bob, dan, carol@example.test")
+	app.valid = withAtSign
+	tt := newTester(t, app.view, 700, 500)
+	if err := tt.Click("To"); err != nil {
+		t.Fatal(err)
+	}
+	app.input.SetTextSelection(len("bob"), len("bob"))
+	tt.Frame()
+	typeEach(tt, "@example.test")
+	tt.Key(0, ui.KeyTab)
+	tt.Frame()
+	if !tt.Focused("Subject") {
+		t.Fatal("making the chips took the focus back from the next field")
+	}
+	// The focus may come back with the caret as it was left, as when the
+	// window is switched, so the caret is checked while the field is left.
+	tail := "dan, carol@example.test"
+	if !app.caretAt(len(tail)) {
+		t.Fatalf("selection = %s after leaving, want the caret at %d, after the tail", app.selected(), len(tail))
+	}
+
+	tt.Key(ui.Shift, ui.KeyTab)
+	tt.Frame()
+	typeEach(tt, "Z")
+	// MyGo selects the whole text of a field entered by Tab, so the key either
+	// replaces the tail or follows it, and is never typed inside an address.
+	if got := app.to; got != "bob@example.test, Z" && got != "bob@example.test, "+tail+"Z" {
+		t.Fatalf("value = %q after coming back and typing", got)
+	}
+}
+
+func TestRecipientChipsADelimiterOnePlaceBeforeTheEndMakesNoChip(t *testing.T) {
+	app := newChipApp("")
+	app.valid = withAtSign
+	tt := newTester(t, app.view, 700, 500)
+	if err := tt.Click("To"); err != nil {
+		t.Fatal(err)
+	}
+	typeEach(tt, "b@example.test")
+	tt.Key(0, ui.KeyLeft)
+	typeEach(tt, ",")
+	if want := "b@example.tes,t"; app.to != want {
+		t.Fatalf("value = %q, want %q", app.to, want)
+	}
+	if chips := removeButtons(tt); len(chips) != 0 {
+		t.Fatalf("chips %v appeared with the caret before the last character", chips)
+	}
+}
+
+func TestRecipientChipsATailWithNonASCIITextStillMakesChipsAtTheEnd(t *testing.T) {
+	app := newChipApp("")
+	app.valid = withAtSign
+	tt := newTester(t, app.view, 700, 500)
+	if err := tt.Click("To"); err != nil {
+		t.Fatal(err)
+	}
+	typeEach(tt, "zoë@example.test,")
+	if _, ok := tt.Find("Remove zoë@example.test"); !ok {
+		t.Fatalf("no chip for the address with a non-ASCII name; value %q", app.to)
+	}
+}

@@ -1,6 +1,7 @@
 package components
 
 import (
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -92,6 +93,21 @@ func (r *recipientChips) writeValue() {
 	}
 }
 
+// setTail makes text the tail with the caret after it. The code shortens or
+// replaces the tail when it makes chips and when it loads text from outside,
+// and a caret left at its old offset would fall inside what is now another
+// address, so the next key would land there. ReplaceText writes the text and
+// puts the caret after it in one step, whether or not the input has the focus,
+// where setting the signal and then the selection would depend on whether the
+// input had taken the new text yet. Before the row is built there is no caret.
+func (r *recipientChips) setTail(text string) {
+	if r.input == nil {
+		r.tail.Set(text)
+		return
+	}
+	r.input.ReplaceText(0, math.MaxInt, text)
+}
+
 // follow brings chips and tail back in line with Value when it was set from
 // outside, as by loading a draft.
 func (r *recipientChips) follow(text string) {
@@ -100,7 +116,7 @@ func (r *recipientChips) follow(text string) {
 	}
 	chips, tail := r.loadText(text)
 	r.chips.Set(chips)
-	r.tail.Set(tail)
+	r.setTail(tail)
 }
 
 // editingInside tells whether the user has the caret inside the tail, or part
@@ -133,7 +149,7 @@ func (r *recipientChips) typed(tail string) {
 			r.chips.Set(append(slices.Clone(r.chips.Peek()), chips...))
 		}
 		if rest != tail {
-			r.tail.Set(rest)
+			r.setTail(rest)
 		}
 	}
 	r.writeValue()
@@ -149,7 +165,7 @@ func (r *recipientChips) commit() {
 		return
 	}
 	r.chips.Set(append(slices.Clone(r.chips.Peek()), chips...))
-	r.tail.Set(rest)
+	r.setTail(rest)
 	r.writeValue()
 }
 
