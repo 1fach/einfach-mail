@@ -379,8 +379,8 @@ func TestSettingsDialogCannotBeClosedWithoutAnAccount(t *testing.T) {
 	if w.Destination() != DestinationSettings {
 		t.Fatalf("destination = %v, want the dialog to stay on Settings", w.Destination())
 	}
-	if !tt.HasText("No account is connected.") {
-		t.Fatalf("Accounts must stay reachable; texts %q", tt.Texts())
+	if !tt.HasText("Microsoft 365") {
+		t.Fatalf("Accounts must stay reachable and offer a provider; texts %q", tt.Texts())
 	}
 }
 
@@ -615,5 +615,36 @@ func TestPermissionReviewStillSurfacesAccountsInTheDialog(t *testing.T) {
 	closed.Store(f.mailPanes[0].closed.Load())
 	if !closed.Load() {
 		t.Fatal("the pane under the dialog was left open")
+	}
+}
+
+// The title bar behind the Settings dialog keeps naming the page under it,
+// whichever page that is. Only with no page behind it does it say Settings.
+func TestTitleBarKeepsThePageUnderTheSettingsDialog(t *testing.T) {
+	for _, tc := range []struct {
+		key  ui.Key
+		dest Destination
+		want string
+	}{
+		{ui.Key1, DestinationMail, "Mail"},
+		{ui.Key2, DestinationCalendar, "Calendar"},
+		{ui.Key3, DestinationAddressBook, "Address Book"},
+	} {
+		t.Run(tc.want, func(t *testing.T) {
+			f := newShellFixture(t, 1280, 800)
+			f.w.contactsFactory = func(args FeatureViewArgs) FeaturePane {
+				return &testFeaturePane{name: "Address Book", args: args}
+			}
+			f.openMail(t)
+			f.tt.Key(ui.Cmd, tc.key)
+			waitWorkspaceUntil(t, f.tt, func() bool { return f.w.Destination() == tc.dest && f.w.activePane != nil }, tc.want)
+			f.tt.Key(ui.Cmd, ui.Key4)
+			if f.w.Destination() != DestinationSettings {
+				t.Fatalf("destination = %v, want Settings", f.w.Destination())
+			}
+			if got := f.title(t); got != tc.want {
+				t.Errorf("title with Settings opened from %s = %q, want %q", tc.want, got, tc.want)
+			}
+		})
 	}
 }

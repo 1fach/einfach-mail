@@ -82,11 +82,11 @@ func (v *View) buildDialogSidebar(panel components.ModalPanel) {
 			header := ui.Row().Key("settings-sidebar-header").
 				Style(
 					s.Height(theme.Length(dialogHeaderHeight)), s.NoShrink(true), s.Align(s.Center),
-					s.Padding(0, theme.SpaceL), s.Cursor(s.CursorMove),
+					s.Padding(0, theme.Space5), s.Cursor(s.CursorMove),
 				)
 			header.Children(func() {
 				ui.Text("Settings").
-					Style(s.FontWeight(s.Bold), s.FontSize(theme.BodyLarge), s.TextColor(p.Text), s.SingleLine(true))
+					Style(s.FontWeight(s.Semibold), s.FontSize(theme.BodyLarge), s.TextColor(p.Text), s.SingleLine(true))
 			})
 			panel.DragFrom(header)
 			ui.Column().Key("settings-section-list").
@@ -113,40 +113,36 @@ func (v *View) buildSectionItem(sec Section) {
 }
 
 func (v *View) buildDialogPane(panel components.ModalPanel, split *ui.Memo[bool]) {
-	p := theme.Of()
 	ui.Column().Key("settings-pane").Style(s.Grow(1), s.MinWidth(0)).Children(func() {
 		header := ui.Row().Key("settings-pane-header").
 			Style(
-				s.Height(theme.Length(dialogHeaderHeight)), s.NoShrink(true), s.Align(s.Center), s.Gap(theme.SpaceM),
-				s.PaddingStart(theme.SpaceXL), s.PaddingEnd(theme.SpaceM), s.Cursor(s.CursorMove),
+				s.Height(theme.Length(dialogHeaderHeight)), s.NoShrink(true), s.Align(s.Center), s.Justify(s.End),
+				s.PaddingEnd(theme.SpaceM), s.Cursor(s.CursorMove),
 			)
-		header.Children(func() {
-			ui.Text(func() string { return v.currentSection().Title() }).
-				Role(ui.RoleHeading).
-				Level(2).
-				Style(
-					s.FontWeight(s.Bold), s.FontSize(theme.Subhead), s.TextColor(p.Text),
-					s.SingleLine(true), s.Grow(1), s.MinWidth(0),
-				)
-			buildCloseButton(panel)
-		})
+		header.Children(func() { buildCloseButton(panel) })
 		panel.DragFrom(header)
 		ui.Show(func() bool { return !split.Get() }, v.buildSectionStrip)
-		ui.ScrollView().Key("settings-scroll").Style(s.Grow(1), s.Basis(0), s.MinHeight(0)).Children(func() {
-			ui.DynamicOn(v.currentSection, v.buildSectionPage)
-		})
+		// The design names no section over its content, so the name belongs to
+		// the scroll region for assistive technology.
+		ui.ScrollView().Key("settings-scroll").
+			Role(ui.RoleGroup).
+			Label(func() string { return v.currentSection().Title() }).
+			Style(s.Grow(1), s.Basis(0), s.MinHeight(0)).
+			Children(func() {
+				ui.DynamicOn(v.currentSection, v.buildSectionPage)
+			})
 	})
 }
 
 func (v *View) buildSectionPage(sec Section) {
 	ui.Column().Key(sectionPageID(sec)).
-		Style(s.Padding(theme.SpaceXS, theme.SpaceXL, theme.SpaceXL), s.Gap(theme.SpaceL)).
+		Style(s.Padding(0, theme.SpaceXL, theme.SpaceXL), s.Gap(theme.SpaceL)).
 		Children(func() { v.buildSection(sec) })
 }
 
 func buildCloseButton(panel components.ModalPanel) {
 	p := theme.Of()
-	size := theme.Length(theme.ControlHeight)
+	size := theme.Length(theme.ControlHeightSmall)
 	ui.ButtonBase().Key("settings-close").
 		Label("Close settings").
 		Tooltip("Close settings").
@@ -192,7 +188,7 @@ func (v *View) buildSectionTab(sec Section) {
 		).
 		OnClick(func() { v.state.SetSection(sec) }).
 		Children(func() {
-			ui.Text(sec.Title()).Style(s.FontSize(theme.Body), s.When(selected, s.FontWeight(s.Bold)))
+			ui.Text(sec.Title()).Style(s.FontSize(theme.Body), s.When(selected, s.FontWeight(s.Semibold)))
 		})
 }
 

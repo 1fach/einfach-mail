@@ -132,7 +132,7 @@ func TestOtherUnsupportedAccountGetsTheShortExplanation(t *testing.T) {
 	}
 }
 
-func TestUnsupportedAccountShowsNoCountOrIndexAndKeepsTheToggle(t *testing.T) {
+func TestUnsupportedAccountShowsNoCountOrIndexAndKeepsTheToggleWhereTheSidebarIsHidden(t *testing.T) {
 	for _, size := range [][2]float32{{1280, 800}, {640, 720}} {
 		t.Run(fmt.Sprintf("%vx%v", size[0], size[1]), func(t *testing.T) {
 			f := newFixture(t, fixtureOptions{
@@ -150,7 +150,15 @@ func TestUnsupportedAccountShowsNoCountOrIndexAndKeepsTheToggle(t *testing.T) {
 			if f.tt.HasText("0") || f.tt.HasText("Jump to") {
 				t.Errorf("unsupported account shows a zero or the index; texts=%q", f.tt.Texts())
 			}
-			f.button(t, "Sidebar toggle")
+			// The design has no strip over the message. The toggle stays only where
+			// the sidebar is not shown, to bring it back.
+			wantToggles := 0
+			if size[0] < 1280 {
+				wantToggles = 1
+			}
+			if toggles := len(f.buttonsNamed("Sidebar toggle")); toggles != wantToggles {
+				t.Errorf("%d sidebar toggles at width %v, want %d", toggles, size[0], wantToggles)
+			}
 			if !f.view.OwnsSidebarToggle() {
 				t.Error("OwnsSidebarToggle is false with a toggle")
 			}
@@ -230,13 +238,11 @@ func TestJumpScrollsALongListToTheLetter(t *testing.T) {
 
 // TestArrowKeysScrollTheSelectedRowToTheTopOfALongList pins where each Down
 // lands the row. The list aligns the row to its start, so no whole row shows
-// above it and the row before it, when it is a contact, still shows its edge.
-// A row only scrolled into view by the focus sits flush at the top instead.
+// above it.
 func TestArrowKeysScrollTheSelectedRowToTheTopOfALongList(t *testing.T) {
 	f := newFixture(t, fixtureOptions{contacts: manyContacts(t)})
 	f.loaded(t)
 	f.clickOption(t, "A Person 0")
-	before := "A Person 0"
 	for _, want := range []string{
 		"A Person 1", "A Person 2", "A Person 3", "A Person 4", "A Person 5", "A Person 6", "A Person 7",
 		"B Person 0", "B Person 1", "B Person 2", "B Person 3",
@@ -252,12 +258,6 @@ func TestArrowKeysScrollTheSelectedRowToTheTopOfALongList(t *testing.T) {
 				t.Fatalf("%s at y=%v is not at the top: %q at y=%v shows above it", want, row.Bounds.Y, info.Name, info.Bounds.Y)
 			}
 		}
-		if strings.HasPrefix(before, want[:1]) {
-			if prev, ok := option(f.tt, before); !ok || prev.Offscreen || prev.Bounds.H <= 0 {
-				t.Errorf("%s shows no edge of %s above it, so it was not aligned to the list start", want, before)
-			}
-		}
-		before = want
 	}
 	if row, ok := option(f.tt, "B Person 7"); !ok || row.Offscreen {
 		t.Error("the rows after the selected one are not shown, so the row was not left at the top")
@@ -357,6 +357,11 @@ func TestEveryAddressShowsInProviderOrderWithOnePrimaryAndACopyButton(t *testing
 	}
 	if countText(f.tt, "+1") != 1 {
 		t.Errorf("the +1 badge shows %d times, want once on the row of the two-address contact", countText(f.tt, "+1"))
+	}
+	row, _ := option(f.tt, "Elena Example")
+	more, _ := f.tt.Find("+1")
+	if more.X < row.Bounds.X+row.Bounds.W*3/4 || more.X+more.W > row.Bounds.X+row.Bounds.W {
+		t.Errorf("+1 at x=%v..%v is not at the trailing end of its row %+v", more.X, more.X+more.W, row.Bounds)
 	}
 	if f.tt.HasText("+2") {
 		t.Error("a +2 badge shows with no three-address contact")
@@ -556,6 +561,36 @@ func TestWideWindowShowsListAndContactTogether(t *testing.T) {
 	}
 	if _, ok := f.tt.AccessByRole(ui.RoleButton, "Back to contacts"); ok {
 		t.Error("Back to contacts shows with both panes")
+	}
+}
+
+// The split must leave the contact room for its longest line. Whatever the text
+// size, an address is never wrapped narrower than it is in a roomy window, so a
+// window that cannot hold both panes shows one.
+func TestContactAddressStaysOnOneLineWhateverTheWindowAndTextSize(t *testing.T) {
+	const address = "elena.alt@example.test"
+	measure := func(t *testing.T, scale, width float32) float32 {
+		f := newFixture(t, fixtureOptions{contacts: sampleContacts(t), width: width, height: 800, textScale: scale})
+		f.loaded(t)
+		f.clickOption(t, "Elena Example")
+		f.tt.Frame()
+		rect, ok := f.tt.Find(address)
+		if !ok {
+			t.Fatalf("scale %v width %v: the contact's address does not show; texts=%q", scale, width, f.tt.Texts())
+		}
+		if rect.X+rect.W > width {
+			t.Errorf("scale %v width %v: the address runs past the window: %+v", scale, width, rect)
+		}
+		return rect.H
+	}
+	for _, scale := range []float32{1, 1.5} {
+		roomy := measure(t, scale, 2200)
+		for _, width := range []float32{640, 800, 900, 1000, 1152, 1280, 1440} {
+			got := measure(t, scale, width)
+			if got > roomy+1 {
+				t.Errorf("scale %v width %v: the address wraps, %v px tall against %v px when it fits", scale, width, got, roomy)
+			}
+		}
 	}
 }
 

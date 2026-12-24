@@ -22,10 +22,23 @@ func openEndpointConfirmation(t *testing.T, tt *ui.Tester) {
 		}
 		tt.Type(field.value)
 	}
-	if err := tt.Click("Connect"); err != nil {
-		t.Fatal(err)
-	}
+	clickScrollingDown(t, tt, "Connect")
 	waitWorkspaceUntil(t, tt, func() bool { return tt.HasText(endpointConfirmTitle) }, "endpoint confirmation")
+}
+
+// clickScrollingDown scrolls the dialog until the control is in reach, as a
+// person would when the form is taller than the window.
+func clickScrollingDown(t *testing.T, tt *ui.Tester, name string) {
+	t.Helper()
+	var err error
+	for range 12 {
+		if err = tt.Click(name); err == nil {
+			return
+		}
+		tt.Scroll(ui.Point{X: 640, Y: 400}, 0, 200)
+		tt.Frame()
+	}
+	t.Fatal(err)
 }
 
 // newExchangeFormWorkspace shows the Exchange form in Settings, which cannot

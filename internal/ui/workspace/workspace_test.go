@@ -481,7 +481,7 @@ func TestWorkspacePlaceholderPanesAndPreviewScenarios(t *testing.T) {
 		{name: "standard-settings-accounts-light", scenario: PreviewStandard, dest: DestinationSettings, dark: false, wantText: "Einfach Mail Preview"},
 		{name: "full-access-mail-dark", scenario: PreviewFullAccess, dest: DestinationMail, dark: true, wantText: "Mail view is not configured."},
 		{name: "full-access-calendar-light", scenario: PreviewFullAccess, dest: DestinationCalendar, dark: false, wantText: "Calendar view is not configured."},
-		{name: "disconnected-light", scenario: PreviewDisconnected, dest: DestinationSettings, dark: false, wantText: "No account is connected."},
+		{name: "disconnected-light", scenario: PreviewDisconnected, dest: DestinationSettings, dark: false, wantText: "Work, school or Outlook.com"},
 		{name: "exchange-form-dark", scenario: PreviewExchangeForm, dest: DestinationSettings, dark: true, wantText: "Mail server (optional)"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

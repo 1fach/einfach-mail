@@ -136,13 +136,13 @@ func TestDialogKeepsTheFocusAndGivesItBack(t *testing.T) {
 func TestDialogMovesByItsHeaderAndStaysInTheWindow(t *testing.T) {
 	h, tt := newDialogTester(t, 1280, 800)
 	x0, y0, w, hgt := h.view.Frame()
-	head, ok := tt.AccessByRole(ui.RoleHeading, "Accounts")
+	head, ok := tt.AccessByRole(ui.RoleGroup, "Accounts")
 	if ok {
 		t.Fatal("Accounts is not mounted in this harness")
 	}
-	head, ok = tt.AccessByRole(ui.RoleHeading, "Appearance")
+	head, ok = dragHandle(tt)
 	if !ok {
-		t.Fatal("missing section heading")
+		t.Fatal("missing close button")
 	}
 	px, py := head.Bounds.X+head.Bounds.W/2, head.Bounds.Y+head.Bounds.H/2
 	tt.Press(ui.Point{X: px, Y: py}, 0)
@@ -155,7 +155,7 @@ func TestDialogMovesByItsHeaderAndStaysInTheWindow(t *testing.T) {
 		t.Fatalf("after a drag frame = %v,%v %vx%v, want %v,%v %vx%v", x1, y1, w1, h1, x0+80, y0+60, w, hgt)
 	}
 
-	head, _ = tt.AccessByRole(ui.RoleHeading, "Appearance")
+	head, _ = dragHandle(tt)
 	px, py = head.Bounds.X+head.Bounds.W/2, head.Bounds.Y+head.Bounds.H/2
 	tt.Press(ui.Point{X: px, Y: py}, 0)
 	tt.MoveTo(ui.Point{X: px + 600, Y: py + 600})
@@ -242,7 +242,7 @@ func TestDialogResizesFromItsEdgesAndClampsToTheWindowAndMinimum(t *testing.T) {
 
 func TestDialogKeepsItsPlaceInAShrinkingWindowAndNeverLeavesIt(t *testing.T) {
 	h, tt := newDialogTester(t, 1280, 800)
-	head, _ := tt.AccessByRole(ui.RoleHeading, "Appearance")
+	head, _ := dragHandle(tt)
 	px, py := head.Bounds.X+head.Bounds.W/2, head.Bounds.Y+head.Bounds.H/2
 	tt.Press(ui.Point{X: px, Y: py}, 0)
 	tt.MoveTo(ui.Point{X: px + 100, Y: py + 100})
@@ -324,9 +324,9 @@ func TestDialogNeverCoversTheTitleBarWhenPlacedMovedOrResized(t *testing.T) {
 			}
 			below("opened")
 
-			head, ok := tt.AccessByRole(ui.RoleHeading, "Appearance")
+			head, ok := dragHandle(tt)
 			if !ok {
-				t.Fatalf("%vx %v: no section heading", scale, size)
+				t.Fatalf("%vx %v: no close button", scale, size)
 			}
 			px, py := head.Bounds.X+head.Bounds.W/2, head.Bounds.Y+head.Bounds.H/2
 			tt.Press(ui.Point{X: px, Y: py}, 0)
@@ -346,7 +346,7 @@ func TestDialogNeverCoversTheTitleBarWhenPlacedMovedOrResized(t *testing.T) {
 			below("top edge pulled up")
 
 			// The drag leaves a frame that already ends at the window's bottom edge.
-			head, _ = tt.AccessByRole(ui.RoleHeading, "Appearance")
+			head, _ = dragHandle(tt)
 			px, py = head.Bounds.X+head.Bounds.W/2, head.Bounds.Y+head.Bounds.H/2
 			tt.Press(ui.Point{X: px, Y: py}, 0)
 			tt.MoveTo(ui.Point{X: px, Y: py + 200})
@@ -504,4 +504,13 @@ func TestDialogPassesWindowShortcutsOn(t *testing.T) {
 	if ran != 1 {
 		t.Fatalf("shortcut ran %d times over the dialog, want 1", ran)
 	}
+}
+
+// dragHandle is a bare spot of the pane header, left of the close button, which
+// is all the header holds.
+func dragHandle(tt *ui.Tester) (ui.AccessInfo, bool) {
+	closeButton, ok := tt.AccessByRole(ui.RoleButton, "Close settings")
+	handle := closeButton
+	handle.Bounds = ui.Rect{X: closeButton.Bounds.X - 80, Y: closeButton.Bounds.Y, H: closeButton.Bounds.H}
+	return handle, ok
 }

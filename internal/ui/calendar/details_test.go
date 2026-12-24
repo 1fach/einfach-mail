@@ -121,8 +121,39 @@ func TestTheOrganizerIsNamedOnceAndLeftOutOfTheAttendees(t *testing.T) {
 	if !h.tt.HasText("+1 more") {
 		t.Errorf("nine other attendees show eight rows and +1 more; texts=%q", h.tt.Texts())
 	}
-	if _, listed := h.tt.AccessByRole(ui.RoleGroup, "Organizer@Example.test · Required · Accepted"); listed {
+	if _, listed := h.tt.AccessByRole(ui.RoleGroup, "Synthetic Organizer (Organizer@Example.test) · Required · Accepted"); listed {
 		t.Error("the organizer is listed among the attendees again")
+	}
+	if _, listed := h.tt.AccessByRole(ui.RoleGroup, "Synthetic user0 (user0@example.test) · Required"); !listed {
+		t.Error("another attendee is missing, so the absence above proves nothing")
+	}
+}
+
+func TestAnOrganizerWhoseMeetingIsNotKnownIsNamedOnce(t *testing.T) {
+	h := newHarness(t, domainaccount.FullCalendarCapabilities(), func(h *harness) {
+		event := h.event("big", "Synthetic meeting", 9*time.Hour)
+		organizer := domaincalendar.NewParticipant(
+			applicationtest.Must(domainmail.ParseRecipient("organizer@example.test")), domainshared.Some("Synthetic Organizer"))
+		h.seedMeetings(map[string]func(*domaincalendar.OccurrencePatch){
+			"event-big": func(p *domaincalendar.OccurrencePatch) {
+				p.SetOrganizer(domainshared.Some(organizer))
+				p.SetAttendees([]domaincalendar.Attendee{
+					syntheticAttendee(t, "organizer@example.test", domaincalendar.AttendeeRequired, domaincalendar.ResponseAccepted),
+					syntheticAttendee(t, "guest@example.test", domaincalendar.AttendeeRequired, domaincalendar.ResponseNone),
+				})
+			},
+		}, event)
+	})
+	h.waitSynced()
+	h.waitFor("event", func() bool { return h.tt.HasText("Synthetic meeting") })
+
+	h.click(mondayMeetingRow)
+	h.waitFor("organizer", func() bool { return h.tt.HasText("Organized by Synthetic Organizer") })
+	if _, listed := h.tt.AccessByRole(ui.RoleGroup, "Synthetic organizer (organizer@example.test) · Required · Accepted"); listed {
+		t.Error("the organizer is listed among the attendees as well")
+	}
+	if _, listed := h.tt.AccessByRole(ui.RoleGroup, "Synthetic guest (guest@example.test) · Required"); !listed {
+		t.Error("the other attendee is missing")
 	}
 }
 

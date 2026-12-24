@@ -317,7 +317,7 @@ func TestBuildProductionWorkspace(t *testing.T) {
 	if got := ws.Settings().State().Section(); got != uisettings.SectionAccounts {
 		t.Fatalf("initial settings section = %v, want Accounts", got)
 	}
-	if !tt.HasText("Connect Microsoft 365 account") {
+	if !tt.HasText("Sign in to Microsoft 365") {
 		t.Fatalf("expected Microsoft 365 sign-in button with built-in defaults on Accounts page; texts=%q", tt.Texts())
 	}
 	if !tt.HasText("Exchange Server") {
