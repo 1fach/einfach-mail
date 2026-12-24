@@ -301,7 +301,7 @@ func TestComposerAttachRemoveSaveDraftDisabledAndLocalReadBeforePendingSend(t *t
 	if h.view.canSaveDraft() {
 		t.Fatal("Save draft must be disabled while files are attached")
 	}
-	if !tt.HasText("doc.txt") || !tt.HasText(plainDraftNote) {
+	if !tt.HasText("doc.txt") || !tt.HasText(draftNote(true, false)) {
 		t.Fatal("expected attached file and the draft note")
 	}
 

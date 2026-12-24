@@ -755,7 +755,19 @@ func (v *View) composerStatusDetails(cs *composerState) (msg string, tone theme.
 	}
 }
 
-const plainDraftNote = "Drafts save in Plain text without attachments."
+// draftNote says what to change so the message can be saved as a draft, which
+// needs Plain text and no attachments.
+func draftNote(attachments, rich bool) string {
+	switch {
+	case attachments && rich:
+		return "Remove attachments and switch to Plain text to save a draft."
+	case attachments:
+		return "Remove attachments to save a draft."
+	case rich:
+		return "Switch to Plain text to save a draft."
+	}
+	return ""
+}
 
 func (v *View) draftNoteVisible(cs *composerState) bool {
 	return v.draftWritesSupported() && cs.mode == composerNewMessage && (cs.richMode || len(cs.attachments) > 0)

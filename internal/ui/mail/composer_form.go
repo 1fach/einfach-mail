@@ -228,7 +228,7 @@ func (v *View) composerFooterNotes(cs *composerState) []composerFooterNote {
 		{
 			key:     "mail-composer-draft-note",
 			visible: func() bool { return v.draftNoteVisible(cs) },
-			text:    func() string { return plainDraftNote },
+			text:    func() string { return draftNote(len(cs.attachments) > 0, cs.richMode) },
 		},
 	}
 }
