@@ -13,8 +13,8 @@ const (
 	paneHeaderHeight float32 = 56
 	paneActionHeight float32 = 36
 	paneActionGap    float32 = 6
-	// paneActionRimOpacity scales the glass rim, which is the white rim at
-	// 28 % in the light theme.
+	// paneActionRimOpacity multiplies the alpha of Glass.Rim, which is 0.80 in
+	// the light theme. 0.80 * 0.35 = 0.28, so the rim is white at 28 %.
 	paneActionRimOpacity float32 = 0.35
 )
 

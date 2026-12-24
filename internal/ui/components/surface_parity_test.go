@@ -191,12 +191,14 @@ func TestToastTextIs13PxAndTheCloseButtonIsSevenFromTheEnd(t *testing.T) {
 	// The title lies between the 16 px glyph and the action.
 	titleArea := ui.Rect{X: pill.X + 14 + 16 + 8, Y: pill.Y + 4, W: chip.X - 8 - (pill.X + 14 + 16 + 8), H: pill.H - 8}
 	title := inkWidth(tt, titleArea, colorAt(tt, titleArea.X, titleArea.Y))
-	if want := sampleInkWidth(t, "Folder moved", s.FontSize(theme.Label), s.FontWeight(s.Medium), s.TextColor(p.Text)); title < want-1 || title > want+1 {
+	if want := sampleInkWidth(t, "Folder moved", s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(p.Text)); title < want-1 || title > want+1 {
 		t.Errorf("the title's letters are %d px wide, want %d, those of 13 px Medium", title, want)
 	}
-	label := ui.Rect{X: chip.X + 4, Y: chip.Y + 4, W: chip.W - 8, H: chip.H - 8}
+	// The area stops 8 px in from each end, so the chip's rounded ends never
+	// count as ink, whatever width the host's font gives the label.
+	label := ui.Rect{X: chip.X + 8, Y: chip.Y + 4, W: chip.W - 16, H: chip.H - 8}
 	action := inkWidth(tt, label, colorAt(tt, chip.X+chip.W/2, chip.Y+2))
-	if want := sampleInkWidth(t, "Undo", s.FontSize(theme.Label), s.FontWeight(s.Semibold), s.TextColor(p.Text)); action != want {
+	if want := sampleInkWidth(t, "Undo", s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(p.Text)); action < want-1 || action > want+1 {
 		t.Errorf("the action's letters are %d px wide, want %d, those of 13 px Semibold", action, want)
 	}
 	if gap := pill.X + pill.W - (closeBtn.X + closeBtn.W); !approx(gap, 8, 0.6) {

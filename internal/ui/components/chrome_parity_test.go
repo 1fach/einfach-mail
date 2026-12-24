@@ -249,12 +249,22 @@ func TestAppRailUnreadDotIsCutOutOfTheTileByARingWithNoHalo(t *testing.T) {
 			// right edge.
 			cx, cy := mail.X+mail.W-a.scaled(4)-6, mail.Y+a.scaled(5)+6
 			ring, dot := p.Chrome, p.Primary
+			tile := p.Chrome
 			if selected {
-				ring, dot = p.Primary, p.OnPrimary
+				ring, dot, tile = p.Primary, p.OnPrimary, p.Primary
 			}
 			assertColor(t, "dot", pixelAt(tt, cx, cy), dot)
 			assertColor(t, "ring beside the dot", pixelAt(tt, cx+5, cy), ring)
 			assertColor(t, "ring above the dot", pixelAt(tt, cx, cy-5), ring)
+			// The ring's outermost pixels and the one beyond them are the bare
+			// tile. A border drawn around the dot leaves a faint halo on the
+			// edge of the ring.
+			for _, out := range []float32{6, 7} {
+				assertColor(t, "tile left of the ring", pixelAt(tt, cx-a.scaled(out), cy), tile)
+			}
+			for _, out := range []float32{5, 6} {
+				assertColor(t, "tile below the ring", pixelAt(tt, cx, cy+a.scaled(out)), tile)
+			}
 		}
 	})
 }
