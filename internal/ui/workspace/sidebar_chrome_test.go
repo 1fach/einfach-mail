@@ -96,17 +96,23 @@ func TestSidebarOfAPaneWithoutAPrimaryActionStartsWithTheAccount(t *testing.T) {
 // A pane that owns an action it cannot build, as a read-only Mail does, leaves
 // no gap above the badge.
 func TestSidebarOfAPaneWithAnIdlePrimaryActionStartsWithTheAccountToo(t *testing.T) {
-	avatarY := func(prepare func(*shellFixture)) float32 {
+	// The badge sits 12 px (8 and its own 4) under the top of its row and 20 px
+	// under an action, and the avatar centres in a row a little taller.
+	gap := func(prepare func(*shellFixture)) float32 {
 		f := newShellFixture(t, 1280, 800)
 		prepare(f)
 		f.openMail(t)
 		f.tt.Frame()
-		return accountAvatar(t, f.tt, accountGroup(t, f.tt).Bounds).Y
+		group := accountGroup(t, f.tt).Bounds
+		return accountAvatar(t, f.tt, group).Y - group.Y
 	}
-	plain := avatarY(func(*shellFixture) {})
-	idle := avatarY((*shellFixture).withIdlePrimaryAction)
+	plain := gap(func(*shellFixture) {})
+	idle := gap((*shellFixture).withIdlePrimaryAction)
 	if idle != plain {
-		t.Errorf("the account avatar is at y=%v under a pane with an idle action, want y=%v as under one with none", idle, plain)
+		t.Errorf("the account avatar is %v px into its row under a pane with an idle action, want %v as under one with none", idle, plain)
+	}
+	if plain > 16 {
+		t.Errorf("the account avatar is %v px into its row with no action, want under 16, 8 above the 20 it has under an action", plain)
 	}
 }
 
