@@ -42,6 +42,7 @@ export darkColors = tokens : base.colors {
   hairline-strong: #ffffff21,
   control-border: #70747c,
   hover: #ffffff0a,
+  focus-ring: #7cb2ff,
   active: #ffffff14,
   selected: #1f6be033,
   shadow-key: #00000080,

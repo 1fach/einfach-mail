@@ -1,0 +1,441 @@
+import "design/tokens/colors.elyx" as palette
+import "design/tokens/lengths.elyx" as metrics
+import "design/tokens/typography.elyx" as typo
+import "design/components/button.elyx" as buttons
+import "design/components/controls.elyx" as controls
+import "internal/ui/icons/assets/x.svg" as closeGlyph
+import "internal/ui/icons/assets/calendar-blank.svg" as whenGlyph
+import "internal/ui/icons/assets/arrow-clockwise.svg" as repeatGlyph
+import "internal/ui/icons/assets/bell.svg" as reminderGlyph
+import "internal/ui/icons/assets/link.svg" as meetingGlyph
+import "internal/ui/icons/assets/user.svg" as organizerGlyph
+import "internal/ui/icons/assets/check-circle.svg" as responseGlyph
+import "internal/ui/icons/assets/x-circle.svg" as cancelledGlyph
+
+// The details panel beside the grid or the agenda, for every kind of event.
+// The facts scroll; the action bar stays pinned at the bottom, so Edit,
+// Delete and the answers stay in reach. Each fact is one icon row, and a
+// screen hides the rows its event does not have. The base is your own
+// meeting on the primary calendar.
+export eventDetails = frame {
+  meta: {code: "internal/ui/calendar/agenda_view.go"},
+  left: 0px,
+  top: 0px,
+  width: metrics.lengths.details-width,
+  height: 856px,
+  layout: {stack: {direction: .column, justify-content: .space-between}},
+  fill: palette.colors.surface-list,
+  children: [facts, actionBar],
+
+  facts = frame {
+    width: 100%,
+    layout: {stack: {direction: .column, item-gap: metrics.lengths.space-4}},
+    padding: [metrics.lengths.space-5, metrics.lengths.space-5, 0px],
+    children: [
+      detailsHeader,
+      titleBlock,
+      whenRow,
+      repeatRow,
+      reminderRow,
+      meetingRow,
+      cancelledRow,
+      organizerRow,
+      responseRow,
+      detailsRule,
+      attendeeList
+    ],
+
+    detailsHeader = frame {
+      width: 100%,
+      layout: {stack: {justify-content: .space-between, align-items: .center}},
+      children: [eventCalendar, closeDetails],
+
+      eventCalendar = frame : controls.categoryChip {
+        doc: "Shown only when the account has more than one calendar.",
+        left: 0px,
+        top: 0px,
+
+        chipLabel {
+          contents: "Calendar"
+        }
+      }
+
+      closeDetails = frame : buttons.iconButton {
+        width: 28px,
+        height: 28px,
+
+        glyph {
+          width: 16px,
+          height: 16px,
+          contents: closeGlyph
+        }
+      }
+    }
+
+    titleBlock = frame {
+      width: 100%,
+      layout: {stack: {direction: .column, item-gap: metrics.lengths.space-1}},
+      children: [eventName, eventLocation],
+
+      eventName = text {
+        width: 100%,
+        fill: palette.colors.text-primary,
+        contents: "Q4 plan review",
+        font-size: typo.typeScale.heading,
+        font-style: "SemiBold"
+      }
+
+      eventLocation = text {
+        width: 100%,
+        fill: palette.colors.text-muted,
+        contents: "Room 4A",
+        font-size: 13
+      }
+    }
+
+    whenRow = frame : factRow {
+      doc: "The tooltip names the zone, Times in Europe/Berlin.",
+
+      factIcon {
+        contents: whenGlyph
+      }
+
+      factText {
+        factMain {
+          contents: "Monday, January 11"
+        }
+
+        factSub {
+          contents: "10:00 – 11:30 AM"
+        }
+      }
+    }
+
+    repeatRow = frame : factRow {
+      display: .none,
+
+      factText {
+        factSub {
+          display: .none,
+          contents: "This account cannot change repeating events."
+        }
+
+        factMain {
+          contents: "Repeating event"
+        }
+      }
+
+      factIcon {
+        contents: repeatGlyph
+      }
+    }
+
+    reminderRow = frame : factRow {
+      factText {
+        factSub {
+          display: .none
+        }
+
+        factMain {
+          contents: "15 minutes before"
+        }
+      }
+
+      factIcon {
+        contents: reminderGlyph
+      }
+    }
+
+    meetingRow = frame : factRow {
+      factIcon {
+        contents: meetingGlyph
+      }
+
+      factText {
+        factMain {
+          contents: "Online meeting"
+        }
+
+        factSub {
+          contents: "Microsoft Teams"
+        }
+      }
+    }
+
+    cancelledRow = frame : factRow {
+      display: .none,
+
+      factIcon {
+        fill[0].color: palette.colors.danger,
+        contents: cancelledGlyph
+      }
+
+      factText {
+        factMain {
+          fill[0].color: palette.colors.danger,
+          contents: "Cancelled by the organizer"
+        }
+
+        factSub {
+          display: .none
+        }
+      }
+    }
+
+    organizerRow = frame : factRow {
+      factText {
+        factSub {
+          display: .none,
+          contents: "elena.rostova@example.test"
+        }
+
+        factMain {
+          contents: "You are the organizer"
+        }
+      }
+
+      factIcon {
+        contents: organizerGlyph
+      }
+    }
+
+    responseRow = frame : factRow {
+      display: .none,
+
+      factIcon {
+        fill[0].color: palette.colors.success,
+        contents: responseGlyph
+      }
+
+      factText {
+        factSub {
+          display: .none
+        }
+
+        factMain {
+          contents: "You accepted"
+        }
+      }
+    }
+
+    detailsRule = frame {
+      width: 100%,
+      height: 1px,
+      fill: palette.colors.hairline
+    }
+
+    attendeeList = frame {
+      doc: "At most eight people, then +N more. The status reads Organizer, Accepted, Tentative, Declined or Not answered, after Optional or Room or equipment when the person is not required.",
+      width: 100%,
+      layout: {stack: {direction: .column, item-gap: 10px}},
+      children: [firstAttendee, secondAttendee, thirdAttendee, moreAttendees],
+
+      firstAttendee = frame : attendeeLine {
+        attendeeAvatar {
+          initials {
+            contents: "MC"
+          }
+        }
+
+        attendeeText {
+          attendeeName {
+            contents: "Marcus Chen"
+          }
+
+          attendeeStatus {
+            contents: "Accepted"
+          }
+        }
+      }
+
+      secondAttendee = frame : attendeeLine {
+        attendeeText {
+          attendeeStatus {
+            contents: "Optional · Tentative"
+          }
+
+          attendeeName {
+            contents: "Elena Rostova"
+          }
+        }
+
+        @with-variant(controls.violetAvatar)
+        attendeeAvatar {}
+      }
+
+      thirdAttendee = frame : attendeeLine {
+        attendeeText {
+          attendeeStatus {
+            contents: "Not answered"
+          }
+
+          attendeeName {
+            contents: "Samira Patel"
+          }
+        }
+
+        @with-variant(controls.amberAvatar)
+        attendeeAvatar {}
+      }
+
+      moreAttendees = text {
+        display: .none,
+        fill: palette.colors.text-subtle,
+        contents: "+4 more",
+        font-size: typo.typeScale.caption
+      }
+    }
+  }
+
+  actionBar = frame {
+    width: 100%,
+    min-height: 64px,
+    layout: {stack: {align-items: .center, item-gap: metrics.lengths.space-2}},
+    border: {color: palette.colors.hairline, sides: .top},
+    padding: [metrics.lengths.space-3, metrics.lengths.space-5],
+    children: [
+      editEvent,
+      deleteEvent,
+      acceptAnswer,
+      tentativeAnswer,
+      declineAnswer,
+      actionNote
+    ],
+
+    editEvent = frame : buttons.button {
+      doc: "Only with the account's update capability. A repeating event first asks \"This occurrence\" or \"Entire series\".",
+      overrides: [remove(buttons.button.glyph)],
+
+      label {
+        contents: "Edit…",
+        font-size: 13
+      }
+    }
+
+    deleteEvent = frame : buttons.button {
+      doc: "Only with the account's delete capability. It loads the event, then asks to confirm.",
+      overrides: [remove(buttons.button.glyph)],
+
+      label {
+        contents: "Delete…",
+        font-size: 13,
+        fill[0].color: palette.colors.danger
+      }
+    }
+
+    acceptAnswer = frame : buttons.button {
+      display: .none,
+      overrides: [remove(buttons.button.glyph)],
+
+      label {
+        contents: "Accept",
+        font-size: 13
+      }
+    }
+
+    tentativeAnswer = frame : buttons.button {
+      display: .none,
+      overrides: [remove(buttons.button.glyph)],
+
+      label {
+        contents: "Tentative",
+        font-size: 13
+      }
+    }
+
+    declineAnswer = frame : buttons.button {
+      display: .none,
+      overrides: [remove(buttons.button.glyph)],
+
+      label {
+        contents: "Decline",
+        font-size: 13
+      }
+    }
+
+    actionNote = text {
+      width: 100%,
+      display: .none,
+      fill: palette.colors.text-muted,
+      contents: "Events on secondary calendars are read-only here.",
+      font-size: 13,
+      line-height: typo.typeScale.line-body
+    }
+  }
+}
+
+// One fact: an 18 px muted glyph, then a main line and an optional
+// secondary line.
+export factRow = frame {
+  left: 360px,
+  top: 0px,
+  width: 256px,
+  layout: {stack: {item-gap: metrics.lengths.space-3}},
+  children: [factIcon, factText],
+
+  factIcon = asset {
+    width: 18px,
+    height: 18px,
+    fill: palette.colors.text-muted,
+    contents: whenGlyph
+  }
+
+  factText = frame {
+    width: 226px,
+    layout: {stack: {direction: .column, item-gap: 2px}},
+    children: [factMain, factSub],
+
+    factMain = text {
+      width: 100%,
+      fill: palette.colors.text-primary,
+      contents: "Fact",
+      font-size: typo.typeScale.body,
+      font-style: "Medium"
+    }
+
+    factSub = text {
+      width: 100%,
+      fill: palette.colors.text-subtle,
+      contents: "Detail",
+      font-size: 13,
+      line-height: typo.typeScale.line-body
+    }
+  }
+}
+
+// One attendee: avatar, name and status.
+export attendeeLine = frame {
+  left: 360px,
+  top: 120px,
+  width: 256px,
+  layout: {stack: {align-items: .center, item-gap: 10px}},
+  children: [attendeeAvatar, attendeeText],
+
+  attendeeAvatar = frame : controls.avatar {
+    width: metrics.lengths.avatar-s,
+    height: metrics.lengths.avatar-s,
+
+    initials {
+      contents: "MC",
+      font-size: 11
+    }
+  }
+
+  attendeeText = frame {
+    layout: {stack: {direction: .column, item-gap: 1px}},
+    children: [attendeeName, attendeeStatus],
+
+    attendeeName = text {
+      fill: palette.colors.text-primary,
+      contents: "Marcus Chen",
+      font-size: 13,
+      font-style: "Medium"
+    }
+
+    attendeeStatus = text {
+      fill: palette.colors.text-subtle,
+      contents: "Accepted",
+      font-size: typo.typeScale.caption
+    }
+  }
+}

@@ -1,0 +1,1065 @@
+import "design/tokens/colors.elyx" as palette
+import "design/tokens/lengths.elyx" as metrics
+import "design/tokens/typography.elyx" as typo
+import "design/components/button.elyx" as buttons
+import "internal/ui/icons/assets/plus.svg" as addGlyph
+import "design/components/controls.elyx" as controls
+import "internal/ui/icons/assets/info.svg" as infoGlyph
+import "design/blocks/settings-dialog.elyx" as dialogs
+import "internal/ui/icons/assets/warning.svg" as warningGlyph
+
+// The event editor, laid out like the mail composer: a header strip, then
+// 44 px rows split by hairlines, each with a muted label in a 120 px column
+// and its value, then a footer with the commitments. It opens as a frosted
+// dialog over the calendar, for a new event and for editing one. Screens hide
+// the rows the event or the account does not offer.
+export eventEditor = frame {
+  meta: {code: "internal/ui/calendar/composer_view.go"},
+  left: 0px,
+  top: 0px,
+  width: 640px,
+  layout: {stack: {direction: .column}},
+  fill: palette.colors.glass-modal,
+  border: palette.colors.hairline-strong,
+  shadow: [
+    {
+      drop-shadow: {
+        color: palette.colors.shadow-key,
+        offset: point(0px, 12px),
+        blur-radius: 32px
+      }
+    },
+    {
+      drop-shadow: {
+        color: palette.colors.shadow-ambient,
+        offset: point(0px, 2px),
+        blur-radius: 8px
+      }
+    }
+  ],
+  filter: {type: .background-blur, radius: 30px, saturation: 1.4},
+  corner-radius: metrics.lengths.radius-l,
+  corner-smoothing: 0.6,
+  overflow: .clip,
+  children: [
+    editorHeader,
+    scopeNote,
+    pendingBlock,
+    titleRow,
+    allDayRow,
+    startsRow,
+    endsRow,
+    validationRow,
+    repeatRow,
+    everyRow,
+    daysRow,
+    repeatEndsRow,
+    repeatSummaryRow,
+    reminderRow,
+    meetingRow,
+    attendeesRow,
+    editorFooter
+  ],
+
+  editorHeader = frame {
+    width: 100%,
+    height: metrics.lengths.pane-header-height,
+    layout: {stack: {align-items: .center}},
+    padding: [0px, metrics.lengths.space-6],
+    children: editorTitle,
+
+    editorTitle = text {
+      fill: palette.colors.text-primary,
+      contents: "New event",
+      font-size: typo.typeScale.subtitle,
+      font-style: "SemiBold"
+    }
+  }
+
+  scopeNote = frame {
+    doc: "Says what a save changes: one occurrence, or the whole series. It stays while the editor is open.",
+    width: 100%,
+    display: .none,
+    layout: {stack: {item-gap: metrics.lengths.space-2}},
+    fill: palette.colors.info-soft,
+    padding: [10px, metrics.lengths.space-6],
+    children: [scopeGlyph, scopeText],
+
+    scopeGlyph = asset {
+      width: metrics.lengths.icon-s,
+      height: metrics.lengths.icon-s,
+      fill: palette.colors.info,
+      contents: infoGlyph
+    }
+
+    scopeText = text {
+      width: 560px,
+      fill: palette.colors.text-primary,
+      contents: "Changes apply to every occurrence of the series, and the first occurrence sets its start and end.",
+      font-size: 13,
+      line-height: typo.typeScale.line-body
+    }
+  }
+
+  pendingBlock = frame {
+    width: 100%,
+    display: .none,
+    layout: {stack: {direction: .column, item-gap: metrics.lengths.space-4}},
+    border: {color: palette.colors.hairline, sides: .top},
+    padding: [metrics.lengths.space-5, metrics.lengths.space-6],
+    children: [pendingNotice, savedEvent],
+
+    pendingNotice = frame {
+      width: 100%,
+      layout: {stack: {item-gap: metrics.lengths.space-2}},
+      children: [pendingGlyph, pendingText],
+
+      pendingGlyph = asset {
+        width: metrics.lengths.icon-s,
+        height: metrics.lengths.icon-s,
+        fill: palette.colors.warning,
+        contents: warningGlyph
+      }
+
+      pendingText = text {
+        width: 560px,
+        fill: palette.colors.text-primary,
+        contents: "This event may already exist. Check its status first.",
+        font-size: typo.typeScale.body,
+        line-height: typo.typeScale.line-body
+      }
+    }
+
+    savedEvent = frame : dialogs.insetGroup {
+      width: 100%,
+      padding-top: metrics.lengths.space-3,
+      padding-left: metrics.lengths.space-4,
+      padding-bottom: metrics.lengths.space-3,
+      padding-right: metrics.lengths.space-4,
+      layout.stack.item-gap: 2px,
+      overrides: [
+        insert(savedLabel, after = .nil),
+        insert(savedTitle, after = savedLabel),
+        insert(savedWhen, after = savedTitle)
+      ],
+
+      savedLabel = text {
+        fill: palette.colors.text-subtle,
+        contents: "Saved event",
+        font-size: typo.typeScale.caption,
+        font-style: "Medium"
+      }
+
+      savedTitle = text {
+        fill: palette.colors.text-primary,
+        contents: "Q4 plan review",
+        font-size: typo.typeScale.body,
+        font-style: "SemiBold"
+      }
+
+      savedWhen = text {
+        fill: palette.colors.text-muted,
+        contents: "Mon, Jan 25 · 10:00–11:30 AM",
+        font-size: 13
+      }
+    }
+  }
+
+  titleRow = frame : editorRow {
+    rowLabel {
+      contents: "Title"
+    }
+
+    rowValue {
+      overrides: [insert(titleValue, after = .nil)]
+    }
+
+    titleValue = text {
+      fill: palette.colors.text-primary,
+      contents: "Q4 plan review",
+      font-size: typo.typeScale.body-large,
+      font-style: "Medium"
+    }
+  }
+
+  allDayRow = frame : editorRow {
+    doc: "Left out when the account cannot write all-day events, and when editing a whole series.",
+
+    rowLabel {
+      contents: "All day"
+    }
+
+    rowValue {
+      overrides: [insert(allDaySwitch, after = .nil)]
+    }
+
+    allDaySwitch = frame : dialogs.toggleSwitch {
+      left: 0px,
+      top: 0px
+    }
+  }
+
+  startsRow = frame : editorRow {
+    rowLabel {
+      contents: "Starts"
+    }
+
+    rowValue {
+      overrides: [
+        insert(startDate, after = .nil),
+        insert(startTime, after = startDate)
+      ]
+    }
+
+    startDate = frame : controls.quietField {
+      left: 0px,
+      top: 0px,
+
+      fieldCaret {
+        display: .none
+      }
+
+      fieldValue {
+        contents: "Mon, Jan 25, 2027"
+      }
+    }
+
+    startTime = frame : controls.quietField {
+      left: 0px,
+      top: 0px,
+
+      fieldCaret {
+        display: .none
+      }
+
+      fieldValue {
+        contents: "10:00 AM"
+      }
+    }
+  }
+
+  endsRow = frame : editorRow {
+    rowLabel {
+      contents: "Ends"
+    }
+
+    rowValue {
+      overrides: [
+        insert(endDate, after = .nil),
+        insert(endTime, after = endDate),
+        insert(zoneName, after = endTime)
+      ]
+    }
+
+    endDate = frame : controls.quietField {
+      left: 0px,
+      top: 0px,
+
+      fieldCaret {
+        display: .none
+      }
+
+      fieldValue {
+        contents: "Mon, Jan 25, 2027"
+      }
+    }
+
+    endTime = frame : controls.quietField {
+      left: 0px,
+      top: 0px,
+
+      fieldCaret {
+        display: .none
+      }
+
+      fieldValue {
+        contents: "11:30 AM"
+      }
+    }
+
+    zoneName = text {
+      doc: "The zone the times use: the calendar's, or a series' own zone. It is not editable here, so it is plain text.",
+      fill: palette.colors.text-subtle,
+      contents: "Europe/Berlin",
+      font-size: typo.typeScale.caption
+    }
+  }
+
+  validationRow = frame {
+    width: 100%,
+    display: .none,
+    layout: {stack: {align-items: .center}},
+    padding: [0px, metrics.lengths.space-6, 10px, 152px],
+    children: validationText,
+
+    validationText = text {
+      fill: palette.colors.danger,
+      contents: "The end must be later than the start.",
+      font-size: 13,
+      font-style: "Medium"
+    }
+  }
+
+  repeatRow = frame : editorRow {
+    doc: "New events and whole series only. A series cannot be turned back into a single event, so Does not repeat is left out there.",
+
+    rowLabel {
+      contents: "Repeat"
+    }
+
+    rowValue {
+      overrides: [insert(repeatPill, after = .nil)]
+    }
+
+    repeatPill = frame : controls.quietField {
+      left: 0px,
+      top: 0px,
+
+      fieldValue {
+        contents: "Does not repeat"
+      }
+    }
+  }
+
+  everyRow = frame : editorRow {
+    display: .none,
+
+    rowLabel {
+      contents: "Every"
+    }
+
+    rowValue {
+      overrides: [
+        insert(intervalPill, after = .nil),
+        insert(intervalUnit, after = intervalPill)
+      ]
+    }
+
+    intervalPill = frame : controls.quietField {
+      left: 0px,
+      top: 0px,
+      width: 48px,
+      layout.stack.justify-content: .center,
+
+      fieldCaret {
+        display: .none
+      }
+
+      fieldValue {
+        contents: "1"
+      }
+    }
+
+    intervalUnit = text {
+      fill: palette.colors.text-primary,
+      contents: "weeks",
+      font-size: typo.typeScale.body
+    }
+  }
+
+  daysRow = frame : editorRow {
+    doc: "Weekly only, in the calendar's week order. Monthly and Yearly rows show a Repeat on picker here instead: On the same date or On the same weekday.",
+    display: .none,
+
+    rowValue {
+      layout.stack.item-gap: metrics.lengths.space-1,
+      overrides: [
+        insert(dayMon, after = .nil),
+        insert(dayTue, after = dayMon),
+        insert(dayWed, after = dayTue),
+        insert(dayThu, after = dayWed),
+        insert(dayFri, after = dayThu),
+        insert(daySat, after = dayFri),
+        insert(daySun, after = daySat)
+      ]
+    }
+
+    rowLabel {
+      contents: "On"
+    }
+
+    dayMon = frame : selectedDayToggle {
+      dayLabel {
+        contents: "Mon"
+      }
+    }
+
+    dayTue = frame : dayToggle {
+      dayLabel {
+        contents: "Tue"
+      }
+    }
+
+    dayWed = frame : selectedDayToggle {
+      dayLabel {
+        contents: "Wed"
+      }
+    }
+
+    dayThu = frame : dayToggle {
+      dayLabel {
+        contents: "Thu"
+      }
+    }
+
+    dayFri = frame : dayToggle {
+      dayLabel {
+        contents: "Fri"
+      }
+    }
+
+    daySat = frame : dayToggle {
+      dayLabel {
+        contents: "Sat"
+      }
+    }
+
+    daySun = frame : dayToggle {
+      dayLabel {
+        contents: "Sun"
+      }
+    }
+  }
+
+  repeatEndsRow = frame : editorRow {
+    doc: "Never, On a date (with its date), or After a number of times (with the count).",
+    display: .none,
+
+    rowLabel {
+      contents: "Until"
+    }
+
+    rowValue {
+      overrides: [
+        insert(endsPill, after = .nil),
+        insert(untilDate, after = endsPill)
+      ]
+    }
+
+    endsPill = frame : controls.quietField {
+      left: 0px,
+      top: 0px,
+
+      fieldValue {
+        contents: "On a date"
+      }
+    }
+
+    untilDate = frame : controls.quietField {
+      left: 0px,
+      top: 0px,
+
+      fieldCaret {
+        display: .none
+      }
+
+      fieldValue {
+        contents: "Fri, Mar 26, 2027"
+      }
+    }
+  }
+
+  repeatSummaryRow = frame {
+    width: 100%,
+    display: .none,
+    layout: {stack: {align-items: .center}},
+    padding: [0px, metrics.lengths.space-6, 12px, 152px],
+    children: repeatSummary,
+
+    repeatSummary = text {
+      fill: palette.colors.text-muted,
+      contents: "Every week on Mon, Wed, until Friday, March 26.",
+      font-size: 13
+    }
+  }
+
+  reminderRow = frame : editorRow {
+    rowLabel {
+      contents: "Reminder"
+    }
+
+    rowValue {
+      overrides: [insert(reminderPill, after = .nil)]
+    }
+
+    reminderPill = frame : controls.quietField {
+      left: 0px,
+      top: 0px,
+
+      fieldValue {
+        contents: "Calendar default"
+      }
+    }
+  }
+
+  meetingRow = frame : editorRow {
+    rowLabel {
+      contents: "Online meeting"
+    }
+
+    rowValue {
+      overrides: [
+        insert(meetingSwitch, after = .nil),
+        insert(meetingNote, after = meetingSwitch)
+      ]
+    }
+
+    meetingSwitch = frame : dialogs.onSwitch {
+      left: 0px,
+      top: 0px
+    }
+
+    meetingNote = text {
+      doc: "The host once the organization allows it. While that is checked it reads \"Checking whether your organization allows online meetings…\", and a refusal or a failed check replaces it with its reason and turns the switch off.",
+      fill: palette.colors.text-muted,
+      contents: "Hosted on Microsoft Teams.",
+      font-size: 13
+    }
+  }
+
+  attendeesRow = frame : editorRow {
+    doc: "Attendees are chips like mail recipients. Type an address and press Enter, or +, to add it as Required or Optional. A room or equipment shows no ×, because the app keeps it. Past eight people the row ends with \"+N more are invited and kept.\"",
+    padding-top: 8px,
+    padding-bottom: 8px,
+    layout.stack.align-items: .start,
+
+    rowValue {
+      overrides: [
+        insert(attendeeChips, after = .nil),
+        insert(attendeeEntry, after = attendeeChips),
+        insert(attendeeError, after = attendeeEntry)
+      ],
+      width: 472px,
+      layout.stack.direction: .column,
+      layout.stack.align-items: .start
+    }
+
+    rowLabel {
+      contents: "Attendees"
+    }
+
+    attendeeChips = frame {
+      width: 100%,
+      layout: {
+        stack: {align-items: .center, item-gap: 6px, wrap: .true, line-gap: 6px}
+      },
+      children: [marcusChip, elenaChip],
+
+      marcusChip = frame : controls.recipientChip {
+        left: 0px,
+        top: 0px
+      }
+
+      elenaChip = frame : controls.recipientChip {
+        left: 0px,
+        top: 0px,
+
+        chipName {
+          contents: "Elena Rostova"
+        }
+
+        chipTag {
+          display: .visible
+        }
+
+        @with-variant(controls.violetAvatar)
+        chipAvatar {}
+      }
+    }
+
+    attendeeEntry = frame {
+      width: 100%,
+      height: 28px,
+      layout: {stack: {justify-content: .space-between, align-items: .center}},
+      children: [entryText, entryControls],
+
+      entryText = text {
+        fill: palette.colors.text-subtle,
+        contents: "name@example.com",
+        font-size: typo.typeScale.body
+      }
+
+      entryControls = frame {
+        layout: {
+          stack: {align-items: .center, item-gap: metrics.lengths.space-1}
+        },
+        children: [kindSwitch, addAttendee],
+
+        kindSwitch = frame : controls.segmentedControl {
+          doc: "Attendee type for the next address. A pill switch like the calendar period.",
+          height: metrics.lengths.control-height-s,
+
+          firstSegment {
+            height: 24px,
+
+            segmentLabel {
+              contents: "Required",
+              font-size: typo.typeScale.caption
+            }
+          }
+
+          secondSegment {
+            height: 24px,
+
+            segmentLabel {
+              contents: "Optional",
+              font-size: typo.typeScale.caption
+            }
+          }
+        }
+
+        addAttendee = frame : buttons.iconButton {
+          doc: "Add attendee, icon-only with tooltip and accessible name. Enter in the field does the same.",
+          width: 28px,
+          height: 28px,
+
+          glyph {
+            width: 16px,
+            height: 16px,
+            contents: addGlyph
+          }
+        }
+      }
+    }
+
+    attendeeError = text {
+      display: .none,
+      fill: palette.colors.danger,
+      contents: "Enter a valid email address.",
+      font-size: 13,
+      font-style: "Medium"
+    }
+  }
+
+  editorFooter = frame {
+    width: 100%,
+    height: 64px,
+    layout: {
+      stack: {
+        justify-content: .space-between,
+        align-items: .center,
+        item-gap: metrics.lengths.space-3
+      }
+    },
+    border: {color: palette.colors.hairline, sides: .top},
+    padding: [0px, metrics.lengths.space-4, 0px, metrics.lengths.space-6],
+    children: [footerLead, footerActions],
+
+    footerLead = frame {
+      layout: {stack: {align-items: .center, item-gap: metrics.lengths.space-3}},
+      children: [deleteEvent, footerNote],
+
+      deleteEvent = frame : buttons.glassButton {
+        doc: "Edit only, and only when the account can delete. It asks to confirm first.",
+        display: .none,
+        padding-left: metrics.lengths.space-2,
+        padding-right: metrics.lengths.space-2,
+        overrides: [remove(buttons.button.glyph)],
+
+        label {
+          contents: "Delete…",
+          font-size: 13,
+          font-style: "Medium",
+          fill[0].color: palette.colors.danger
+        }
+      }
+
+      footerNote = text {
+        doc: "Shows once the event has attendees: saving emails them.",
+        fill: palette.colors.text-subtle,
+        contents: "Attendees are notified by email when you save.",
+        font-size: typo.typeScale.caption
+      }
+    }
+
+    footerActions = frame {
+      layout: {stack: {align-items: .center, item-gap: metrics.lengths.space-2}},
+      children: [cancelEdit, submitEdit],
+
+      cancelEdit = frame : buttons.button {
+        doc: "Reads Done once a result is shown. Disabled while a write is in flight, so its outcome is always seen.",
+        overrides: [remove(buttons.button.glyph)],
+
+        label {
+          contents: "Cancel",
+          font-size: 13
+        }
+      }
+
+      submitEdit = frame : buttons.primaryButton {
+        overrides: [remove(buttons.button.glyph)],
+
+        label {
+          contents: "Create event",
+          font-size: 13
+        }
+      }
+    }
+  }
+}
+
+// One editor row: a muted label in a 120 px column, then the value.
+export editorRow = frame {
+  left: 1100px,
+  top: 0px,
+  width: 640px,
+  min-height: 44px,
+  layout: {stack: {align-items: .center, item-gap: metrics.lengths.space-2}},
+  border: {color: palette.colors.hairline, sides: .top},
+  padding: [0px, metrics.lengths.space-6],
+  children: [rowLabel, rowValue],
+
+  rowLabel = text {
+    width: 120px,
+    fill: palette.colors.text-subtle,
+    contents: "Label",
+    font-size: typo.typeScale.body
+  }
+
+  rowValue = frame {
+    layout: {stack: {align-items: .center, item-gap: metrics.lengths.space-2}}
+  }
+}
+
+// One weekday of a weekly repeat: a small pill that is on or off.
+@variants(selectedDayToggle)
+export dayToggle = frame {
+  left: 1100px,
+  top: 80px,
+  width: 44px,
+  height: metrics.lengths.control-height-s,
+  layout: {stack: {justify-content: .center, align-items: .center}},
+  fill: palette.colors.surface-input,
+  border: palette.colors.control-border,
+  corner-radius: metrics.lengths.radius-s,
+  corner-smoothing: 0.6,
+  children: dayLabel,
+
+  dayLabel = text {
+    fill: palette.colors.text-primary,
+    contents: "Mon",
+    font-size: 13
+  }
+}
+
+export selectedDayToggle = frame : dayToggle {
+  left: 1200px,
+  top: 80px,
+  border[0].color: palette.colors.accent,
+  fill[0].color: palette.colors.accent-soft,
+
+  dayLabel {
+    fill[0].color: palette.colors.accent-text,
+    font-style: "SemiBold"
+  }
+}
+
+// A short question over the calendar or the editor: a title, one or two
+// sentences and the answers. The confirming answer comes last.
+export alertDialog = frame {
+  meta: {code: "internal/ui/calendar/composer_view.go"},
+  left: 1100px,
+  top: 160px,
+  width: 420px,
+  layout: {stack: {direction: .column, item-gap: metrics.lengths.space-3}},
+  fill: palette.colors.glass-modal,
+  border: palette.colors.hairline-strong,
+  shadow: [
+    {
+      drop-shadow: {
+        color: palette.colors.shadow-key,
+        offset: point(0px, 12px),
+        blur-radius: 32px
+      }
+    },
+    {
+      drop-shadow: {
+        color: palette.colors.shadow-ambient,
+        offset: point(0px, 2px),
+        blur-radius: 8px
+      }
+    }
+  ],
+  filter: {type: .background-blur, radius: 30px, saturation: 1.4},
+  corner-radius: metrics.lengths.radius-l,
+  corner-smoothing: 0.6,
+  padding: metrics.lengths.space-6,
+  children: [alertTitle, alertMessage, alertButtons],
+
+  alertTitle = text {
+    width: 100%,
+    fill: palette.colors.text-primary,
+    contents: "Delete “Q4 plan review”?",
+    font-size: typo.typeScale.subtitle,
+    font-style: "SemiBold"
+  }
+
+  alertMessage = text {
+    width: 100%,
+    fill: palette.colors.text-muted,
+    contents: "This removes the appointment from your calendar. This cannot be undone.",
+    font-size: typo.typeScale.body,
+    line-height: typo.typeScale.line-body
+  }
+
+  alertButtons = frame {
+    width: 100%,
+    layout: {
+      stack: {
+        justify-content: .end,
+        align-items: .center,
+        item-gap: metrics.lengths.space-2
+      }
+    },
+    padding-top: metrics.lengths.space-2,
+    children: [alertCancel, alertOther, alertConfirm],
+
+    alertCancel = frame : buttons.button {
+      overrides: [remove(buttons.button.glyph)],
+
+      label {
+        contents: "Cancel",
+        font-size: 13
+      }
+    }
+
+    alertOther = frame : buttons.button {
+      display: .none,
+      overrides: [remove(buttons.button.glyph)],
+
+      label {
+        contents: "This occurrence",
+        font-size: 13
+      }
+    }
+
+    alertConfirm = frame : buttons.primaryButton {
+      overrides: [remove(buttons.button.glyph)],
+
+      label {
+        contents: "Delete",
+        font-size: 13
+      }
+    }
+  }
+}
+
+// The modal layer for the editor and its questions: a scrim over the whole
+// window with the dialog centered. Screens insert it over
+// `shell.windowShell.body` and fill `dialogSlot`.
+export editorOverlay = frame {
+  left: 1900px,
+  top: 0px,
+  width: metrics.lengths.window-width,
+  height: metrics.lengths.window-height,
+  layout: {stack: {justify-content: .center, align-items: .center}},
+  fill: palette.colors.scrim,
+  children: dialogSlot,
+
+  dialogSlot = frame {
+    layout: {stack: {direction: .column, align-items: .center}}
+  }
+}
+
+// Answering an invitation: the same frosted dialog and rows as the editor. The
+// answer chosen in the details panel or the menu comes preselected, and
+// nothing is sent until Send response.
+export responseDialog = frame : eventEditor {
+  meta: {code: "internal/ui/calendar/responder_view.go"},
+  left: 0px,
+  top: 760px,
+  overrides: [
+    insert(answerRow, after = eventEditor.titleRow),
+    insert(tellRow, after = answerRow),
+    insert(commentRow, after = tellRow),
+    insert(answerNotes, after = commentRow)
+  ],
+
+  scopeNote {
+    doc: "A repeating invitation first asks \"This occurrence\" or \"Entire series\". For the series this note shows.",
+
+    scopeText {
+      contents: "Your answer applies to every occurrence of the series."
+    }
+  }
+
+  titleRow {
+    rowValue {
+      layout.stack.direction: .column,
+      layout.stack.item-gap: 2px,
+      layout.stack.align-items: .start,
+      overrides: [
+        insert(answerWhen, after = eventEditor.titleRow.titleValue),
+        insert(answerOrganizer, after = answerWhen)
+      ],
+
+      titleValue {
+        contents: "Design sync",
+        font-style: "SemiBold"
+      }
+    }
+
+    layout.stack.align-items: .start,
+    padding-top: 12px,
+    padding-left: metrics.lengths.space-6,
+    padding-bottom: 12px,
+    padding-right: metrics.lengths.space-6,
+
+    rowLabel {
+      contents: "Event"
+    }
+  }
+
+  allDayRow {
+    display: .none
+  }
+
+  startsRow {
+    display: .none
+  }
+
+  endsRow {
+    display: .none
+  }
+
+  repeatRow {
+    display: .none
+  }
+
+  reminderRow {
+    display: .none
+  }
+
+  meetingRow {
+    display: .none
+  }
+
+  attendeesRow {
+    display: .none
+  }
+
+  editorFooter {
+    footerLead {
+      footerNote {
+        display: .none
+      }
+    }
+
+    footerActions {
+      submitEdit {
+        label {
+          contents: "Send response"
+        }
+      }
+    }
+  }
+
+  editorHeader {
+    editorTitle {
+      contents: "Respond to invitation"
+    }
+  }
+
+  answerWhen = text {
+    fill: palette.colors.text-muted,
+    contents: "Tue, Jan 12 · 11:00 AM–12:00 PM",
+    font-size: 13
+  }
+
+  answerOrganizer = text {
+    fill: palette.colors.text-muted,
+    contents: "Organizer: Elena Rostova (elena.rostova@example.test)",
+    font-size: 13
+  }
+
+  answerRow = frame : editorRow {
+    rowLabel {
+      contents: "Your response"
+    }
+
+    rowValue {
+      overrides: [insert(answerSwitch, after = .nil)]
+    }
+
+    answerSwitch = frame : controls.segmentedControl {
+      overrides: [
+        insert(declineSegment, after = controls.segmentedControl.secondSegment)
+      ],
+
+      firstSegment {
+        segmentLabel {
+          contents: "Accept"
+        }
+      }
+
+      secondSegment {
+        segmentLabel {
+          contents: "Tentative"
+        }
+      }
+
+      declineSegment = frame : controls.segment {
+        segmentLabel {
+          contents: "Decline"
+        }
+      }
+    }
+  }
+
+  tellRow = frame : editorRow {
+    rowLabel {
+      contents: "Tell organizer"
+    }
+
+    rowValue {
+      overrides: [
+        insert(tellSwitch, after = .nil),
+        insert(tellNote, after = tellSwitch)
+      ]
+    }
+
+    tellSwitch = frame : dialogs.onSwitch {
+      left: 0px,
+      top: 0px
+    }
+
+    tellNote = text {
+      doc: "Off, it reads \"The organizer is not told your answer. Their copy of the meeting will not change.\" and the Comment row goes.",
+      fill: palette.colors.text-muted,
+      contents: "The organizer is told your answer by email.",
+      font-size: 13
+    }
+  }
+
+  commentRow = frame : editorRow {
+    rowLabel {
+      contents: "Comment"
+    }
+
+    rowValue {
+      overrides: [insert(commentText, after = .nil)]
+    }
+
+    commentText = text {
+      doc: "Optional, plain text of at most 1000 characters.",
+      fill: palette.colors.text-subtle,
+      contents: "Add a note for the organizer",
+      font-size: typo.typeScale.body
+    }
+  }
+
+  answerNotes = frame {
+    width: 100%,
+    display: .none,
+    layout: {stack: {align-items: .center}},
+    border: {color: palette.colors.hairline, sides: .top},
+    padding: [12px, metrics.lengths.space-6, 12px, 152px],
+    children: declineNote,
+
+    declineNote = text {
+      fill: palette.colors.text-muted,
+      contents: "Declining removes this event from your calendar.",
+      font-size: 13
+    }
+  }
+}

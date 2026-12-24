@@ -35,5 +35,7 @@ Spacing and the caption, body, subtitle and title sizes follow
 `internal/ui/theme/tokens.go`. Text and fill pairs are chosen for WCAG AA in
 both appearances. `control-border` keeps input and search outlines at 3:1 or
 more, and `caption-close` is the red the Close button shows on hover.
+`focus-ring` is the app's keyboard focus ring (`Ring` in
+`internal/ui/theme/palette.go`).
 `segment-thumb` is the raised pill of a segmented control: white in light,
 and lighter than the track in dark.
