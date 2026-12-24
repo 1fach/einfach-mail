@@ -73,7 +73,7 @@ scripts/check-cache-lifecycle.sh \
 
 Delete `CacheLifecycle.without-known-finding.cfg` once the Go code fixes the finding and the default config passes.
 
-The `formal-verify-write-safety` skill cross-checks this model with the pinned `everystate` `v0.4.13` checker, and `scripts/check-linux-local.sh` runs it on every gate. `everystate` finds the same `30657` distinct states for `CacheLifecycle.without-known-finding.cfg`, and it reproduces the `NoRemovalOfReplacedDatabase` violation in 16 steps (exit status `12`) with `CacheLifecycle.cfg`:
+The `formal-verify-write-safety` skill cross-checks this model with the pinned `everystate` `v0.4.13` checker, and `scripts/check-linux-local.sh` runs it when `formal/` or `scripts/check-everystate.sh` changed, and always with `--all`. `everystate` finds the same `30657` distinct states for `CacheLifecycle.without-known-finding.cfg`, and it reproduces the `NoRemovalOfReplacedDatabase` violation in 16 steps (exit status `12`) with `CacheLifecycle.cfg`:
 
 ```sh
 scripts/check-everystate.sh --model cache
