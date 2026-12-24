@@ -108,28 +108,6 @@ func limitedAccess(caps domainaccount.Capabilities) bool {
 	return caps.Mail().IsReadOnly() || caps.Calendar().IsReadOnly()
 }
 
-// writeAccessMissing is an account that lacks a write a review could grant:
-// sending or changing mail, or creating or changing events.
-func writeAccessMissing(caps domainaccount.Capabilities) bool {
-	mail, calendar := caps.Mail(), caps.Calendar()
-	for _, action := range []domainaccount.MailAction{
-		domainaccount.MailActionSetReadState, domainaccount.MailActionSend,
-		domainaccount.MailActionMove, domainaccount.MailActionDelete,
-	} {
-		if !mail.Supports(action) {
-			return true
-		}
-	}
-	for _, action := range []domainaccount.CalendarAction{
-		domainaccount.CalendarActionCreateEvent, domainaccount.CalendarActionUpdateEvent, domainaccount.CalendarActionDeleteEvent,
-	} {
-		if !calendar.Supports(action) {
-			return true
-		}
-	}
-	return false
-}
-
 func (v *View) buildAccountRow(acc *appaccount.ConnectedAccount) {
 	label := acc.Profile.Label()
 	address := accountAddress(*acc)
@@ -335,7 +313,6 @@ func (v *View) buildEwsFormActions(f *EwsFormState, disabled func() bool) {
 	ui.Row().Style(s.Gap(theme.SpaceS), s.Justify(s.End)).Children(func() {
 		ui.Button("Cancel").Key("cancel-ews-form").
 			Style(components.CommandButton(false)...).
-			Disabled(live(v, func() bool { return v.status.Kind == StatusCancellingConnect })).
 			OnClick(v.CancelEwsForm)
 		components.PaneAction(components.PaneActionSpec{
 			ID:       "submit-ews-connection",

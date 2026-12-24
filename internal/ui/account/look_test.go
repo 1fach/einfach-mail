@@ -1,7 +1,6 @@
 package account
 
 import (
-	"errors"
 	"strings"
 	"testing"
 
@@ -50,63 +49,47 @@ func TestAWorkingAccountShowsNoAccessNoteButALimitedOneDoes(t *testing.T) {
 	})
 }
 
-func TestThePermissionsCardShowsOnlyWhereAPermissionIsMissingOrTheUserMustAct(t *testing.T) {
+// The app cannot tell which scopes a sign-in was granted, so every account that
+// can review its permissions offers the review, and the composer's "Review
+// permissions in Accounts" has somewhere to lead.
+func TestAMicrosoft365AccountWithFullCapabilitiesCanReachThePermissionReview(t *testing.T) {
+	provider := &fakeProvider{}
+	acc := syntheticAccount(appaccount.ProviderMicrosoftGraph, domainaccount.FullAccessCapabilities())
+	provider.restoreAccount = &acc
+	view := NewView(Options{Services: Services{
+		Workflow: appaccount.NewAccountWorkflow(provider), SessionFactory: &fakeRemover{},
+	}})
+	tt := newTester(t, renderAccount(view), 1000, 800)
+	waitUntil(t, tt, func() bool { return view.Status().Kind == StatusConnected }, "restored account")
+	if err := tt.Click("Review sign-in permissions"); err != nil {
+		t.Fatalf("a full account cannot start the permission review: %v", err)
+	}
+	if !tt.HasText("Continue to Microsoft") {
+		t.Fatalf("the review did not open: %q", tt.Texts())
+	}
+	if err := tt.Click("Continue to Microsoft"); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, tt, func() bool {
+		provider.mu.Lock()
+		defer provider.mu.Unlock()
+		return provider.lastReauthReq != nil
+	}, "the review reaches the provider")
+	provider.mu.Lock()
+	got := *provider.lastReauthReq
+	provider.mu.Unlock()
+	if got != appaccount.PermissionCurrent {
+		t.Errorf("the review asked for %v, want the current permissions", got)
+	}
+}
+
+func TestAnAccountThatCannotReviewItsPermissionsShowsNoPermissionsCard(t *testing.T) {
 	t.Parallel()
 	ui.TakeTurn(t)
-	review := func(mail domainaccount.MailCapabilities, calendar domainaccount.CalendarCapabilities) domainaccount.Capabilities {
-		return domainaccount.NewCapabilities(mail, calendar).WithWritePermissionReview()
-	}
-	noSend := domainaccount.NewMailCapabilities(
-		domainaccount.MailActionSetReadState, domainaccount.MailActionMove, domainaccount.MailActionDelete)
-	full, fullCalendar := domainaccount.FullMailCapabilities(), domainaccount.FullCalendarCapabilities()
-	for _, tc := range []struct {
-		name string
-		caps domainaccount.Capabilities
-		want bool
-		act  func(*View, *fakeProvider, *ui.Tester)
-	}{
-		{name: "full permissions", caps: review(full, fullCalendar), want: false},
-		{name: "no review to offer", caps: domainaccount.NewCapabilities(domainaccount.MailCapabilities{}, fullCalendar), want: false},
-		{name: "mail is read only", caps: review(domainaccount.MailCapabilities{}, fullCalendar), want: true},
-		{name: "mail cannot send", caps: review(noSend, fullCalendar), want: true},
-		{name: "calendar is view only", caps: review(full, domainaccount.ViewOnlyCalendarCapabilities()), want: true},
-		{
-			name: "a review waits for the user", caps: review(full, fullCalendar), want: true,
-			act: func(v *View, _ *fakeProvider, tt *ui.Tester) {
-				v.PreparePermissionReview(appaccount.PermissionCalendarReadWrite)
-				tt.Frame()
-			},
-		},
-		{
-			name: "a review failed", caps: review(full, fullCalendar), want: true,
-			act: func(v *View, p *fakeProvider, tt *ui.Tester) {
-				p.mu.Lock()
-				p.reauthErr = errors.New("synthetic failure")
-				p.mu.Unlock()
-				v.PreparePermissionReview(appaccount.PermissionCalendarReadWrite)
-				tt.Frame()
-				if err := tt.Click("Continue to Microsoft"); err != nil {
-					t.Fatal(err)
-				}
-				waitUntil(t, tt, func() bool { return v.Status().Kind == StatusReauthorizationFailed }, "the review failed")
-			},
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			acc := syntheticAccount(appaccount.ProviderMicrosoftGraph, tc.caps)
-			provider := &fakeProvider{restoreAccount: &acc}
-			view := NewView(Options{Services: Services{
-				Workflow: appaccount.NewAccountWorkflow(provider), SessionFactory: &fakeRemover{},
-			}})
-			tt := newTester(t, renderAccount(view), 1000, 800)
-			waitUntil(t, tt, func() bool { return view.Status().Kind == StatusConnected }, "restored account")
-			if tc.act != nil {
-				tc.act(view, provider, tt)
-			}
-			if got := tt.HasExactText("Permissions"); got != tc.want {
-				t.Errorf("Permissions card shown = %v, want %v", got, tc.want)
-			}
-		})
+	tt, _ := connectedTester(t, domainaccount.NewCapabilities(
+		domainaccount.FullMailCapabilities(), domainaccount.FullCalendarCapabilities()), false)
+	if tt.HasExactText("Permissions") {
+		t.Error("an account with no review shows the Permissions card")
 	}
 }
 
@@ -219,6 +202,18 @@ func disabledButton(t *testing.T, tt *ui.Tester, name string) bool {
 		t.Fatalf("no %q button: %q", name, tt.Texts())
 	}
 	return info.Disabled
+}
+
+func TestBothProvidersWaitWithNoWorkflow(t *testing.T) {
+	t.Parallel()
+	ui.TakeTurn(t)
+	view := NewView(Options{SkipInitialRestore: true})
+	tt := newTester(t, renderAccount(view), 1000, 700)
+	for _, name := range []string{"Sign in to Microsoft 365", "Connect Exchange Server…"} {
+		if !disabledButton(t, tt, name) {
+			t.Errorf("%q can be pressed with no account workflow", name)
+		}
+	}
 }
 
 func TestSignOutAndReviewWaitWhileTheWorkspaceOpens(t *testing.T) {
