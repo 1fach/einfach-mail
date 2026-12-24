@@ -194,3 +194,48 @@ func TestInitialComposeToTakesNoFocusFromACoveringModal(t *testing.T) {
 		}
 	}
 }
+
+func TestWhitespaceOnlyRecipientStillFocusesTo(t *testing.T) {
+	h := newMailTestHarness(t, allMailCapabilities())
+	tt := newTester(t, h.renderShell, 1280, 800)
+	h.view.commit(func() { h.view.openNewComposerTo("   ") })
+	clearPendingSend(h.view)
+	tt.Frame()
+	if !tt.Focused("To") {
+		t.Error("To is not focused though it holds only spaces")
+	}
+	if tt.Focused("Subject") {
+		t.Error("Subject is focused though To holds only spaces")
+	}
+}
+
+func TestPopOutFocusFollowsWhetherToIsFilled(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		clearTo      bool
+		wantFocus    string
+		wantNotFocus string
+	}{
+		{name: "To still filled", wantFocus: "Subject", wantNotFocus: "To"},
+		{name: "To cleared first", clearTo: true, wantFocus: "To", wantNotFocus: "Subject"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newPopoutHarness(t)
+			h.view.commit(func() { h.view.openNewComposerTo(composeToAddress) })
+			clearPendingSend(h.view)
+			h.tt.Frame()
+			if tc.clearTo {
+				h.view.composer.to.Set("")
+			}
+			h.view.commit(h.view.popOutComposer)
+			popout := h.host.only().tester()
+			popout.Frame()
+			if !popout.Focused(tc.wantFocus) {
+				t.Errorf("%s is not focused in the pop-out", tc.wantFocus)
+			}
+			if popout.Focused(tc.wantNotFocus) {
+				t.Errorf("%s is focused in the pop-out", tc.wantNotFocus)
+			}
+		})
+	}
+}
