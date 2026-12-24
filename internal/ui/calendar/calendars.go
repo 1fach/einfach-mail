@@ -16,6 +16,14 @@ import (
 
 const calendarDotSize float32 = 8
 
+// The calendar chip of the details: 22 px high, with a 6 px dot 6 px from its
+// name.
+const (
+	eventCalendarHeight float32 = 22
+	chipDotSize         float32 = 6
+	chipGap             float32 = 6
+)
+
 const (
 	calendarRowHeight  float32 = 28
 	calendarSwatchSize float32 = 16
@@ -214,15 +222,17 @@ func calendarVisibilityLabel(calendar domaincalendar.Calendar) string {
 	return label
 }
 
-func buildCalendarDot(color func() s.Color) {
-	size := theme.Length(calendarDotSize)
+func buildCalendarDot(color func() s.Color) { buildDot(color, calendarDotSize) }
+
+func buildDot(color func() s.Color, side float32) {
+	size := theme.Length(side)
 	ui.Box().Key("event-dot").Style(s.Width(size), s.Height(size), s.NoShrink(true), s.Radius(theme.RadiusPill), s.Background(color))
 }
 
 func buildEventCalendar(name string, colors func() theme.CalendarColors) {
 	fill := func() s.Color { return colors().Fill }
-	ui.Row().Key("event-calendar").Style(s.AlignSelf(s.Start), s.Gap(theme.SpaceS), s.Align(s.Center), s.Padding(theme.SpaceXXS, theme.SpaceS, theme.SpaceXXS, theme.SpaceS), s.Radius(theme.RadiusPill), s.Background(fill)).Children(func() {
-		buildCalendarDot(func() s.Color { return colors().Dot })
-		ui.Text(name).Style(s.FontSize(theme.Caption), s.SingleLine(true))
+	ui.Row().Key("event-calendar").Style(s.MinHeight(theme.Length(eventCalendarHeight)), s.Gap(chipGap), s.Align(s.Center), s.Padding(0, theme.SpaceS), s.Radius(theme.RadiusPill), s.Background(fill)).Children(func() {
+		buildDot(func() s.Color { return colors().Dot }, chipDotSize)
+		ui.Text(name).Style(s.FontSize(theme.Caption), s.FontWeight(s.Medium), s.SingleLine(true))
 	})
 }

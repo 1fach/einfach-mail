@@ -176,8 +176,15 @@ func glassButton(action func() GlassPillAction, solo func() bool) ui.Element {
 // with no surface of its own at rest. Inside a glass pill use [GlassIconButton].
 // glyph is the icon's size in pixels at the usual text size.
 func ToolbarIconButton(action func() GlassPillAction, glyph float32) ui.Element {
+	return GhostIconButton(action, toolbarButtonSize, glyph)
+}
+
+// GhostIconButton is [ToolbarIconButton] of another side, such as the 28 px
+// buttons of a month header or a details panel. side and glyph are in pixels at
+// the usual text size.
+func GhostIconButton(action func() GlassPillAction, side, glyph float32) ui.Element {
 	size := s.Of(
-		s.Width(theme.Length(toolbarButtonSize)), s.Height(theme.Length(toolbarButtonSize)),
+		s.Width(theme.Length(side)), s.Height(theme.Length(side)),
 		s.Radius(theme.RadiusControl),
 	)
 	return iconButton(action, size, glyph)

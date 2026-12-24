@@ -181,22 +181,24 @@ func (v *View) BuildContent(_ func() components.NavigationMode) {
 		clock()
 		return v.periodAgenda()
 	}, nil)
-	ui.Column().Key("calendar-content").Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-		v.buildHeader(p, clock)
-		v.buildNotices()
-		ui.Row().Key("calendar-body").Style(s.Grow(1), s.Basis(0), s.MinHeight(0), s.Align(s.Stretch)).Children(func() {
-			ui.DynamicOn(v.bodyShape, func(shape bodyShape) {
-				switch {
-				case shape.agenda:
-					v.buildAgenda(agenda)
-				case shape.month:
-					v.buildMonthGrid(agenda)
-				default:
-					v.buildGrid(agenda)
-				}
+	ui.Row().Key("calendar-content").Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch)).Children(func() {
+		ui.Column().Key("calendar-main").Style(s.Grow(1), s.Basis(0), s.MinWidth(0)).Children(func() {
+			v.buildHeader(p, clock)
+			v.buildNotices()
+			ui.Row().Key("calendar-body").Style(s.Grow(1), s.Basis(0), s.MinHeight(0), s.Align(s.Stretch)).Children(func() {
+				ui.DynamicOn(v.bodyShape, func(shape bodyShape) {
+					switch {
+					case shape.agenda:
+						v.buildAgenda(agenda)
+					case shape.month:
+						v.buildMonthGrid(agenda)
+					default:
+						v.buildGrid(agenda)
+					}
+				})
 			})
-			v.buildEventDetails(agenda)
 		})
+		v.buildEventDetails(agenda)
 	})
 	v.buildComposer()
 	v.buildResponder()
