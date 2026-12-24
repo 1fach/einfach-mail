@@ -6,6 +6,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	domainaccount "einfach-mail/internal/domain/account"
+	"einfach-mail/internal/ui/theme"
 )
 
 func TestCloseButtonClearsTheSelectionAndReturnsTheFocusToTheEvent(t *testing.T) {
@@ -51,5 +52,20 @@ func TestInvitationDetailsListEachAttendeeWithTheirAnswer(t *testing.T) {
 	h.waitFor("attendee", func() bool { return h.hasLabel("Accepted") })
 	if h.hasLabel("Attendees (1)") {
 		t.Error("the attendee list keeps a heading the design leaves out")
+	}
+}
+
+func TestAcceptIsTheOneFilledAnswerOfAnInvitation(t *testing.T) {
+	h := newHarness(t, domainaccount.FullCalendarCapabilities(), func(h *harness) { h.seedInvitationAndMeeting(t) })
+	h.waitSynced()
+	h.waitFor("events", func() bool { return h.tt.HasText("Synthetic invitation") })
+
+	h.click(invitationRow)
+	p := theme.Light()
+	if accept := h.mustHave(ui.RoleButton, "Accept").Bounds; !h.hasPixel(accept, p.Primary) {
+		t.Error("Accept is not drawn as the primary button")
+	}
+	if tentative := h.mustHave(ui.RoleButton, "Tentative").Bounds; h.hasPixel(tentative, p.Primary) {
+		t.Error("Tentative is drawn as the primary button too")
 	}
 }
