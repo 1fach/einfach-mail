@@ -53,9 +53,9 @@ func OperationErrorMessage(err error) string {
 	case errors.Is(err, appaccount.ErrAutodiscoverFailed):
 		return "Your Exchange server could not be found. Enter its URL under Advanced."
 	case errors.Is(err, appaccount.ErrAccessTokenRejected):
-		return "The server rejected the saved sign-in. Connect your account again."
+		return "The server rejected the saved sign-in. Remove it, then sign in again."
 	case errors.Is(err, appaccount.ErrSignInExpired):
-		return "The saved sign-in has expired. Connect your account again."
+		return "The saved sign-in has expired. Remove it, then sign in again."
 	case errors.Is(err, appshared.ErrCredentialStoreUnavailable):
 		return "Linux Secret Service is unavailable. Unlock your keyring and try again."
 	case errors.Is(err, appaccount.ErrProfileUnavailable):

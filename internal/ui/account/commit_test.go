@@ -64,7 +64,10 @@ func TestPostUIHookReceivesResultsInPlaceOfTheWindow(t *testing.T) {
 	})
 	tt := newTester(t, renderAccount(view), 1000, 800)
 
-	view.postUI(func() { view.cacheRemovalError = appaccount.ErrPendingMailSend })
+	view.postUI(func() {
+		view.status = Status{Kind: StatusFailed, Error: appaccount.ErrSignInExpired, SavedCredentialState: CredentialMayExist}
+		view.cacheRemovalError = appaccount.ErrPendingMailSend
+	})
 	tt.Frame()
 	want := CacheRemovalErrorMessage(appaccount.ErrPendingMailSend)
 	if len(queued) != 1 || tt.HasText(want) {

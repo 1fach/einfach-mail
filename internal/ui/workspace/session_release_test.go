@@ -124,9 +124,7 @@ func TestWorkspaceRetryRestoreAfterFailedSignOutThenSignOutRemovesCache(t *testi
 	first := w.Session()
 
 	provider.failIdentity.Store(true)
-	if err := tt.Click("Sign out"); err != nil {
-		t.Fatalf("click Sign out: %v", err)
-	}
+	confirmSignOut(t, tt)
 	waitWorkspaceUntil(t, tt, func() bool { return w.Account().Status().Kind == uiaccount.StatusFailed },
 		"sign-out failure at the identity step")
 	provider.failIdentity.Store(false)
@@ -142,9 +140,7 @@ func TestWorkspaceRetryRestoreAfterFailedSignOutThenSignOutRemovesCache(t *testi
 		t.Fatalf("open cache handles after retry restore = %d, want 1 (calls per handle %v)", got, caches.closeCalls())
 	}
 
-	if err := tt.Click("Sign out"); err != nil {
-		t.Fatalf("click Sign out after restore: %v", err)
-	}
+	confirmSignOut(t, tt)
 	waitWorkspaceUntil(t, tt, func() bool {
 		return w.Account().Status().Kind == uiaccount.StatusDisconnected || w.Account().CacheRemovalError() != nil
 	}, "sign-out outcome")
@@ -193,9 +189,7 @@ func TestWorkspaceReleasesEveryDroppedSessionHandleExactlyOnce(t *testing.T) {
 		tt := newTester(t, w.Build, 1280, 800)
 		waitWorkspaceUntil(t, tt, func() bool { return w.Session() != nil }, "Settings session open at launch")
 
-		if err := tt.Click("Sign out"); err != nil {
-			t.Fatalf("click Sign out: %v", err)
-		}
+		confirmSignOut(t, tt)
 		waitWorkspaceUntil(t, tt, func() bool { return w.Account().Status().Kind == uiaccount.StatusDisconnected },
 			"sign-out completed")
 
