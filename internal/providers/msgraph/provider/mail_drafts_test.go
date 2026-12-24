@@ -172,7 +172,7 @@ func TestProvider_CreateServerDraftSendsOneTaggedPostAndConfirmsTheEcho(t *testi
 		t.Fatalf("create requests = %d, want 1", len(requests))
 	}
 	request := requests[0]
-	if got := request.header.Get("Prefer"); got != `IdType="ImmutableId"` {
+	if got := request.header.Get("Prefer"); got != `IdType="ImmutableId", outlook.allow-unsafe-html` {
 		t.Errorf("Prefer = %q, want the immutable id preference", got)
 	}
 	if got := request.header.Get("Content-Type"); got != "application/json" {
@@ -290,7 +290,7 @@ func TestProvider_LoadServerDraftEnforcesTheEditableRules(t *testing.T) {
 				t.Errorf("body = %q, want the server's HTML unchanged for the application to check", draft.Content().Body().HTML())
 			}
 			requests := graph.seen(http.MethodGet, draftPath)
-			if len(requests) != 1 || requests[0].header.Get("Prefer") != `IdType="ImmutableId"` {
+			if len(requests) != 1 || requests[0].header.Get("Prefer") != `IdType="ImmutableId", outlook.allow-unsafe-html` {
 				t.Fatalf("reads = %+v, want one with the immutable id preference", requests)
 			}
 			for _, part := range []string{"%24select=id", "changeKey", "singleValueExtendedProperties"} {
@@ -340,6 +340,12 @@ func TestProvider_UpdateServerDraftReadsThenPatchesUnderIfMatch(t *testing.T) {
 	}
 	if got := patches[0].header.Get("If-Match"); got != draftETag {
 		t.Errorf("If-Match = %q, want the etag of the preflight read %q", got, draftETag)
+	}
+	reads := graph.seen(http.MethodGet, draftPath)
+	for _, r := range append(reads, patches[0]) {
+		if got := r.header.Get("Prefer"); got != `IdType="ImmutableId", outlook.allow-unsafe-html` {
+			t.Errorf("%s Prefer = %q, want the unfiltered draft HTML", r.method, got)
+		}
 	}
 	var sent map[string]json.RawMessage
 	if err := json.Unmarshal([]byte(patches[0].body), &sent); err != nil {
@@ -607,6 +613,9 @@ func TestProvider_RecoverServerDraftCreation(t *testing.T) {
 			requests := graph.seen(http.MethodGet, listPath)
 			if len(requests) != 1 {
 				t.Fatalf("lookups = %d, want 1", len(requests))
+			}
+			if got := requests[0].header.Get("Prefer"); got != `IdType="ImmutableId", outlook.allow-unsafe-html` {
+				t.Errorf("Prefer = %q, want the unfiltered draft HTML", got)
 			}
 			for _, part := range []string{operationID.UUID().String(), "top=2"} {
 				if !strings.Contains(requests[0].rawQuery, part) {

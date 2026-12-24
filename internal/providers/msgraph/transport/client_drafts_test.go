@@ -93,3 +93,55 @@ func TestClient_DeleteServerDraftNeedsAnEntityTagBeforeAnyRequest(t *testing.T) 
 		t.Fatalf("DeleteServerDraft without a valid entity tag sent %d requests", hits.Load())
 	}
 }
+
+// TestClient_DraftOperationsAskForTheUnfilteredHTML pins that the four draft
+// operations ask Graph for the stored HTML, so editability is never decided on
+// a copy with parts removed, and that reading a message body still gets
+// Graph's filtered HTML.
+func TestClient_DraftOperationsAskForTheUnfilteredHTML(t *testing.T) {
+	t.Parallel()
+	const unfiltered = `IdType="ImmutableId", outlook.allow-unsafe-html`
+	var prefer atomic.Value
+	_, authority, client := newTLSFixture(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		prefer.Store(r.Header.Get("Prefer"))
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	tok := syntheticAccessToken(t)
+	draftURL, err := authority.ServerDraftURL("draft-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	createURL, err := authority.MessagesCreateURL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	findURL, err := authority.FindDraftByOperationIDURL("4c2a2922-972e-54f9-bf4a-21e6b6d66d82")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bodyURL, err := authority.MessageBodyURL("message-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	for name, tc := range map[string]struct {
+		call func()
+		want string
+	}{
+		"read draft":        {func() { _, _ = client.Get(ctx, transport.ReadServerDraft, draftURL, tok) }, unfiltered},
+		"find by operation": {func() { _, _ = client.Get(ctx, transport.ReadDraftByOperationID, findURL, tok) }, unfiltered},
+		"create draft": {func() {
+			_, _ = client.PostJSON(ctx, transport.PostJSONRequest{Operation: transport.PostServerDraftCreate, URL: createURL, Body: []byte(`{}`)}, tok)
+		}, unfiltered},
+		"update draft": {func() {
+			_, _ = client.PatchJSON(ctx, transport.PatchJSONRequest{Operation: transport.PatchServerDraftUpdate, URL: draftURL, Body: []byte(`{}`), IfMatch: `W/"tag-1"`}, tok)
+		}, unfiltered},
+		"read message body": {func() { _, _ = client.Get(ctx, transport.ReadMessageBody, bodyURL, tok) }, `IdType="ImmutableId"`},
+	} {
+		prefer.Store("")
+		tc.call()
+		if got := prefer.Load(); got != tc.want {
+			t.Errorf("%s: Prefer = %q, want %q", name, got, tc.want)
+		}
+	}
+}
