@@ -337,3 +337,30 @@ func TestGlassPillShortcutIsLeftToOthersWhileTheActionIsDisabled(t *testing.T) {
 		t.Errorf("the shortcut ran %d times after the action was enabled, want 1", ran)
 	}
 }
+
+func TestGlassPillTextActionsShowTextAndAStaticOneIsNotAButton(t *testing.T) {
+	var clicks []string
+	tt := newTester(t, func() {
+		ui.Row().Children(func() {
+			GlassPillGroupWith("pager", "Attachments", GlassPillOptions{Plain: true}, func() []GlassPillAction {
+				return []GlassPillAction{
+					{ID: "fit", Label: "Fit to window", Text: "Fit", OnClick: func() { clicks = append(clicks, "fit") }},
+					{ID: "position", Text: "1 / 3", Static: true},
+				}
+			})
+		})
+	}, 400, 120)
+
+	if !tt.HasText("Fit") || !tt.HasText("1 / 3") {
+		t.Fatalf("texts = %q", tt.Texts())
+	}
+	if err := tt.Click("Fit to window"); err != nil {
+		t.Fatal(err)
+	}
+	if len(clicks) != 1 {
+		t.Fatalf("clicks = %v, want the text button to click once", clicks)
+	}
+	if _, ok := tt.AccessByRole(ui.RoleButton, "1 / 3"); ok {
+		t.Fatal("a static label is a button")
+	}
+}

@@ -49,6 +49,13 @@ type GlassPillAction struct {
 	// on press, for a formatting pill that acts on that text.
 	KeepFocus bool
 	Spin      bool
+	// Text shows in place of the icon, as 13/500 text, and the button grows
+	// to fit it. An action is a text action by whether it has Text when the
+	// pill is built, and its Text follows the action after that.
+	Text string
+	// Static makes a text action a plain label with no button, as the
+	// position in a pager.
+	Static bool
 	// Menu, when set, opens a menu instead of running OnClick.
 	Menu func(m *ui.Menu)
 }
@@ -71,6 +78,10 @@ type GlassPillOptions struct {
 	// 16 px glyphs, 2 px apart, and a pill that casts a shadow but has no inner
 	// rim.
 	Compact bool
+	// Plain makes the pill a labeled group, not a toolbar. Tab visits each
+	// button and the arrow keys stay with the page, as where the arrows page
+	// through attachments.
+	Plain bool
 }
 
 // GlassPillGroup is a toolbar named label, hidden while it has no actions. It
@@ -90,12 +101,22 @@ func GlassPillGroupWith(id, label string, opts GlassPillOptions, actions func() 
 		s.BoxShadow{Y: 2, Blur: 8, Color: p.ShadowAmbient},
 		s.BoxShadow{Y: 1, Color: p.Glass.Rim, Inset: true},
 	)
-	button := func(action func() GlassPillAction) { glassButton(action, solo) }
+	button := func(action func() GlassPillAction) {
+		if ui.Untrack(action).Static {
+			glassLabel(action)
+			return
+		}
+		glassButton(action, solo)
+	}
 	if opts.Compact {
 		gap, shadow = s.Gap(compactPillGap), s.Shadow(s.BoxShadow{Y: 2, Blur: 8, Color: p.ShadowAmbient})
 		button = compactButton
 	}
-	return ui.Toolbar(func() {
+	build := ui.Toolbar
+	if opts.Plain {
+		build = func(children func()) ui.Element { return ui.Row().Role(ui.RoleGroup).Children(children) }
+	}
+	return build(func() {
 		eachItem(actions, GlassPillAction.id, func(action func() GlassPillAction) {
 			id := ui.Untrack(action).ID
 			if !opts.NoDividers {
@@ -173,6 +194,9 @@ func iconButton(action func() GlassPillAction, size s.Attr, glyph float32) ui.El
 			fn()
 		}
 	}
+	if fixed.Text != "" {
+		size = s.Of(size, s.Width(s.Auto), s.MinWidth(theme.Length(glassButtonWidth)), s.Padding(0, theme.SpaceS))
+	}
 	btn := ui.ButtonBase().Key(fixed.ID).
 		Label(func() string { return action().Label }).
 		Tooltip(func() string { return action().tooltip() }).
@@ -186,7 +210,13 @@ func iconButton(action func() GlassPillAction, size s.Attr, glyph float32) ui.El
 			s.Pressed(s.Background(p.Active), s.TextColor(p.Text)),
 			s.Disabled(s.Background(s.Transparent), s.TextColor(p.TextDisabled)),
 		).
-		Children(func() { glassGlyph(action, glyph) })
+		Children(func() {
+			if fixed.Text != "" {
+				glassText(action)
+				return
+			}
+			glassGlyph(action, glyph)
+		})
 	if fixed.KeepFocus {
 		btn.KeepFocus()
 	}
@@ -221,4 +251,16 @@ func glassGlyph(action func() GlassPillAction, size float32) {
 		turn := ui.Loop(glassSpinPeriod, ui.Linear)
 		icon(s.Rotate(func() float32 { return turn.Get() * 360 }))
 	}, func() { icon() })
+}
+
+// glassText is the text of a text action.
+func glassText(action func() GlassPillAction) ui.Element {
+	return ui.Text(func() string { return action().Text }).
+		Style(s.FontSize(theme.Label), s.FontWeight(s.Medium), s.Margin(0, s.AutoMargin), s.NoWrap(true))
+}
+
+// glassLabel is a static text action: a label that sits among the buttons.
+func glassLabel(action func() GlassPillAction) {
+	glassText(action).Key(ui.Untrack(action).ID).
+		Style(s.Padding(0, theme.SpaceXS), s.TextColor(theme.Of().Text))
 }
