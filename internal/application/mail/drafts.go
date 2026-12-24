@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	appshared "einfach-mail/internal/application/shared"
@@ -33,8 +34,16 @@ const (
 // not be cleared, so the next attempt resolves it again.
 type DraftRecovery struct {
 	Kind      DraftRecoveryKind
-	Draft     domainmail.VersionedServerDraft
+	Draft     EditableDraft
 	MarkerErr error
+}
+
+// EditableDraft is a server draft the composer can open in full, with its body
+// in the form the composer writes. Rich holds the paragraphs of an HTML body,
+// read once by the workflow, and is nil for a plain-text body.
+type EditableDraft struct {
+	domainmail.VersionedServerDraft
+	Rich []RichParagraph
 }
 
 // DraftWriteOutcome's CacheErr leaves the folder blocked until the next sync
@@ -60,36 +69,37 @@ func (w *MailWorkflow) LoadPendingDraftCreation(ctx context.Context) (domainmail
 
 // LoadServerDraft needs a cached Drafts message that is known to be a draft. It
 // refuses, with ErrDraftNotEditable, a draft the app could not save without
-// losing content. It performs no write.
+// losing content, such as HTML the editor cannot show in full. It performs no
+// write.
 func (w *MailWorkflow) LoadServerDraft(
 	ctx context.Context,
 	folder domainmail.FolderReference,
 	messageID domainshared.MessageID,
-) (domainmail.VersionedServerDraft, error) {
+) (EditableDraft, error) {
 	if err := w.ensureFolderAccount(folder); err != nil {
-		return domainmail.VersionedServerDraft{}, err
+		return EditableDraft{}, err
 	}
 	if err := w.ensureMailAction(ctx, domainaccount.MailActionSaveDraft); err != nil {
-		return domainmail.VersionedServerDraft{}, err
+		return EditableDraft{}, err
 	}
 	if err := w.ensureFolderKind(ctx, folder, domainmail.FolderKindDrafts, ErrDraftNotEditable); err != nil {
-		return domainmail.VersionedServerDraft{}, err
+		return EditableDraft{}, err
 	}
 	cached, err := w.readCachedMessage(ctx, folder, messageID)
 	if err != nil {
-		return domainmail.VersionedServerDraft{}, err
+		return EditableDraft{}, err
 	}
 	if isDraft, known := cached.Message.Metadata().IsDraft().Get(); !known || !isDraft {
-		return domainmail.VersionedServerDraft{}, ErrDraftNotEditable
+		return EditableDraft{}, ErrDraftNotEditable
 	}
 	draft, err := w.provider.LoadServerDraft(ctx, w.accountID, messageID)
 	if err != nil {
-		return domainmail.VersionedServerDraft{}, fmt.Errorf("load server draft: %w", err)
+		return EditableDraft{}, fmt.Errorf("load server draft: %w", err)
 	}
 	if err := w.ensureDraftIdentity(draft, messageID); err != nil {
-		return domainmail.VersionedServerDraft{}, err
+		return EditableDraft{}, err
 	}
-	return draft, nil
+	return w.editableServerDraft(ctx, draft)
 }
 
 // ReloadServerDraft needs no cached row, so a draft created or recovered in this
@@ -97,18 +107,18 @@ func (w *MailWorkflow) LoadServerDraft(
 func (w *MailWorkflow) ReloadServerDraft(
 	ctx context.Context,
 	messageID domainshared.MessageID,
-) (domainmail.VersionedServerDraft, error) {
+) (EditableDraft, error) {
 	if err := w.ensureMailAction(ctx, domainaccount.MailActionSaveDraft); err != nil {
-		return domainmail.VersionedServerDraft{}, err
+		return EditableDraft{}, err
 	}
 	draft, err := w.provider.LoadServerDraft(ctx, w.accountID, messageID)
 	if err != nil {
-		return domainmail.VersionedServerDraft{}, fmt.Errorf("reload server draft: %w", err)
+		return EditableDraft{}, fmt.Errorf("reload server draft: %w", err)
 	}
 	if err := w.ensureDraftIdentity(draft, messageID); err != nil {
-		return domainmail.VersionedServerDraft{}, appshared.ErrInvalidResponse
+		return EditableDraft{}, appshared.ErrInvalidResponse
 	}
-	return draft, nil
+	return w.editableServerDraft(ctx, draft)
 }
 
 // SaveNewDraft commits a body-free marker tagged with a new operation ID before
@@ -122,6 +132,10 @@ func (w *MailWorkflow) SaveNewDraft(
 	createdAt time.Time,
 ) (DraftCreationOutcome, error) {
 	if err := w.ensureMailAction(ctx, domainaccount.MailActionSaveDraft); err != nil {
+		return DraftCreationOutcome{}, err
+	}
+	content, err := w.prepareDraftContent(ctx, content)
+	if err != nil {
 		return DraftCreationOutcome{}, err
 	}
 	if err := w.ensureVerifiedSender(ctx, content.From()); err != nil {
@@ -149,6 +163,10 @@ func (w *MailWorkflow) SaveNewDraft(
 	case err == nil:
 		if identityErr := w.ensureDraftIdentity(draft, draft.MessageID()); identityErr != nil {
 			return DraftCreationOutcome{}, unknownDraftOutcome("save draft", identityErr, ErrDraftSaveOutcomeUnknown)
+		}
+		draft, confirmErr := w.confirmedServerDraft(ctx, draft, content)
+		if confirmErr != nil {
+			return DraftCreationOutcome{}, unknownDraftOutcome("save draft", confirmErr, ErrDraftSaveOutcomeUnknown)
 		}
 		return DraftCreationOutcome{Draft: draft, MarkerErr: w.clearDraftCreationMarker(ctx, pending)}, nil
 	case appshared.OutcomeUnknown(err, ErrDraftSaveOutcomeUnknown):
@@ -191,7 +209,11 @@ func (w *MailWorkflow) RecoverPendingDraftCreation(
 		if identityErr := w.ensureDraftIdentity(draft, draft.MessageID()); identityErr != nil {
 			return DraftRecovery{}, unknownDraftOutcome("recover draft", identityErr, ErrDraftSaveOutcomeUnknown)
 		}
-		return DraftRecovery{Kind: DraftRecoveryFound, Draft: draft, MarkerErr: w.clearDraftCreationMarker(ctx, pending)}, nil
+		editable, editErr := w.editableServerDraft(ctx, draft)
+		if editErr != nil {
+			return DraftRecovery{}, unknownDraftOutcome("recover draft", editErr, ErrDraftSaveOutcomeUnknown)
+		}
+		return DraftRecovery{Kind: DraftRecoveryFound, Draft: editable, MarkerErr: w.clearDraftCreationMarker(ctx, pending)}, nil
 	case errors.Is(err, ErrDraftCreationNotFound):
 		return DraftRecovery{Kind: DraftRecoveryNotCreated, MarkerErr: w.clearDraftCreationMarker(ctx, pending)}, nil
 	default:
@@ -231,6 +253,13 @@ func (w *MailWorkflow) UpdateServerDraft(ctx context.Context, update domainmail.
 	if err := w.ensureMailAction(ctx, domainaccount.MailActionSaveDraft); err != nil {
 		return DraftWriteOutcome{}, err
 	}
+	updated, err := w.prepareDraftContent(ctx, update.Updated())
+	if err != nil {
+		return DraftWriteOutcome{}, err
+	}
+	if update, err = domainmail.NewDraftUpdate(source, updated); err != nil {
+		return DraftWriteOutcome{}, err
+	}
 	if err := w.ensureVerifiedSender(ctx, update.Updated().From()); err != nil {
 		return DraftWriteOutcome{}, err
 	}
@@ -245,6 +274,10 @@ func (w *MailWorkflow) UpdateServerDraft(ctx context.Context, update domainmail.
 	case err == nil:
 		if identityErr := w.ensureDraftIdentity(draft, source.MessageID()); identityErr != nil {
 			return DraftWriteOutcome{}, unknownDraftOutcome("update draft", identityErr, ErrDraftSaveOutcomeUnknown)
+		}
+		draft, confirmErr := w.confirmedServerDraft(ctx, draft, updated)
+		if confirmErr != nil {
+			return DraftWriteOutcome{}, unknownDraftOutcome("update draft", confirmErr, ErrDraftSaveOutcomeUnknown)
 		}
 		return DraftWriteOutcome{
 			Draft:    draft,
@@ -407,6 +440,77 @@ func (w *MailWorkflow) ensureDraftIdentity(draft domainmail.VersionedServerDraft
 		return ErrDraftSaveOutcomeUnknown
 	}
 	return nil
+}
+
+// prepareDraftContent puts an HTML body in the form the composer writes, and
+// refuses, with ErrDraftNotEditable, one the composer could not open again. An
+// HTML draft needs MailActionSendHTML. It runs before any reservation or
+// marker, so a refusal leaves no trace.
+func (w *MailWorkflow) prepareDraftContent(ctx context.Context, content domainmail.DraftContent) (domainmail.DraftContent, error) {
+	if !content.Body().IsHTML() {
+		return content, nil
+	}
+	if err := w.ensureMailAction(ctx, domainaccount.MailActionSendHTML); err != nil {
+		return domainmail.DraftContent{}, err
+	}
+	body, _, err := canonicalDraftBody(content.Body())
+	if err != nil {
+		return domainmail.DraftContent{}, err
+	}
+	return content.WithBody(body), nil
+}
+
+// editableServerDraft returns a draft from the untrusted provider with its body
+// in the form the composer writes, so a draft nobody changed compares equal to
+// what the composer saves. HTML the editor cannot show in full is
+// ErrDraftNotEditable, and so is any HTML on an account that cannot save it.
+func (w *MailWorkflow) editableServerDraft(
+	ctx context.Context,
+	draft domainmail.VersionedServerDraft,
+) (EditableDraft, error) {
+	body, rich, err := canonicalDraftBody(draft.Content().Body())
+	if err != nil {
+		return EditableDraft{}, err
+	}
+	if body.IsHTML() {
+		err := w.ensureMailAction(ctx, domainaccount.MailActionSendHTML)
+		if errors.Is(err, appshared.ErrUnsupportedOperation) {
+			return EditableDraft{}, ErrDraftNotEditable
+		}
+		if err != nil {
+			return EditableDraft{}, err
+		}
+	}
+	canonical, err := domainmail.NewVersionedServerDraft(draft.AccountID(), draft.MessageID(), draft.Version(), draft.Content().WithBody(body))
+	if err != nil {
+		return EditableDraft{}, err
+	}
+	return EditableDraft{VersionedServerDraft: canonical, Rich: rich}, nil
+}
+
+// confirmedServerDraft accepts the draft a create or update returned only when
+// it holds the body that was sent. Servers wrap HTML and may change line
+// endings, so both are compared in the form the composer writes. The providers
+// compare the other fields.
+func (w *MailWorkflow) confirmedServerDraft(
+	ctx context.Context,
+	draft domainmail.VersionedServerDraft,
+	sent domainmail.DraftContent,
+) (domainmail.VersionedServerDraft, error) {
+	editable, err := w.editableServerDraft(ctx, draft)
+	if err != nil {
+		return domainmail.VersionedServerDraft{}, err
+	}
+	got, want := editable.Content().Body(), sent.Body()
+	if got.IsHTML() != want.IsHTML() || got.HTML() != want.HTML() ||
+		normalizeLineEndings(got.PlainText()) != normalizeLineEndings(want.PlainText()) {
+		return domainmail.VersionedServerDraft{}, ErrDraftSaveOutcomeUnknown
+	}
+	return editable.VersionedServerDraft, nil
+}
+
+func normalizeLineEndings(text string) string {
+	return strings.ReplaceAll(text, "\r\n", "\n")
 }
 
 func (w *MailWorkflow) ensureNoPendingDraftCreation(ctx context.Context) error {

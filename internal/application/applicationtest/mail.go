@@ -1722,7 +1722,7 @@ func (p *MailProvider) DraftUpdates() []domainmail.DraftUpdate {
 }
 
 func emptyDraftContent() domainmail.DraftContent {
-	content, err := domainmail.NewDraftContent(nil, nil, nil, "", domainmail.NewPlainTextBody(""), domainshared.None[domainmail.Recipient]())
+	content, err := domainmail.NewDraftContent(nil, nil, nil, "", domainmail.NewPlainOutgoingBody(""), domainshared.None[domainmail.Recipient]())
 	if err != nil {
 		panic("applicationtest: empty draft content: " + err.Error())
 	}

@@ -22,24 +22,25 @@ const (
 	formatRich
 )
 
-// richTextAvailable is false for a composer bound to a server draft, which
-// stays plain text because saving it would lose the formatting.
-func (v *View) richTextAvailable(cs *composerState) bool {
-	return v.mailCaps().Supports(domainaccount.MailActionSendHTML) && !cs.bound
+func (v *View) richTextAvailable() bool {
+	return v.mailCaps().Supports(domainaccount.MailActionSendHTML)
 }
 
 // enterRichMode keeps the caret above a body that is only the inserted
 // signature, as the plain field does.
 func (cs *composerState) enterRichMode() {
 	body := cs.body.Peek()
-	text := richtext.NewText(body)
-	cs.richDoc = richtext.NewDocument(text)
-	cs.richScroll = ui.NewScrollState()
+	cs.showRichText(richtext.NewText(body))
 	if cs.signedBody != "" && body == cs.signedBody {
 		cs.richDoc.SetSelection(0, 0)
-	} else {
-		cs.richDoc.SetSelection(text.Len(), text.Len())
 	}
+}
+
+// showRichText puts text in the rich editor, the caret at its end.
+func (cs *composerState) showRichText(text richtext.Text) {
+	cs.richDoc = richtext.NewDocument(text)
+	cs.richScroll = ui.NewScrollState()
+	cs.richDoc.SetSelection(text.Len(), text.Len())
 	cs.richMode = true
 	cs.formatChoice.Set(formatRich)
 	cs.closeRichLink()
@@ -139,7 +140,7 @@ const composerEditorMinHeight float32 = 160
 func (v *View) buildComposerBody(cs *composerState) {
 	disabled := live(v, v.composerFieldsDisabled)
 	p := theme.Of()
-	v.show(func() bool { return v.richTextAvailable(cs) }, func() {
+	v.show(v.richTextAvailable, func() {
 		ui.Row().Key(fmt.Sprintf("mail-format-row-%d", cs.session)).
 			Style(
 				s.NoShrink(true), s.Align(s.Center), s.Gap(theme.SpaceM), s.Padding(10, theme.SpaceXL),
