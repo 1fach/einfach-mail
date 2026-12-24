@@ -90,33 +90,41 @@ func (v *View) buildMonthGrid(agenda *ui.Memo[periodAgenda]) {
 			ui.ScrollView().Key("month-grid-weeks").TrackScroll(v.monthScroll).Style(s.Grow(1), s.Basis(0), s.MinHeight(0)).Children(func() {
 				ui.Column().Style(s.MinHeight(s.Percent(100))).Children(func() {
 					for w, week := range grid.weeks {
-						v.buildMonthWeek(agenda, weeks, w, week, grid, p)
+						v.buildMonthWeek(monthDraw{agenda, weeks, grid, p}, w, week)
 					}
 				})
 			})
 		})
 }
 
+// monthDraw is what the week rows of one month share.
+type monthDraw struct {
+	agenda *ui.Memo[periodAgenda]
+	weeks  *ui.Memo[[]monthWeek]
+	grid   monthGrid
+	p      theme.Palette
+}
+
 // buildMonthWeek is one grid of seven columns. The day cells lie behind it, so
 // a bar can run across several of them.
-func (v *View) buildMonthWeek(agenda *ui.Memo[periodAgenda], weeks *ui.Memo[[]monthWeek], w int, week [7]components.Date, grid monthGrid, p theme.Palette) {
+func (v *View) buildMonthWeek(d monthDraw, w int, week [7]components.Date) {
 	ui.Box().Key("month-grid-week-"+strconv.Itoa(w)).Role(ui.RoleRow).RowIndex(w+2).
 		Style(
 			s.Grow(1), s.Basis(0), s.MinHeight(theme.Length(monthRowMinHeight)),
 			s.Columns(s.Repeat(7, s.Fr(1))), s.Rows(monthRows), s.GapY(theme.SpaceXXS), s.Align(s.Stretch),
 		).Children(func() {
 		for col, day := range week {
-			v.buildMonthCell(day, col, grid.inMonth(day), p)
+			v.buildMonthCell(day, col, d.grid.inMonth(day), d.p)
 		}
 		for col, day := range week {
-			v.buildMonthDayHeader(agenda, day, col, grid.inMonth(day), p)
+			v.buildMonthDayHeader(d, day, col)
 		}
-		items := func() []monthItem { return weeks.Get()[w].items() }
+		items := func() []monthItem { return d.weeks.Get()[w].items() }
 		ui.ForStore(items, func(item monthItem) string { return item.id }, func(item *ui.Store[monthItem]) {
-			v.buildMonthItem(item, p)
+			v.buildMonthItem(item, d.p)
 		})
 		for col, day := range week {
-			v.buildMonthMore(weeks, w, col, day, grid.inMonth(day), p)
+			v.buildMonthMore(d, w, col, day)
 		}
 	})
 }
@@ -137,11 +145,11 @@ func (v *View) buildMonthCell(day components.Date, col int, inMonth bool, p them
 
 // buildMonthMore is the "+N more" of a day, in the slot after the events it
 // shows.
-func (v *View) buildMonthMore(weeks *ui.Memo[[]monthWeek], w, col int, date components.Date, inMonth bool, p theme.Palette) {
-	if !inMonth {
+func (v *View) buildMonthMore(d monthDraw, w, col int, date components.Date) {
+	if !d.grid.inMonth(date) {
 		return
 	}
-	day := func() monthDay { return weeks.Get()[w].days[col] }
+	day := func() monthDay { return d.weeks.Get()[w].days[col] }
 	anchor := components.Derive(&v.rev, func() bool { return date == v.anchor })
 	hidden := ui.NewMemo(func() int { return len(day().hidden) })
 	selected := components.Derive(&v.rev, func() bool { return v.selectsAmong(day().hidden) })
@@ -154,7 +162,7 @@ func (v *View) buildMonthMore(weeks *ui.Memo[[]monthWeek], w, col int, date comp
 			s.ColumnStart(col+1), s.RowStart(monthSlots+1), s.Margin(0, theme.SpaceXS), s.Height(theme.Length(monthChipHeight)),
 			s.Padding(0, theme.SpaceS-2, 0, theme.SpaceS-1), s.Radius(monthChipRadius), s.Justify(s.Start),
 		),
-	}, p)
+	}, d.p)
 }
 
 func (v *View) buildMonthItem(item *ui.Store[monthItem], p theme.Palette) {
@@ -200,12 +208,13 @@ func followTabStop(el ui.Element, stop func() bool) {
 	ui.Watch(stop, func(on, _ bool) { el.TabStop(on) })
 }
 
-func (v *View) buildMonthDayHeader(agenda *ui.Memo[periodAgenda], day components.Date, col int, inMonth bool, p theme.Palette) {
+func (v *View) buildMonthDayHeader(d monthDraw, day components.Date, col int) {
+	inMonth, p := d.grid.inMonth(day), d.p
 	anchor := components.Derive(&v.rev, func() bool { return day == v.anchor })
-	isToday := ui.NewMemo(func() bool { return agenda.Get().column(day).isToday })
+	isToday := ui.NewMemo(func() bool { return d.agenda.Get().column(day).isToday })
 	header := ui.ButtonBase().Key("month-day-"+dateKey(day)).
 		Label(func() string {
-			shown := agenda.Get()
+			shown := d.agenda.Get()
 			column := shown.column(day)
 			return monthDayLabel(day, column.isToday, column.end-column.start, inMonth)
 		}).

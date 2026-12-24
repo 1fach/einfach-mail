@@ -63,7 +63,7 @@ func (v *View) buildDeleteAlert(comp *composer) {
 		}
 		return "Delete “" + subject + "”?"
 	})
-	v.buildConfirm(open, title, live(v, comp.deleteMessage), "Delete", true, v.ConfirmDelete)
+	v.buildConfirm(open, confirmSpec{title: title, message: live(v, comp.deleteMessage), confirm: "Delete", destructive: true, onConfirm: v.ConfirmDelete})
 }
 
 // buildInviteAlert's button says what is sent, so the alert is made anew when
@@ -80,18 +80,27 @@ func (v *View) buildInviteAlert(comp *composer) {
 			title, _ := comp.inviteWording()
 			return title
 		})
-		v.buildConfirm(open, title, func() string { return inviteConfirmMessage }, send, false, v.ConfirmInvites)
+		v.buildConfirm(open, confirmSpec{title: title, message: func() string { return inviteConfirmMessage }, confirm: send, onConfirm: v.ConfirmInvites})
 	})
+}
+
+// confirmSpec is what a question before a write says and does. A destructive
+// one has a red confirm button and starts on Cancel.
+type confirmSpec struct {
+	title, message func() string
+	confirm        string
+	destructive    bool
+	onConfirm      func()
 }
 
 // buildConfirm is the last question before a write is sent: a plain Cancel and
 // a confirm button, red when it removes something. Escape and a press outside
 // cancel. The focus starts on Cancel for a removal, and on the confirm button
 // for a send, as Enter then does what the question says.
-func (v *View) buildConfirm(open *ui.Signal[bool], title, message func() string, confirm string, destructive bool, onConfirm func()) {
+func (v *View) buildConfirm(open *ui.Signal[bool], q confirmSpec) {
 	p := theme.Of()
 	ui.Dialog(open, func(panel ui.Element) {
-		panel.Role(ui.RoleAlertDialog).Label(title).Key("event-confirm")
+		panel.Role(ui.RoleAlertDialog).Label(q.title).Key("event-confirm")
 		size := ui.Current().Size()
 		panel.Style(
 			s.Padding(theme.SpaceXL), s.Gap(theme.SpaceM),
@@ -100,21 +109,21 @@ func (v *View) buildConfirm(open *ui.Signal[bool], title, message func() string,
 				return s.Of(s.MinWidth(min(theme.Scaled(choiceWidth), room)), s.MaxWidth(min(theme.Scaled(choiceWidth), room)))
 			}),
 		)
-		ui.Text(title).Style(s.FontSize(theme.Subtitle), s.FontWeight(s.Semibold)).Role(ui.RoleHeading).Level(2)
-		ui.Text(message).Style(s.TextColor(p.Text), s.LineHeight(1.45))
+		ui.Text(q.title).Style(s.FontSize(theme.Subtitle), s.FontWeight(s.Semibold)).Role(ui.RoleHeading).Level(2)
+		ui.Text(q.message).Style(s.TextColor(p.Text), s.LineHeight(1.45))
 		ui.Row().Style(s.Gap(theme.SpaceS), s.Justify(s.End), s.Padding(theme.SpaceS, 0, 0, 0)).Children(func() {
 			cancel := ui.Button("Cancel").Key("event-confirm-cancel").OnClick(func() { open.Set(false) })
 			var ok ui.Element
-			if destructive {
+			if q.destructive {
 				cancel.AutoFocus()
 				fill := s.Background(p.Danger.Base)
-				ok = ui.Button(confirm).Style(fill, s.TextColor(p.Danger.OnBase), s.BorderColor(p.Danger.Base), s.Hover(fill), s.Pressed(fill))
+				ok = ui.Button(q.confirm).Style(fill, s.TextColor(p.Danger.OnBase), s.BorderColor(p.Danger.Base), s.Hover(fill), s.Pressed(fill))
 			} else {
-				ok = ui.PrimaryButton(confirm).AutoFocus()
+				ok = ui.PrimaryButton(q.confirm).AutoFocus()
 			}
 			ok.Key("event-confirm-ok").OnClick(func() {
 				open.Set(false)
-				onConfirm()
+				q.onConfirm()
 			})
 		})
 	})
