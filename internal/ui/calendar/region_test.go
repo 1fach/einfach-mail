@@ -40,7 +40,7 @@ var regionCases = []regionCase{
 
 		weekStart:         date(2030, time.January, 6),
 		februaryWeekStart: date(2030, time.February, 17),
-		weekRange:         "Jan 6 – 12, 2030",
+		weekRange:         "January 6 – 12, 2030",
 		firstDay:          "Sunday, January 6",
 		lastDay:           "Saturday, January 12",
 
@@ -62,7 +62,7 @@ var regionCases = []regionCase{
 
 		weekStart:         date(2030, time.January, 7),
 		februaryWeekStart: date(2030, time.February, 18),
-		weekRange:         "Jan 7 – 13, 2030",
+		weekRange:         "January 7 – 13, 2030",
 		firstDay:          "Monday, January 7",
 		lastDay:           "Sunday, January 13",
 

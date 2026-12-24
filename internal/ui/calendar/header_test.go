@@ -21,7 +21,7 @@ var headerControls = []struct {
 	{ui.RoleButton, "Go to today"},
 	{ui.RoleButton, "Previous week"},
 	{ui.RoleButton, "Next week"},
-	{ui.RoleHeading, "Jan 7 – 13, 2030"},
+	{ui.RoleHeading, "January 7 – 13, 2030"},
 	{ui.RoleRadioGroup, "Calendar period"},
 	{ui.RoleToggleButton, "Grid"},
 	{ui.RoleToggleButton, "Agenda"},
@@ -76,7 +76,7 @@ func TestHeaderRangeNamesThePeriodOnceWithItsZoneAsTheDescription(t *testing.T) 
 	h := newHarness(t, domainaccount.FullCalendarCapabilities(), nil)
 	h.waitSynced()
 
-	title := h.mustHave(ui.RoleHeading, "Jan 7 – 13, 2030")
+	title := h.mustHave(ui.RoleHeading, "January 7 – 13, 2030")
 	if title.Description != "Times in UTC" {
 		t.Errorf("the range describes %q, want the zone its times are in", title.Description)
 	}
@@ -119,17 +119,18 @@ func TestSidebarKeepsOnlyNewEventTheMonthAndTheCalendarList(t *testing.T) {
 	}
 }
 
-func TestTodayIsDisabledOnlyWhileThePeriodShowsToday(t *testing.T) {
+func TestTodayStaysEnabledAndBringsBackTheWeekThatHoldsIt(t *testing.T) {
 	h := newHarness(t, domainaccount.FullCalendarCapabilities(), nil)
 	h.waitSynced()
-	if !h.mustHave(ui.RoleButton, "Go to today").Disabled {
-		t.Fatal("Today is enabled in the week that holds today")
+	if h.mustHave(ui.RoleButton, "Go to today").Disabled {
+		t.Fatal("Today is disabled in the week that holds today")
 	}
 	h.click("Next week")
 	h.waitSynced()
-	if h.mustHave(ui.RoleButton, "Go to today").Disabled {
-		t.Fatal("Today is disabled in another week")
-	}
+	h.mustHave(ui.RoleHeading, "January 14 – 20, 2030")
+	h.click("Go to today")
+	h.waitSynced()
+	h.mustHave(ui.RoleHeading, "January 7 – 13, 2030")
 }
 
 func countTexts(texts []string, want string) int {

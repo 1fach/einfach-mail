@@ -18,12 +18,19 @@ const (
 	agendaLabel    = "Agenda"
 )
 
+const (
+	// todayHeight is the 30 px pill of the Today button.
+	todayHeight float32 = 30
+	// syncGlyphSize is the icon of the Sync button, 2 px larger than the others.
+	syncGlyphSize float32 = 18
+)
+
 // buildHeader wraps onto a second line when the pane is narrow or the text
 // large, so every control stays whole. The zone of the times is the range's
 // description, and a fallback to UTC has its own warning bar.
-func (v *View) buildHeader(p theme.Palette, clock func() components.LocalClock) {
+func (v *View) buildHeader(p theme.Palette) {
 	ui.Row().Key("calendar-header").
-		Style(s.MinHeight(theme.Length(theme.PaneHeaderHeight)), s.NoShrink(true), s.Wrap(true), s.Align(s.Center), s.AlignContent(s.Center), s.Gap(theme.SpaceS), s.Padding(theme.SpaceXS, theme.SpaceM, theme.SpaceXS, theme.SpaceM), s.Background(p.List), s.BorderColor(p.Divider), s.BorderWidth(0, 0, 1, 0)).
+		Style(s.MinHeight(theme.Length(theme.PaneHeaderHeight)), s.NoShrink(true), s.Wrap(true), s.Align(s.Center), s.AlignContent(s.Center), s.Gap(theme.SpaceS), s.Padding(theme.SpaceXS, theme.SpaceL, theme.SpaceXS, theme.SpaceS), s.Background(p.Card), s.BorderColor(p.Divider), s.BorderWidth(0, 0, 1, 0)).
 		Children(func() {
 			if v.sidebarToggle != nil {
 				v.sidebarToggle()
@@ -31,14 +38,11 @@ func (v *View) buildHeader(p theme.Palette, clock func() components.LocalClock) 
 			ui.Button(todayLabel).Key("calendar-today").
 				Label(goToTodayLabel).
 				Tooltip(goToTodayLabel).
-				Disabled(components.Derive(&v.rev, func() bool {
-					clock()
-					return v.showsToday()
-				})).
+				Style(s.Height(theme.Length(todayHeight)), s.Radius(theme.RadiusPill), s.Padding(0, theme.SpaceM), s.FontSize(theme.Label), s.FontWeight(s.Medium)).
 				OnClick(v.ShowToday)
 			components.GlassPillGroup("calendar-step", "Change period", live(v, v.stepActions))
 			ui.Text(live(v, v.headerTitle)).Key("calendar-range").
-				Style(s.FontSize(theme.Subhead), s.FontWeight(s.Bold), s.SingleLine(true)).
+				Style(s.FontSize(theme.BodyLarge), s.FontWeight(s.Semibold), s.SingleLine(true)).
 				Tooltip(live(v, func() string { return "Times in " + v.period.ZoneLabel() })).
 				Role(ui.RoleHeading).
 				Level(2)
@@ -103,7 +107,7 @@ func (v *View) layoutActions() []components.GlassPillAction {
 }
 
 func (v *View) buildSyncButton() {
-	components.GlassIconButton(live(v, v.syncAction))
+	components.ToolbarIconButton(live(v, v.syncAction), syncGlyphSize)
 }
 
 func (v *View) syncAction() components.GlassPillAction {

@@ -206,7 +206,7 @@ func TestLoadsSyncsAndShowsTheWeekInGridAndAgenda(t *testing.T) {
 	h.mustHave(ui.RoleHeading, "Wednesday, January 9, today")
 	h.mustHave(ui.RoleButton, "Monday, January 7, 09:00 UTC–10:00 UTC, Synthetic standup")
 	h.mustHave(ui.RoleSeparator, "Current time 10:00")
-	h.mustHave(ui.RoleHeading, "Jan 7 – 13, 2030")
+	h.mustHave(ui.RoleHeading, "January 7 – 13, 2030")
 	if h.tt.HasText("Calendar is ready.") {
 		t.Fatalf("a calendar that is fine says nothing; texts=%q", h.tt.Texts())
 	}

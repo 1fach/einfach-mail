@@ -81,11 +81,13 @@ func periodRangeLabel(p CalendarPeriod) string {
 	s, e := noonUTC(start), noonUTC(last)
 	switch {
 	case start == last:
-		return s.Format("Jan 2, 2006")
+		return s.Format("January 2, 2006")
+	case start.Year != last.Year:
+		return s.Format("January 2, 2006") + " – " + e.Format("January 2, 2006")
 	case start.Month == last.Month:
-		return fmt.Sprintf("%s – %d, %d", s.Format("Jan 2"), last.Day, last.Year)
+		return fmt.Sprintf("%s – %d, %d", s.Format("January 2"), last.Day, last.Year)
 	default:
-		return s.Format("Jan 2") + " – " + e.Format("Jan 2, 2006")
+		return s.Format("January 2") + " – " + e.Format("January 2, 2006")
 	}
 }
 

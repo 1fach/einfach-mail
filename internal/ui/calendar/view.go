@@ -183,7 +183,7 @@ func (v *View) BuildContent(_ func() components.NavigationMode) {
 	}, nil)
 	ui.Row().Key("calendar-content").Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch)).Children(func() {
 		ui.Column().Key("calendar-main").Style(s.Grow(1), s.Basis(0), s.MinWidth(0)).Children(func() {
-			v.buildHeader(p, clock)
+			v.buildHeader(p)
 			v.buildNotices()
 			ui.Row().Key("calendar-body").Style(s.Grow(1), s.Basis(0), s.MinHeight(0), s.Align(s.Stretch)).Children(func() {
 				ui.DynamicOn(v.bodyShape, func(shape bodyShape) {
