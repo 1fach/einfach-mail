@@ -9,9 +9,9 @@ import (
 	"einfach-mail/internal/ui/theme"
 )
 
-// captionGlyphSize is larger than the drawing's 11 px, so a regular weight
-// Phosphor stroke stays crisp.
-const captionGlyphSize float32 = 14
+// captionGlyphSize is the drawing's own size. The glyphs stroke 20 units, so
+// they stay crisp at 11 px.
+const captionGlyphSize float32 = 11
 
 type TitleBarSpec struct {
 	ID          string
@@ -41,11 +41,14 @@ func TitleBar(spec TitleBarSpec) ui.Element {
 		DragWindow().
 		Style(
 			s.Height(theme.Length(theme.TitleBarHeight)), s.NoShrink(true), s.Align(s.Center),
-			s.Background(p.Chrome), s.BorderWidth(0, 0, 1, 0), s.BorderColor(p.Divider),
+			s.Background(p.Chrome),
 		).
 		Children(func() {
 			titleBarHeading(spec)
 			captionButtons(spec)
+			// A rule over the edge, not a border, so the caption buttons fill
+			// the whole 44 px.
+			bottomRule(p.Divider)
 		})
 }
 
@@ -59,7 +62,7 @@ func titleBarHeading(spec TitleBarSpec) {
 	ui.Text(orZero(spec.Title)).Style(
 		s.Grow(1), s.MinWidth(0), s.SingleLine(true),
 		s.MarginStart(theme.SpaceXL-theme.SpaceXS), s.When(leads, s.MarginStart(theme.SpaceS)),
-		s.FontSize(theme.Body), s.FontWeight(s.Bold), s.TextColor(theme.Of().Text),
+		s.FontSize(theme.Label), s.FontWeight(s.Semibold), s.TextColor(theme.Of().Text),
 	)
 }
 
@@ -88,7 +91,7 @@ func captionButtons(spec TitleBarSpec) {
 		hover: wash,
 	}).MaximizeButton()
 	captionButton(captionSpec{
-		key: "close", label: Fixed("Close"), icon: Fixed(icons.Close), onClick: spec.OnClose,
+		key: "close", label: Fixed("Close"), icon: Fixed(icons.WindowClose), onClick: spec.OnClose,
 		hover: s.Of(s.Background(p.CaptionClose), s.TextColor(p.OnCaptionClose)),
 	})
 }

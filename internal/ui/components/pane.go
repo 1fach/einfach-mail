@@ -12,8 +12,10 @@ import (
 const (
 	paneHeaderHeight float32 = 56
 	paneActionHeight float32 = 36
-	// GroupHeaderHeight is at the usual text size.
-	GroupHeaderHeight float32 = 28
+	paneActionGap    float32 = 6
+	// paneActionRimOpacity scales the glass rim, which is the white rim at
+	// 28 % in the light theme.
+	paneActionRimOpacity float32 = 0.35
 )
 
 type PaneHeaderSpec struct {
@@ -39,7 +41,7 @@ func PaneHeader(spec PaneHeaderSpec) ui.Element {
 			ui.Text(orZero(spec.Title)).
 				Role(ui.RoleHeading).
 				Level(2).
-				Style(s.FontSize(theme.Subtitle), s.FontWeight(s.Bold), s.SingleLine(true))
+				Style(s.FontSize(theme.Subtitle), s.FontWeight(s.Semibold), s.SingleLine(true))
 			ui.Show(func() bool { return get(spec.Tag) != "" }, func() { paneTag(spec) })
 			ui.Show(func() bool { return get(spec.Status) != "" }, func() {
 				ui.Text(spec.Status).
@@ -78,10 +80,18 @@ type PaneActionSpec struct {
 }
 
 func PaneAction(spec PaneActionSpec) ui.Element {
+	p := theme.Of()
 	btn := ui.PrimaryButton("").Key(spec.ID).
 		Label(orZero(spec.Label)).
 		Disabled(orZero(spec.Disabled)).
-		Style(s.Height(theme.Length(paneActionHeight)))
+		Style(
+			s.Height(theme.Length(paneActionHeight)), s.Gap(paneActionGap),
+			s.BorderWidth(1), s.BorderColor(p.Glass.Rim.Alpha(paneActionRimOpacity)),
+			s.Shadow(
+				s.BoxShadow{Y: 1, Blur: 2, Color: p.ShadowAmbient},
+				s.BoxShadow{Y: 4, Blur: 12, Color: p.AccentSoft},
+			),
+		)
 	if spec.IconOnly {
 		btn.Tooltip(orZero(spec.Label))
 	}
@@ -91,26 +101,26 @@ func PaneAction(spec PaneActionSpec) ui.Element {
 	spec.Focus.Bind(btn)
 	return btn.Children(func() {
 		if spec.Icon != nil {
-			ui.Icon(spec.Icon).Style(s.FontSize(theme.Subtitle))
+			ui.Icon(spec.Icon).Style(s.FontSize(theme.Length(theme.IconS)))
 		}
 		if !spec.IconOnly {
-			ui.Text(orZero(spec.Label)).Style(s.SingleLine(true))
+			ui.Text(orZero(spec.Label)).Style(s.SingleLine(true), s.FontWeight(s.Semibold))
 		}
 	})
 }
 
 // GroupHeader has no accessible role: the rows it labels keep their own names
-// and set positions.
+// and set positions. It is bare text over the list, not a band.
 func GroupHeader(id string, label func() string) ui.Element {
 	p := theme.Of()
 	return ui.Row().Key(id).
 		Style(
-			s.Height(theme.Length(GroupHeaderHeight)), s.NoShrink(true),
-			s.Padding(0, theme.SpaceL), s.Align(s.Center), s.Background(p.ListHead),
+			s.NoShrink(true), s.Align(s.Center),
+			s.Padding(theme.SpaceM, theme.SpaceL, theme.SpaceXS, theme.SpaceL),
 		).
 		Children(func() {
 			ui.Text(label).Style(
-				s.FontSize(theme.Caption), s.FontWeight(s.Bold), s.TextColor(p.TextMuted), s.SingleLine(true),
+				s.FontSize(theme.Caption), s.FontWeight(s.Semibold), s.TextColor(p.TextSubtle), s.SingleLine(true),
 			)
 		})
 }

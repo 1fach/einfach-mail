@@ -25,6 +25,9 @@ const (
 	statusToastGlyphSize  float32 = 16
 	statusToastChipHeight float32 = 26
 	statusToastCloseIcon  float32 = 14
+	statusToastEndPadding float32 = 7
+	inlineLoadingGap      float32 = 10
+	inlineLoadingSpinner  float32 = 20
 	statusToastMotion             = 200 * time.Millisecond
 )
 
@@ -109,7 +112,7 @@ func statusToast(t ui.ToastParts) {
 	closable := t.Type != StatusLoading.String()
 	endPadding := theme.SpaceL
 	if closable {
-		endPadding = theme.SpaceXS + theme.SpaceXXS
+		endPadding = statusToastEndPadding
 	}
 	t.Root.
 		Style(
@@ -130,7 +133,7 @@ func statusToast(t ui.ToastParts) {
 		).
 		Children(func() {
 			statusGlyph(t.Type)
-			ui.Text(t.Title).Style(s.SingleLine(true), s.FontSize(theme.Body), s.TextColor(p.Text), s.FontWeight(s.Bold))
+			ui.Text(t.Title).Style(s.SingleLine(true), s.FontSize(theme.Label), s.TextColor(p.Text), s.FontWeight(s.Medium))
 			if t.Action != "" {
 				statusToastAction(t)
 			}
@@ -149,7 +152,7 @@ func statusToastAction(t ui.ToastParts) {
 		).
 		Children(func() {
 			ui.Text(t.Action).
-				Style(s.SingleLine(true), s.FontSize(theme.Body), s.TextColor(p.TextAccent), s.FontWeight(s.Bold))
+				Style(s.SingleLine(true), s.FontSize(theme.Label), s.TextColor(p.TextAccent), s.FontWeight(s.Semibold))
 		})
 }
 
@@ -184,4 +187,16 @@ func statusGlyph(kind string) {
 	default:
 		ui.Icon(icons.Info).Style(size, s.TextColor(p.TextMuted))
 	}
+}
+
+// InlineLoading is the in-place loading state of a pane: a centered spinner with
+// its label under it.
+func InlineLoading(label string) ui.Element {
+	p := theme.Of()
+	return ui.Column().Style(s.Align(s.Center), s.Justify(s.Center), s.Gap(inlineLoadingGap)).Children(func() {
+		ui.Spinner().Label("In progress").Style(
+			s.Width(theme.Length(inlineLoadingSpinner)), s.Height(theme.Length(inlineLoadingSpinner)), s.TextColor(p.TextSubtle),
+		)
+		ui.Text(label).Style(s.FontSize(theme.Body), s.TextColor(p.TextSubtle))
+	})
 }

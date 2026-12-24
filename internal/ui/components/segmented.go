@@ -32,6 +32,9 @@ type PillSegmentedSpec struct {
 	// Selected is written by the control, so keep it in app state.
 	Selected *ui.Signal[int]
 	Segments func() []PillSegment
+	// Hug sizes the track to its segments, as for a switch with no labels. By
+	// default it fills the width it is given.
+	Hug bool
 }
 
 func (g PillSegment) tooltip() string {
@@ -45,12 +48,16 @@ func (g PillSegment) tooltip() string {
 // user. Assistive technology sees a radio group of radio buttons.
 func PillSegmented(spec PillSegmentedSpec) ui.Element {
 	parts := ui.SegmentedBase(orFirst(spec.Selected))
+	var fit s.Attr
+	if spec.Hug {
+		fit = s.AlignSelf(s.Start)
+	}
 	return parts.Group.Key(spec.ID).
 		Label(spec.Label).
 		Style(
 			s.Height(theme.Length(theme.ControlHeight)), s.NoShrink(true), s.Align(s.Center),
 			s.Padding(pillTrackPadding), s.Gap(pillSegmentGap),
-			s.Radius(theme.RadiusPill), s.Background(theme.Of().Active),
+			s.Radius(theme.RadiusPill), s.Background(theme.Of().Active), fit,
 		).
 		Children(func() {
 			eachPlace(spec.Segments, func(_ int, segment func() PillSegment) { pillSegment(parts.Segment(), segment) })
@@ -74,7 +81,7 @@ func pillSegment(el ui.Element, segment func() PillSegment) {
 		Style(
 			s.Height(theme.Length(theme.ControlHeightSmall)), s.Radius(theme.RadiusPill),
 			s.Align(s.Center), s.Justify(s.Center), s.Padding(0, theme.SpaceM),
-			s.FontSize(theme.Body), s.TextColor(p.TextMuted),
+			s.FontSize(theme.Label), s.FontWeight(s.Medium), s.TextColor(p.TextMuted),
 			s.Dynamic(func() s.Attr {
 				if iconOnly() {
 					return s.Of(s.Padding(0), s.Width(theme.Length(pillIconSegmentWidth)))
@@ -95,7 +102,7 @@ func pillSegment(el ui.Element, segment func() PillSegment) {
 
 func raisedPill(p theme.Palette) s.Attr {
 	return s.Of(
-		s.Background(p.SegmentThumb), s.TextColor(p.Text), s.FontWeight(s.Bold),
+		s.Background(p.SegmentThumb), s.TextColor(p.Text), s.FontWeight(s.Semibold),
 		s.Shadow(
 			s.BoxShadow{Y: 1, Blur: 2, Color: p.ShadowKey},
 			s.BoxShadow{Y: 2, Blur: 8, Color: p.ShadowAmbient},

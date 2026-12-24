@@ -190,7 +190,7 @@ func linkDestination(link func() LinkPreview) {
 	ui.Row().Style(s.MinWidth(0), s.Shrink(1)).Children(func() {
 		ui.Text(func() string { return link().Host }).
 			TruncateStart().
-			Style(line, s.NoShrink(true), s.MaxWidth(s.Fill), s.TextColor(p.Text), s.FontWeight(s.Bold))
+			Style(line, s.NoShrink(true), s.MaxWidth(s.Fill), s.TextColor(p.Text), s.FontWeight(s.Medium))
 		optionalText(func() string { return link().Path }, quiet, s.Shrink(1))
 	})
 }

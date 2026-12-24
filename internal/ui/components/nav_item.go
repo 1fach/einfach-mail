@@ -11,10 +11,9 @@ import (
 )
 
 const (
-	navItemHeight  float32 = 36
-	navPillWidth   float32 = 3
-	navPillHeight  float32 = 16
-	maxShownUnread         = 999
+	navItemGlyphSize float32 = 18
+	navItemGap       float32 = 10
+	maxShownUnread           = 999
 )
 
 type NavItemSpec struct {
@@ -22,7 +21,7 @@ type NavItemSpec struct {
 	Label func() string
 	// Icon is optional only for a labeled item.
 	Icon *ui.SVG
-	// IconColor's zero value keeps the text color.
+	// IconColor's zero value draws the glyph in the muted text color.
 	IconColor s.Color
 	IconOnly  bool
 	// Destination makes Selected say whether this is the current destination.
@@ -87,8 +86,8 @@ func NavItem(spec NavItemSpec) ui.Element {
 		Tooltip(spec.tooltip).
 		Disabled(spec.unavailable).
 		Style(
-			s.Height(theme.Length(navItemHeight)), s.Radius(theme.RadiusControl),
-			s.Padding(0, theme.SpaceS), s.Gap(theme.SpaceM),
+			s.Height(theme.Length(theme.NavItemHeight)), s.Radius(theme.RadiusControl),
+			s.Padding(0, navItemGap, 0, theme.SpaceM), s.Gap(navItemGap),
 			s.Hover(s.Background(p.ListHover)),
 			s.When(spec.current, steady(s.Background(p.ListActive))),
 		)
@@ -102,31 +101,24 @@ func NavItem(spec NavItemSpec) ui.Element {
 			navItemIcon(spec, s.Margin(0, s.AutoMargin))
 			return
 		}
-		ui.Show(spec.current, navItemPill)
 		navItemIcon(spec, navIconTint(spec.IconColor))
-		ui.Text(orZero(spec.Label)).Style(s.SingleLine(true), s.Grow(1))
+		ui.Text(orZero(spec.Label)).Style(s.SingleLine(true), s.Grow(1), s.When(spec.current, s.FontWeight(s.Semibold)))
 		optionalText(func() string { return unreadText(spec.shownUnread()) },
-			s.FontSize(theme.Caption), s.TextColor(p.TextMuted))
+			s.FontSize(theme.Caption), s.FontWeight(s.Medium), s.TextColor(p.TextSubtle),
+			s.When(spec.current, s.FontWeight(s.Semibold), s.TextColor(p.TextAccent)))
 	})
 }
 
 func navItemIcon(spec NavItemSpec, look s.Attr) {
 	if spec.Icon != nil {
-		ui.Icon(spec.Icon).Style(s.FontSize(theme.Subtitle), look)
+		ui.Icon(spec.Icon).Style(s.FontSize(theme.Length(navItemGlyphSize)), look)
 	}
 }
 
+// navIconTint is the glyph's own hue, or the muted text color without one.
 func navIconTint(tint s.Color) s.Attr {
 	if !tint.IsSet() {
-		return s.Of()
+		return s.TextColor(theme.Of().TextMuted)
 	}
 	return s.TextColor(tint)
-}
-
-func navItemPill() {
-	ui.Box().PassThrough(true).Style(
-		s.Position(s.Absolute), s.Left(0), s.Top(theme.Length((navItemHeight-navPillHeight)/2)),
-		s.Width(navPillWidth), s.Height(theme.Length(navPillHeight)),
-		s.Radius(theme.RadiusPill), s.Background(theme.Of().Primary),
-	)
 }

@@ -9,11 +9,12 @@ import (
 )
 
 const (
-	appRailItemRadius float32 = 10
-	appRailGlyphSize  float32 = 20
-	appRailDotSize    float32 = 8
-	appRailDotRing    float32 = 2
-	appRailDotInset   float32 = 5
+	appRailDotSize float32 = 8
+	// appRailDotRing is the diameter of the disc behind the dot, which cuts it
+	// out of the tile.
+	appRailDotRing       float32 = 12
+	appRailDotTopInset   float32 = 5
+	appRailDotRightInset float32 = 4
 )
 
 type AppRailItem struct {
@@ -45,7 +46,7 @@ func AppRail(spec AppRailSpec) ui.Element {
 			s.Width(theme.Length(theme.AppRailWidth)), s.NoShrink(true),
 			s.AlignSelf(s.Stretch), s.Align(s.Center),
 			s.Padding(theme.SpaceS, 0), s.Gap(theme.SpaceXS),
-			s.Background(p.Chrome), s.BorderWidth(0, 1, 0, 0), s.BorderColor(p.Divider),
+			s.Background(p.Chrome),
 		).
 		Role(ui.RoleNavigation).
 		Label(spec.Label).
@@ -53,6 +54,9 @@ func AppRail(spec AppRailSpec) ui.Element {
 			eachItem(spec.Top, AppRailItem.id, appRailItem)
 			ui.Spacer()
 			eachItem(spec.Bottom, AppRailItem.id, appRailItem)
+			// A rule over the edge, not a border, so the tiles stay on whole
+			// pixels.
+			rightRule(p.Divider)
 		})
 }
 
@@ -93,7 +97,7 @@ func appRailItem(item func() AppRailItem) {
 		}).
 		Style(
 			s.Width(theme.Length(theme.AppRailItemSize)), s.Height(theme.Length(theme.AppRailItemSize)),
-			s.NoShrink(true), s.Padding(0), s.Radius(appRailItemRadius),
+			s.NoShrink(true), s.Padding(0), s.Radius(theme.RadiusRailItem),
 			s.TextColor(p.TextMuted),
 			s.Hover(s.Background(p.ListHover), s.TextColor(p.Text)),
 			s.Pressed(s.Background(p.Active), s.TextColor(p.Text)),
@@ -104,19 +108,24 @@ func appRailItem(item func() AppRailItem) {
 	currentPage(btn, selected)
 	btn.Children(func() {
 		ui.Icon(func() *ui.SVG { return item().Icon }).
-			Style(s.FontSize(theme.Length(appRailGlyphSize)), s.Margin(0, s.AutoMargin))
+			Style(s.FontSize(theme.Length(theme.IconM)), s.Margin(0, s.AutoMargin))
 		ui.Show(func() bool { return item().HasUnread }, func() { appRailDot(selected) })
 	})
 }
 
-// appRailDot is white on the selected tile, so it stays visible.
+// appRailDot is white on the selected tile, so it stays visible. A disc of the
+// tile's own color under it cuts the dot out of the glyph.
 func appRailDot(selected func() bool) {
-	const size = appRailDotSize + 2*appRailDotRing
 	p := theme.Of()
 	ui.Box().PassThrough(true).Style(
-		s.Position(s.Absolute), s.Top(theme.Length(appRailDotInset)), s.Right(theme.Length(appRailDotInset)),
-		s.Width(size), s.Height(size), s.Radius(theme.RadiusPill),
-		s.Background(p.Primary), s.BorderWidth(appRailDotRing), s.BorderColor(p.Chrome),
-		s.When(selected, s.Background(p.OnPrimary), s.BorderColor(p.Primary)),
-	)
+		s.Position(s.Absolute), s.Top(theme.Length(appRailDotTopInset)), s.Right(theme.Length(appRailDotRightInset)),
+		s.Width(appRailDotRing), s.Height(appRailDotRing), s.Radius(theme.RadiusPill),
+		s.Align(s.Center), s.Justify(s.Center),
+		s.Background(p.Chrome), s.When(selected, s.Background(p.Primary)),
+	).Children(func() {
+		ui.Box().PassThrough(true).Style(
+			s.Width(appRailDotSize), s.Height(appRailDotSize), s.Radius(theme.RadiusPill),
+			s.Background(p.Primary), s.When(selected, s.Background(p.OnPrimary)),
+		)
+	})
 }

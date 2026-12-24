@@ -19,7 +19,10 @@ type InsetGroupSpec struct {
 	Label string
 	// Elevated is for a group that sits on a card or a dialog.
 	Elevated bool
-	Rows     func() []InsetRow
+	// Glass draws the group as a glass pill, the surface of the settings
+	// groups, in place of a card.
+	Glass bool
+	Rows  func() []InsetRow
 }
 
 type InsetRow struct {
@@ -33,8 +36,11 @@ func (r InsetRow) id() string { return r.ID }
 
 func InsetGroup(spec InsetGroupSpec) ui.Element {
 	p := theme.Of()
-	surface := p.Card
-	if spec.Elevated {
+	surface, edge := p.Card, p.Divider
+	switch {
+	case spec.Glass:
+		surface, edge = p.Glass.Pill, p.Glass.PillRim
+	case spec.Elevated:
 		surface = p.Elevated
 	}
 	rows := func() []InsetRow { return keyedRows(get(spec.Rows)) }
@@ -43,7 +49,7 @@ func InsetGroup(spec InsetGroupSpec) ui.Element {
 		Role(ui.RoleGroup).
 		Label(spec.Label).
 		Style(
-			s.Background(surface), s.BorderWidth(1), s.BorderColor(p.Divider), s.Radius(theme.RadiusCard),
+			s.Background(surface), s.BorderWidth(1), s.BorderColor(edge), s.Radius(theme.RadiusCard),
 		).
 		Children(func() {
 			eachItem(rows, InsetRow.id, func(row func() InsetRow) {

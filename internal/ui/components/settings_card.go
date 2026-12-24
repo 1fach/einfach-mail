@@ -47,7 +47,7 @@ func settingsHeader(spec SettingsCardSpec) {
 				spec.Leading()
 			}
 			ui.Column().Style(s.Grow(1), s.Basis(settingsMinTextWidth), s.Gap(theme.SpaceXXS)).Children(func() {
-				ui.Text(spec.Title).Style(s.FontWeight(s.Bold))
+				ui.Text(spec.Title).Style(s.FontWeight(s.Semibold))
 				optionalText(spec.Description, s.FontSize(theme.Caption), s.TextColor(theme.Of().TextMuted))
 			})
 			if spec.Trailing != nil {

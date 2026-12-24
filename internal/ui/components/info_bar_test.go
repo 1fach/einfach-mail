@@ -59,11 +59,11 @@ func TestInfoBarSeverityStylesKeepTheirContrast(t *testing.T) {
 				if !ok {
 					t.Fatalf("no status bar; texts %q", tt.Texts())
 				}
-				fill := colors.Background.Over(p.Content)
+				fill := softOf(p, tone).Over(p.Content)
 
 				// The fill, sampled at the bar's right end where no text sits.
-				assertColor(t, "fill", pixelAt(tt, bar.Bounds.X+bar.Bounds.W-12, bar.Bounds.Y+bar.Bounds.H/2), fill)
-				assertColor(t, "border", pixelAt(tt, bar.Bounds.X+bar.Bounds.W/2, bar.Bounds.Y), colors.Border)
+				assertColor(t, "fill is the tone's soft token", pixelAt(tt, bar.Bounds.X+bar.Bounds.W-12, bar.Bounds.Y+bar.Bounds.H/2), fill)
+				assertColor(t, "border at 40 %", pixelAt(tt, bar.Bounds.X+bar.Bounds.W/2, bar.Bounds.Y), colors.Border.Alpha(0.4).Over(fill))
 
 				if got := theme.ContrastRatio(colors.Text, fill); got < 4.5 {
 					t.Errorf("message text on the tint: %.2f:1, want at least 4.5", got)
@@ -76,6 +76,20 @@ func TestInfoBarSeverityStylesKeepTheirContrast(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// softOf is the design's soft tint of a tone, which fills a banner.
+func softOf(p theme.Palette, tone theme.Tone) s.Color {
+	switch tone {
+	case theme.ToneSuccess:
+		return p.SuccessSoft
+	case theme.ToneWarning:
+		return p.WarningSoft
+	case theme.ToneError:
+		return p.DangerSoft
+	default:
+		return p.InfoSoft
 	}
 }
 
@@ -198,8 +212,9 @@ func TestInfoBarUnknownToneReadsAsInfo(t *testing.T) {
 	app := &infoApp{visible: true, spec: InfoBarSpec{ID: "bar", Tone: theme.Tone(99), Message: "Odd"}}
 	tt := newTester(t, app.view, 500, 300)
 	bar := mustRole(t, tt, ui.RoleStatus, "")
-	info := theme.Light().StatusColors(theme.ToneInfo)
-	assertColor(t, "border", pixelAt(tt, bar.Bounds.X+bar.Bounds.W/2, bar.Bounds.Y), info.Border)
+	p := theme.Light()
+	info := p.StatusColors(theme.ToneInfo)
+	assertColor(t, "border", pixelAt(tt, bar.Bounds.X+bar.Bounds.W/2, bar.Bounds.Y), info.Border.Alpha(0.4).Over(p.InfoSoft.Over(p.Content)))
 }
 
 func TestInfoBarGlyphsNameTheirTone(t *testing.T) {
@@ -228,7 +243,8 @@ func TestInfoBarFollowsItsSpecInPlace(t *testing.T) {
 	app.spec = InfoBarSpec{ID: "bar", Tone: theme.ToneError, Message: "Sync failed", Alert: true, ActionLabel: "Retry"}
 	app.commit(tt)
 	bar := mustRole(t, tt, ui.RoleAlert, "").Bounds
-	assertColor(t, "border", pixelAt(tt, bar.X+bar.W/2, bar.Y), theme.Light().StatusColors(theme.ToneError).Border)
+	p := theme.Light()
+	assertColor(t, "border", pixelAt(tt, bar.X+bar.W/2, bar.Y), p.StatusColors(theme.ToneError).Border.Alpha(0.4).Over(p.DangerSoft.Over(p.Content)))
 	if !tt.Focused("Retry") {
 		t.Error("the action lost the focus as the notice changed")
 	}
@@ -236,5 +252,29 @@ func TestInfoBarFollowsItsSpecInPlace(t *testing.T) {
 	app.commit(tt)
 	if _, ok := tt.AccessNamed("Retry"); ok {
 		t.Error("the action stayed after the notice dropped it")
+	}
+}
+
+func TestInfoBarIconOverridesTheToneGlyph(t *testing.T) {
+	plain := InfoBarSpec{Tone: theme.ToneError}
+	if plain.glyph() != icons.XCircle {
+		t.Error("a bar without an icon must show its tone's glyph")
+	}
+	auth := InfoBarSpec{Tone: theme.ToneError, Icon: icons.ShieldWarning}
+	if auth.glyph() != icons.ShieldWarning {
+		t.Error("the bar's Icon must replace the tone's glyph")
+	}
+}
+
+func TestInfoBarActionIsAWhiteChip(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		p := theme.For(dark)
+		app := &infoApp{visible: true, spec: InfoBarSpec{ID: "bar", Message: "Offline", ActionLabel: "Retry"}}
+		tt := newTester(t, app.view, 500, 300, ui.TesterOptions{Dark: dark})
+		chip := mustAccess(t, tt, "Retry").Bounds
+		if chip.H < theme.ControlHeightSmall-1 || chip.H > theme.ControlHeightSmall+1 {
+			t.Errorf("dark=%v: the action is %v px high, want 28", dark, chip.H)
+		}
+		assertColor(t, "chip fill", pixelAt(tt, chip.X+3, chip.Y+chip.H/2), p.Card)
 	}
 }

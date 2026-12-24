@@ -228,8 +228,8 @@ func TestNavItemSurfacesFollowSelectionHoverAndTheme(t *testing.T) {
 			assertColor(t, "hover fill", pixelAt(tt, x, y), p.ListHover.Over(p.Content))
 
 			tt.MoveTo(ui.Point{X: 300, Y: 230})
-			assertColor(t, "pill", pixelAt(tt, inbox.X+1, inbox.Y+inbox.H/2), p.Primary)
-			assertColor(t, "no pill on an unselected item", pixelAt(tt, drafts.X+1, drafts.Y+drafts.H/2), p.Content)
+			assertColor(t, "no indicator bar on the selected item", pixelAt(tt, inbox.X+1, inbox.Y+inbox.H/2), p.ListActive.Over(p.Content))
+			assertColor(t, "nothing on an unselected item", pixelAt(tt, drafts.X+1, drafts.Y+drafts.H/2), p.Content)
 		})
 	}
 }
@@ -302,4 +302,13 @@ func TestNavItemTotalCountIsNotReadAsUnread(t *testing.T) {
 		t.Errorf("total missing, texts %q", tt.Texts())
 	}
 	mustAccess(t, tt, "All contacts, 214")
+}
+
+func TestNavItemIsTheDesignHeight(t *testing.T) {
+	app := &navApp{selected: "inbox"}
+	tt := newTester(t, app.view, 320, 240)
+	inbox := mustAccess(t, tt, "Inbox").Bounds
+	if inbox.H < theme.NavItemHeight-0.5 || inbox.H > theme.NavItemHeight+0.5 {
+		t.Errorf("item is %v px high, want %v", inbox.H, theme.NavItemHeight)
+	}
 }
