@@ -298,9 +298,11 @@ func (v *View) buildRepeatRule(comp *composer) {
 		case repeatWeekly:
 			v.composerRow(comp, rowOn, "event-repeat-days-row", "On", func() {
 				ui.Row().Key("event-repeat-days").Style(s.Wrap(true), s.Gap(theme.SpaceS), s.MinHeight(theme.Length(composerRowHeight)), s.Align(s.Center)).Children(func() {
-					for day, name := range weekdayAbbreviations {
-						pill := weekdayPill(name, inputs.days[day], store(v, inputs.days[day], &form.days[day]))
-						if day == int(form.firstDay) {
+					// The week starts where the calendar's does.
+					for i := range weekdayAbbreviations {
+						day := (int(v.period.FirstWeekday()) + i) % len(weekdayAbbreviations)
+						pill := weekdayPill(weekdayAbbreviations[day], inputs.days[day], store(v, inputs.days[day], &form.days[day]))
+						if i == 0 {
 							v.rowFocus.Target(rowOn).Bind(pill)
 						}
 					}

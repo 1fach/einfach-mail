@@ -126,7 +126,7 @@ func (v *View) formRow(invalid *ui.Memo[bool], message func() string, key, label
 	p := theme.Of()
 	isInvalid := func() bool { return invalid != nil && invalid.Get() }
 	ui.Column().Key(key).Style(s.NoShrink(true), s.BorderWidth(0, 0, 1, 0), s.BorderColor(p.Divider)).Children(func() {
-		ui.Row().Style(s.Gap(theme.SpaceM), s.Padding(composerRowPadY, composerPadX)).Children(func() {
+		ui.Row().Style(s.Gap(theme.SpaceS), s.Align(s.Start), s.Padding(composerRowPadY, composerPadX)).Children(func() {
 			ui.Row().Style(
 				s.Width(theme.Length(composerLabelWidth)), s.Height(theme.Length(composerRowHeight)), s.NoShrink(true), s.Align(s.Center),
 			).Children(func() {
@@ -157,7 +157,7 @@ func (v *View) formRow(invalid *ui.Memo[bool], message func() string, key, label
 			ui.Text(message).Key(key+"-error").
 				Style(
 					s.FontSize(theme.Label), s.TextColor(p.Danger.Base),
-					s.Padding(0, composerPadX, theme.SpaceS, composerPadX+composerLabelWidth+theme.SpaceM),
+					s.Padding(0, composerPadX, theme.SpaceS, composerPadX+composerLabelWidth+theme.SpaceS),
 				).Role(ui.RoleAlert)
 		})
 	})
@@ -260,7 +260,7 @@ const quietNumberWidth float32 = 40
 // quietSelect is a choice from a list as plain text with a caret.
 func quietSelect(key, label string, selected *ui.Signal[string], options func() []string, changed func()) ui.Element {
 	picker := ui.Select(selected, options)
-	picker.Key(key).Label(label).Style(components.QuietField()...).Style(s.AlignSelf(s.Start), s.Width(s.Auto))
+	picker.Key(key).Label(label).Style(components.QuietField()...).Style(s.AlignSelf(s.Start), s.Width(s.Auto), s.MinWidth(0))
 	picker.OnChange(changed)
 	return picker
 }

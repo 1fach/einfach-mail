@@ -459,10 +459,12 @@ func (v *View) buildComposerButtons(comp *composer) {
 			s.BorderWidth(1, 0, 0, 0), s.BorderColor(p.Divider),
 		).Children(func() {
 			ui.Show(v.when(func() bool { return comp.canDelete(v.capabilities()) }), func() {
-				ui.Button("Delete…").Key("composer-delete").Style(components.CommandButton(false)...).Style(s.TextColor(p.Danger.Base)).OnClick(v.RequestDelete)
+				ui.ButtonBase().Key("composer-delete").Label("Delete…").
+					Style(append(components.QuietField(), s.TextColor(p.Danger.Base), s.FontWeight(s.Medium), s.NoShrink(true))...).
+					OnClick(v.RequestDelete).Children(func() { ui.Text("Delete…") })
 			})
 			ui.Show(v.when(func() bool { return comp.attendees.emailsPeople() }), func() {
-				buildFieldNote("composer-attendee-email-note", attendeeEmailNote)
+				ui.Text(attendeeEmailNote).Key("composer-attendee-email-note").Style(s.FontSize(theme.Caption), s.TextColor(p.TextSubtle), s.MinWidth(0), s.Shrink(1))
 			})
 			ui.Spacer()
 			ui.Button(live(v, comp.closeLabel)).Key("composer-close").Style(components.CommandButton(false)...).

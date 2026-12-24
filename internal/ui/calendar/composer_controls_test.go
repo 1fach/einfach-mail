@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
 
 	"einfach-mail/internal/application/applicationtest"
@@ -264,5 +265,31 @@ func TestRepeatNumberTakesOnlyWhatTheDomainAccepts(t *testing.T) {
 		if got := h.cal.composer.repeat.interval; got != tc.want {
 			t.Fatalf("after typing %q the interval is %v, want %v", tc.typed, got, tc.want)
 		}
+	}
+}
+
+func TestWeekdayPillsStartWhereTheWeekStarts(t *testing.T) {
+	for name, tc := range map[string]struct {
+		region i18n.Region
+		want   []string
+	}{
+		"monday": {regionDE, []string{"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"}},
+		"sunday": {regionUS, []string{"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			account := domainaccount.NewCapabilities(domainaccount.FullMailCapabilities(), domainaccount.FullCalendarCapabilities()).WithWritePermissionReview()
+			h := newHarnessInRegion(t, tc.region, account, nil)
+			h.waitSynced()
+			h.click("New event")
+			h.chooseOption("Repeat", repeatWeekly)
+			previous := float32(-1)
+			for _, day := range tc.want {
+				x := h.mustHave(ui.RoleCheckBox, day).Bounds.X
+				if x <= previous {
+					t.Fatalf("%s is not after the pill before it; want the order %v", day, tc.want)
+				}
+				previous = x
+			}
+		})
 	}
 }
