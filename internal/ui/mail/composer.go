@@ -3,7 +3,6 @@ package mail
 import (
 	"context"
 	"errors"
-	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -125,6 +124,10 @@ type composerState struct {
 	attachments   []SelectedLocalFile
 	attachPicking bool
 	attachErr     string
+
+	// bccShown is set once the user asks for the Bcc row. A Bcc with text shows
+	// its row whether or not it is set.
+	bccShown bool
 
 	// richMode means the message is in richDoc. body, the plain-text field's
 	// text, is then not kept up to date.
@@ -416,15 +419,27 @@ func (v *View) buildComposerPane(compact bool) {
 			Style(paneStyle, s.Background(theme.Of().Card)).
 			Children(func() {
 				v.buildComposerHeader(cs, compact)
+				// The column is as tall as the pane at least, so the message
+				// takes the height the rows leave, and a short window scrolls.
 				ui.ScrollView().Key("mail-composer-scroll").Style(s.Grow(1), s.MinHeight(0)).Children(func() {
-					ui.Column().Style(s.Gap(theme.SpaceM), s.Padding(theme.SpaceL)).Children(func() {
-						v.buildPendingSendRecoveryBanner(cs)
-						v.buildPendingDraftBanner("mail-composer-pending-draft")
+					ui.Column().Style(s.Height(s.Percent(100))).Children(func() {
+						v.show(func() bool { return v.pendingSend != nil || v.pendingDraft != nil }, func() {
+							ui.Column().Key("mail-composer-banners").Style(s.Gap(theme.SpaceS), s.Padding(theme.SpaceM, theme.SpaceXL)).Children(func() {
+								v.buildPendingSendRecoveryBanner(cs)
+								v.buildPendingDraftBanner("mail-composer-pending-draft")
+							})
+						})
 						v.buildComposerFormFields(cs)
-						v.notice(func() (components.InfoBarSpec, bool) { return v.composerStatusNotice(cs) })
-						v.buildRichForwardNote(cs)
+						ui.Column().Style(s.Padding(0, theme.SpaceXL, theme.SpaceS)).Children(func() { v.buildRichForwardNote(cs) })
 					})
 				})
+				status := func() (components.InfoBarSpec, bool) { return v.composerStatusNotice(cs) }
+				v.show(func() bool { _, visible := status(); return visible }, func() {
+					ui.Column().Key("mail-composer-notice").Style(s.NoShrink(true), s.Padding(theme.SpaceS, theme.SpaceXL, 0)).Children(func() {
+						v.notice(status)
+					})
+				})
+				v.buildComposerAttachments(cs)
 				v.buildComposerActions(cs)
 			})
 	})
@@ -432,13 +447,13 @@ func (v *View) buildComposerPane(compact bool) {
 
 func (v *View) buildComposerHeader(cs *composerState, compact bool) {
 	ui.Row().Key("mail-composer-header").
-		Style(s.MinHeight(theme.Length(theme.PaneHeaderHeight)), s.NoShrink(true), s.Align(s.Center), s.Gap(theme.SpaceS), s.Padding(0, theme.SpaceL, 0, theme.SpaceL), s.BorderColor(theme.Of().Divider), s.BorderWidth(0, 0, 1, 0)).
+		Style(s.MinHeight(theme.Length(theme.PaneHeaderHeight)), s.NoShrink(true), s.Align(s.Center), s.Gap(theme.SpaceS), s.Padding(0, theme.SpaceL, 0, theme.SpaceXL), s.BorderColor(theme.Of().Divider), s.BorderWidth(0, 0, 1, 0)).
 		Children(func() {
 			if compact && v.opts.BuildSidebarToggle != nil {
 				v.opts.BuildSidebarToggle()
 			}
 			ui.Text(live(v, func() string { return cs.title(v.pendingSend != nil) })).
-				Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.FontSize(theme.Subtitle), s.FontWeight(s.Bold)).
+				Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.FontSize(theme.Subhead), s.FontWeight(s.Semibold)).
 				Role(ui.RoleHeading).
 				Level(2)
 			popOut, dockBack := v.act(v.popOutComposer), v.act(v.dockComposer)
@@ -552,87 +567,6 @@ func (v *View) composerMayFocus() bool {
 	return v.composerWindow != nil || v.opts.Covered == nil || !ui.Untrack(v.opts.Covered)
 }
 
-func (v *View) buildComposerFormFields(cs *composerState) {
-	disabled := live(v, v.composerFieldsDisabled)
-	draftsEnabled := v.draftWritesSupported()
-	autoFocus := v.composerMayFocus()
-	// A new message opened with To filled starts in Subject. It reads To as it
-	// stands when the form is built, so a pop-out after the user cleared To
-	// starts there.
-	focusSubject := !cs.bound && strings.TrimSpace(cs.to.Peek()) != ""
-	recipients := func(id, label string, multi, focus bool) {
-		ui.Field(label, func() {
-			components.RecipientInput(components.RecipientInputSpec{
-				ID:          fmt.Sprintf("%s-%d", id, cs.session),
-				Label:       label,
-				Placeholder: "name@example.com",
-				Value:       cs.to,
-				Suggestions: live(v, func() []components.RecipientSuggestion { return v.contactSuggestions }),
-				Multi:       multi,
-				Disabled:    disabled,
-				AutoFocus:   focus,
-			})
-		})
-		v.buildContactsNotice()
-	}
-	field := func(id, label, placeholder string, value *ui.Signal[string], focus bool) {
-		ui.Field(label, func() {
-			input := ui.TextInput(value).
-				Placeholder(placeholder).
-				Key(fmt.Sprintf("%s-%d", id, cs.session)).
-				Label(label).
-				Disabled(disabled)
-			if focus {
-				input.AutoFocus()
-			}
-		})
-	}
-	ui.Form(func() {
-		if len(cs.verifiedSenders) > 1 {
-			ui.Field("From", func() {
-				ui.Select(cs.fromChoice, senderOptions(cs.verifiedSenders)).
-					Key(fmt.Sprintf("mail-from-select-%d", cs.session)).
-					Label("From").
-					Disabled(disabled)
-			})
-		}
-		switch cs.mode {
-		case composerNewMessage:
-			recipients("mail-recipient-input", "To", draftsEnabled, autoFocus && !focusSubject)
-			field("mail-cc-input", "Cc", ccBccPlaceholder(draftsEnabled), cs.cc, false)
-			field("mail-bcc-input", "Bcc", ccBccPlaceholder(draftsEnabled), cs.bcc, false)
-			field("mail-subject-input", "Subject", "Subject", cs.subject, autoFocus && focusSubject)
-			v.buildComposerAttachmentsSection(cs)
-		case composerReply:
-			buildComposerSourceContext("mail-reply-context",
-				"The mail service will use the original message's reply recipients, including Reply-To when present.",
-				cs.sourceSubject, cs.hasSourceSubj)
-		case composerReplyAll:
-			v.buildReplyAllRecipients(cs)
-			buildComposerSourceContext("mail-reply-all-context",
-				"Reply all goes to exactly the recipients shown above.",
-				cs.sourceSubject, cs.hasSourceSubj)
-		case composerForward:
-			recipients("mail-forward-recipient-input", "Forward to", true, autoFocus)
-			buildComposerSourceContext("mail-forward-context",
-				"Forward the original message.",
-				cs.sourceSubject, cs.hasSourceSubj)
-			v.buildForwardAttachmentNotice(cs)
-		}
-
-		v.buildComposerBody(cs)
-	}).Key("mail-composer-form")
-}
-
-// ccBccPlaceholder reflects that a plain send takes one recipient, while a
-// saved draft keeps any number.
-func ccBccPlaceholder(draftsEnabled bool) string {
-	if draftsEnabled {
-		return "Optional (sending needs a saved draft)"
-	}
-	return "Optional (single-recipient To only)"
-}
-
 func (v *View) buildReplyAllRecipients(cs *composerState) {
 	danger := s.TextColor(theme.Of().Danger.Base)
 	ui.Column().Key("mail-reply-all-recipients").Style(s.Gap(theme.SpaceXXS)).Children(func() {
@@ -704,25 +638,16 @@ func joinRecipients(list []domainmail.Recipient) string {
 	return strings.Join(addresses, ", ")
 }
 
-func buildComposerSourceContext(id, description, subject string, hasSubject bool) {
-	ui.Column().Key(id).Style(s.Gap(theme.SpaceXXS)).Children(func() {
-		ui.Text(description).Style(mutedCaption)
-		if hasSubject {
-			ui.Text("Original subject: " + subject).Style(s.FontSize(theme.Caption))
-		}
-	})
-}
-
-func composerBodyLabels(mode composerMode) (string, string, string) {
+func composerBodyLabels(mode composerMode) (label, placeholder string) {
 	switch mode {
 	case composerReply:
-		return "Reply", "Plain-text reply", "Write a plain-text reply"
+		return "Plain-text reply", "Write a plain-text reply"
 	case composerReplyAll:
-		return "Reply all", "Plain-text reply to all", "Write a plain-text reply to all"
+		return "Plain-text reply to all", "Write a plain-text reply to all"
 	case composerForward:
-		return "Note", "Plain-text forward note", "Add a plain-text note"
+		return "Plain-text forward note", "Add a plain-text note"
 	default:
-		return "Message", "Plain-text message", "Write a plain-text message"
+		return "Plain-text message", "Write a plain-text message"
 	}
 }
 
@@ -837,42 +762,100 @@ func (v *View) draftNoteVisible(cs *composerState) bool {
 }
 
 func (v *View) buildComposerActions(cs *composerState) {
+	p := theme.Of()
 	discarded := func() bool { return cs.status == composerDraftDiscarded }
 	canSubmit := func() bool {
 		isDraftPending := v.pendingSend != nil && isDraftSendTarget(v.pendingSend.Target().Kind())
 		return cs.status != composerResolvedUnknown && !isDraftPending && !discarded()
 	}
 	ui.Row().Key("mail-composer-footer").
-		Style(s.NoShrink(true), s.Wrap(true), s.Align(s.Center), s.Gap(theme.SpaceS), s.Padding(theme.SpaceS, theme.SpaceL), s.BorderColor(theme.Of().Divider), s.BorderWidth(1, 0, 0, 0)).
+		Style(
+			s.NoShrink(true), s.Wrap(true), s.Align(s.Center), s.Gap(theme.SpaceS),
+			s.Padding(theme.SpaceM, theme.SpaceL, theme.SpaceM, theme.Space5),
+			s.BorderColor(p.Divider), s.BorderWidth(1, 0, 0, 0),
+		).
 		Children(func() {
-			v.show(func() bool { return v.draftNoteVisible(cs) }, func() {
-				ui.Text(plainDraftNote).Style(s.Grow(1), s.MinWidth(0), mutedCaption)
-			}, func() {
-				ui.Box().Key("mail-composer-footer-spacer").Style(s.Grow(1))
+			ui.Row().Key("mail-composer-footer-lead").Style(s.Grow(1), s.MinWidth(0), s.Align(s.Center), s.Gap(theme.SpaceS), s.Wrap(true)).Children(func() {
+				v.buildAttachButton(cs)
+				for _, note := range v.composerFooterNotes(cs) {
+					v.show(note.visible, func() {
+						ui.Text(live(v, note.text)).Key(note.key).
+							Style(s.MinWidth(0), s.FontSize(theme.Caption), s.TextColor(p.TextSubtle))
+					})
+				}
 			})
 			v.show(func() bool { return cs.bound && !discarded() }, func() {
-				ui.Button("Discard draft").Key("mail-discard-draft-button").
+				composerFooterButton("mail-discard-draft-button", func() string { return "Discard draft" }, footerGhost).
 					Disabled(live(v, func() bool { return !v.canDiscardDraft() })).
 					OnClick(v.act(v.askDiscardDraft))
 			})
-			ui.Button(live(v, func() string {
+			composerFooterButton("mail-compose-cancel", live(v, func() string {
 				if cs.bound {
 					return "Close"
 				}
 				return "Discard"
-			})).Key("mail-compose-cancel").
+			}), footerGhost).
 				Disabled(live(v, func() bool { return cs.inFlight })).
 				OnClick(v.act(v.closeComposer))
 			v.show(func() bool { return v.draftWritesSupported() && cs.mode == composerNewMessage && canSubmit() }, func() {
-				ui.Button("Save draft").Key("mail-save-draft-button").
+				composerFooterButton("mail-save-draft-button", func() string { return "Save draft" }, footerSecondary).
 					Disabled(live(v, func() bool { return !v.canSaveDraft() })).
 					OnClick(v.act(v.saveDraft))
 			})
 			v.show(canSubmit, func() {
-				ui.PrimaryButton(live(v, cs.sendButtonLabel)).Key("mail-send-button").
+				composerFooterButton("mail-send-button", live(v, cs.sendButtonLabel), footerPrimary).
 					Disabled(live(v, func() bool { return !v.canComposerSend() })).
 					OnClick(v.act(v.submitComposer))
 			})
+		})
+}
+
+type footerButtonKind int
+
+const (
+	footerGhost footerButtonKind = iota
+	footerSecondary
+	footerPrimary
+)
+
+// composerFooterButton is a button of the footer in the design's three looks:
+// Discard and Close with no surface, Save draft on the active fill, and Send in
+// the accent with its paper plane.
+func composerFooterButton(key string, label func() string, kind footerButtonKind) ui.Element {
+	p := theme.Of()
+	look := s.Of(
+		s.Height(theme.Length(theme.ControlHeight)), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center), s.Gap(6),
+		s.Radius(theme.RadiusS), s.BorderWidth(1), s.BorderColor(s.Transparent), s.Background(s.Transparent),
+		s.TextColor(p.Text),
+	)
+	weight := s.FontWeight(s.Regular)
+	switch kind {
+	case footerGhost:
+		look = s.Of(look, s.Padding(0, 10), s.Hover(s.Background(p.ListHover)), s.Pressed(s.Background(p.Active)),
+			s.Disabled(s.TextColor(p.TextDisabled)))
+	case footerSecondary:
+		weight = s.FontWeight(s.Medium)
+		look = s.Of(look, s.Padding(0, theme.SpaceM), s.Background(p.Active), s.BorderColor(p.Divider),
+			s.Hover(s.Background(p.ListHover.Over(p.Active))), s.Pressed(s.Background(p.Active)),
+			s.Disabled(s.TextColor(p.TextDisabled), s.Opacity(0.6)))
+	case footerPrimary:
+		weight = s.FontWeight(s.Semibold)
+		look = s.Of(look, s.Padding(0, theme.SpaceL), s.Background(p.Primary), s.TextColor(p.OnPrimary), s.BorderColor(p.Glass.Rim),
+			s.Shadow(
+				s.BoxShadow{Y: 1, Blur: 2, Color: p.ShadowAmbient},
+				s.BoxShadow{Y: 4, Blur: 12, Color: p.Primary.Alpha(0.12)},
+			),
+			s.Hover(s.Background(p.PrimaryHover)), s.Pressed(s.Background(p.PrimaryPressed)),
+			s.Disabled(s.Background(p.Active), s.TextColor(p.TextDisabled), s.BorderColor(p.Divider), s.Shadow(s.BoxShadow{Color: s.Transparent})))
+	}
+	return ui.ButtonBase().Key(key).
+		Label(label).
+		Style(look).
+		Children(func() {
+			if kind == footerPrimary {
+				ui.Icon(icons.Send).Style(s.FontSize(theme.Length(theme.IconS)))
+			}
+			ui.Text(label).Style(s.FontSize(theme.Body), weight, s.SingleLine(true))
 		})
 }
 

@@ -113,7 +113,7 @@ func TestFormatSwitcherFollowsTheSendHTMLCapability(t *testing.T) {
 }
 
 func plainBodyLabelOf(mode composerMode) string {
-	_, label, _ := composerBodyLabels(mode)
+	label, _ := composerBodyLabels(mode)
 	return label
 }
 

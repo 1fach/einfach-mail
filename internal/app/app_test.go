@@ -449,12 +449,12 @@ func TestAddressBookNewMailOpensMailComposerWithRecipient(t *testing.T) {
 		return ws.Destination() == workspace.DestinationMail && tt.HasText("New message")
 	}, "Mail composer opened")
 
-	to, ok := tt.AccessByRole(ui.RoleComboBox, "To")
-	if !ok {
+	if _, ok := tt.AccessByRole(ui.RoleComboBox, "To"); !ok {
 		t.Fatalf("missing To field; texts=%q", tt.Texts())
 	}
-	if to.Value != "elena@example.test" {
-		t.Errorf("To = %q, want the contact's primary address", to.Value)
+	// The contact's address shows as a chip in the To row.
+	if _, ok := tt.AccessByRole(ui.RoleButton, "Remove elena@example.test"); !ok {
+		t.Errorf("To has no chip for the contact's primary address; texts=%q", tt.Texts())
 	}
 	waitUntil(t, tt, func() bool { return tt.Focused("Subject") }, "Subject focused")
 }

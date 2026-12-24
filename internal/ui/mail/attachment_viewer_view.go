@@ -30,8 +30,13 @@ type previewTint struct {
 }
 
 func attachmentTint(att domainmail.Attachment) previewTint {
+	return kindTint(attachmentPreviewKind(att))
+}
+
+// kindTint is the tint of an attachment whose preview kind is kind.
+func kindTint(kind domainmail.AttachmentPreviewKind) previewTint {
 	p := theme.Of()
-	switch attachmentPreviewKind(att) {
+	switch kind {
 	case domainmail.PreviewImage:
 		return previewTint{icons.Image, p.Info.Base, p.InfoSoft}
 	case domainmail.PreviewMarkdown:

@@ -32,6 +32,15 @@ type RecipientInputSpec struct {
 	Multi     bool
 	Disabled  func() bool
 	AutoFocus bool
+	// Inline lays the input out in a form row that draws its own rule: no
+	// border, fill or padding. With Multi it also shows each address entered as
+	// a chip before the input, which is then where the next is typed. Value
+	// stays the one copy of the text. An address that is not Valid stays in the
+	// input as typed.
+	Inline bool
+	// Valid tells whether a token is an address worth a chip. Without it every
+	// token is.
+	Valid func(address string) bool
 }
 
 // MatchRecipientSuggestions returns up to limit suggestions whose address or
@@ -121,17 +130,31 @@ func (r RecipientInputSpec) choices() []recipientChoice {
 // RecipientInput never limits what can be typed: an address that is no
 // suggestion stays as typed.
 func RecipientInput(spec RecipientInputSpec) *ui.TextInputElement {
+	if spec.Inline && spec.Multi {
+		return chipRecipientInput(spec)
+	}
 	p := theme.Of()
-	box := ui.ComboboxBase(spec.Value)
+	look := s.Of(
+		s.Padding(recipientPaddingY, recipientPaddingX), s.Radius(theme.RadiusControl),
+		s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+		s.Focused(s.BorderColor(p.Primary)),
+	)
+	if spec.Inline {
+		look = s.Of(s.Grow(1), s.MinWidth(0), s.Padding(0), s.BorderWidth(0), s.Background(s.Transparent))
+	}
+	return recipientCombobox(spec, spec.Value, spec.choices, look)
+}
+
+// recipientCombobox is the input of both looks: it edits text, and offers
+// choices below.
+func recipientCombobox(spec RecipientInputSpec, text *ui.Signal[string], choices func() []recipientChoice, look s.Attr) *ui.TextInputElement {
+	p := theme.Of()
+	box := ui.ComboboxBase(text)
 	box.Input.Placeholder(spec.Placeholder).AutoComplete(ui.AutoCompleteList)
 	box.Input.Key(spec.ID).
 		Label(spec.Label).
 		Disabled(orZero(spec.Disabled)).
-		Style(
-			s.Padding(recipientPaddingY, recipientPaddingX), s.Radius(theme.RadiusControl),
-			s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
-			s.Focused(s.BorderColor(p.Primary)),
-		)
+		Style(look)
 	if spec.AutoFocus {
 		box.Input.AutoFocus()
 	}
@@ -140,7 +163,7 @@ func RecipientInput(spec RecipientInputSpec) *ui.TextInputElement {
 			s.Padding(theme.SpaceXS), s.Background(p.Elevated), s.BorderWidth(1), s.BorderColor(p.Divider),
 			s.Radius(theme.RadiusCard),
 		)
-		ui.For(spec.choices, recipientChoice.key, func(choice recipientChoice) {
+		ui.For(choices, recipientChoice.key, func(choice recipientChoice) {
 			recipientOption(box.Item(choice.text), choice.suggestion)
 		})
 	})

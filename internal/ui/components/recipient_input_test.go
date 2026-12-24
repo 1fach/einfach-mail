@@ -3,6 +3,7 @@ package components
 import (
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"unicode/utf8"
 
@@ -121,6 +122,7 @@ type recipientApp struct {
 	to, other string
 	selection func() (start, end int)
 	multi     bool
+	inline    bool
 	disabled  bool
 	autoFocus bool
 	list      []RecipientSuggestion
@@ -138,6 +140,8 @@ func (a *recipientApp) view() {
 			Value:       to,
 			Suggestions: Fixed(a.list),
 			Multi:       a.multi,
+			Inline:      a.inline,
+			Valid:       func(address string) bool { return !strings.Contains(address, "bad") },
 			Disabled:    following(&a.revision, func() bool { return a.disabled }),
 			AutoFocus:   a.autoFocus,
 		})
