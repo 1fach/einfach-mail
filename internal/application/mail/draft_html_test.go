@@ -202,6 +202,7 @@ func TestNewRichDraftBodyRefusesWhatADraftCannotKeep(t *testing.T) {
 		"tab outside code":       {[]appmail.RichParagraph{body("a\tb")}, appmail.ErrRichTextNotSupported},
 		"control character":      {[]appmail.RichParagraph{body("a\x01b")}, appmail.ErrRichTextNotSupported},
 		"inline object":          {[]appmail.RichParagraph{body("a\uFFFCb")}, appmail.ErrRichTextNotSupported},
+		"paragraph separator":    {[]appmail.RichParagraph{body("a\u2029b")}, appmail.ErrRichTextNotSupported},
 		"heading level 7":        {[]appmail.RichParagraph{block(appmail.RichHeading, 7, 0, text("x"))}, appmail.ErrRichTextNotSupported},
 		"heading level 0":        {[]appmail.RichParagraph{block(appmail.RichHeading, 0, 0, text("x"))}, appmail.ErrRichTextNotSupported},
 		"list too deep":          {[]appmail.RichParagraph{block(appmail.RichBullet, appmail.MaxRichListIndent+1, 0, text("x"))}, appmail.ErrRichTextNotSupported},
@@ -290,6 +291,13 @@ func TestParseRichDraftHTMLRefusesWhatTheEditorCannotShow(t *testing.T) {
 		"adjacent code blocks":            `<pre>a</pre><pre>b</pre>`,
 		"a skipped level later on":        `<ul><li>a</li><li><ul><li>b</li></ul></li></ul>`,
 		"a skipped level of another kind": `<ol><li><ul><li>b</li></ul></li></ol>`,
+		// The editor would read these as its own line break (audit of #760).
+		"line separator in text":      "<p>a\u2028b</p>",
+		"trailing line separator":     "<p>a\u2028</p>",
+		"line separator alone":        "<p>\u2028</p>",
+		"paragraph separator in text": "<p>a\u2029b</p>",
+		"line separator in code":      "<pre>a\u2028b</pre>",
+		"paragraph separator in code": "<pre>a\u2029b</pre>",
 		// Each would be saved nested in the list before it (audit of #760, B2).
 		"skipped level after a list":        `<ul><li>a</li></ul><ol><li><ol><li>b</li></ol></li><li>c</li></ol>`,
 		"skipped bullets after numbers":     `<ol><li>one</li></ol><ul><li><ul><li>two</li></ul></li></ul>`,

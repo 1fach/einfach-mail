@@ -202,7 +202,8 @@ func validRichShape(p RichParagraph) bool {
 }
 
 // validRichText refuses control characters, which HTML cannot carry or folds
-// into spaces, except a tab in code, and the placeholder of an inline object.
+// into spaces, except a tab in code, the placeholder of an inline object, and
+// the paragraph separator, which the parser refuses in server text.
 func validRichText(text string, code bool) bool {
 	if !utf8.ValidString(text) {
 		return false
@@ -210,11 +211,20 @@ func validRichText(text string, code bool) bool {
 	for _, r := range text {
 		switch {
 		case r == '\t' && code:
-		case unicode.IsControl(r), r == '\uFFFC':
+		case unicode.IsControl(r), r == '\uFFFC', r == paragraphSeparator:
 			return false
 		}
 	}
 	return true
+}
+
+const paragraphSeparator = '\u2029'
+
+// hasSeparator reports a line or paragraph separator in server text. The editor
+// reads a line separator as its own line break, which the writer sends as
+// <br>, so keeping one from the server would add a line on save.
+func hasSeparator(text string) bool {
+	return strings.ContainsRune(text, RichLineBreak) || strings.ContainsRune(text, paragraphSeparator)
 }
 
 func richPlainText(paragraphs []RichParagraph) string {
@@ -670,7 +680,7 @@ func (p *richParser) code(n *nethtml.Node, quotes, depth int) bool {
 	}
 	var text strings.Builder
 	for c := holder.FirstChild; c != nil; c = c.NextSibling {
-		if c.Type != nethtml.TextNode {
+		if c.Type != nethtml.TextNode || hasSeparator(c.Data) {
 			return false
 		}
 		text.WriteString(c.Data)
@@ -756,6 +766,9 @@ func appendInline(atoms []richAtom, n *nethtml.Node, format RichRun, depth int) 
 	}
 	switch n.Type {
 	case nethtml.TextNode:
+		if hasSeparator(n.Data) {
+			return nil, false
+		}
 		return append(atoms, richAtom{text: n.Data, format: format}), true
 	case nethtml.ElementNode:
 	default:
