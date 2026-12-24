@@ -62,24 +62,32 @@ func withoutOrganizer(event domaincalendar.Occurrence) []domaincalendar.Attendee
 
 func (v *View) buildOrganizerFact(event domaincalendar.Occurrence, p theme.Palette) {
 	organizer, hasOrganizer := event.Organizer().Get()
-	response, hasResponse := event.MyResponse().Get()
 	switch {
 	case hasOrganizer && event.IsMeetingInvitation():
-		name, address := participantName(organizer), organizer.Address().Value()
-		buildFactRow("event-organizer", icons.User, p, func() {
-			ui.Text("Invitation from " + name).Style(s.FontWeight(s.Medium))
-			if name != address {
-				ui.Text(address).Style(s.FontSize(theme.Label), s.TextColor(p.TextSubtle))
-			}
-			if hasResponse {
-				ui.Text("Your response: "+responseLabel(response)).Key("event-my-response").Style(s.FontSize(theme.Label), s.TextColor(p.TextSubtle))
-			}
-		})
+		buildNamedOrganizerFact(event, organizer, "Invitation from ", p)
+	case hasOrganizer && !event.IsOrganizer().IsSome():
+		// Without knowing whose meeting it is, withoutOrganizer still drops
+		// the organizer from the attendees, so the fact is their only place.
+		buildNamedOrganizerFact(event, organizer, "Organized by ", p)
 	case event.IsOrganizer() == domainshared.Some(true) && event.HasAttendees():
 		buildFactRow("event-organizer", icons.User, p, func() {
 			ui.Text("You are the organizer").Style(s.FontWeight(s.Medium))
 		})
 	}
+}
+
+func buildNamedOrganizerFact(event domaincalendar.Occurrence, organizer domaincalendar.Participant, lead string, p theme.Palette) {
+	response, hasResponse := event.MyResponse().Get()
+	name, address := participantName(organizer), organizer.Address().Value()
+	buildFactRow("event-organizer", icons.User, p, func() {
+		ui.Text(lead + name).Style(s.FontWeight(s.Medium))
+		if name != address {
+			ui.Text(address).Style(s.FontSize(theme.Label), s.TextColor(p.TextSubtle))
+		}
+		if hasResponse {
+			ui.Text("Your response: "+responseLabel(response)).Key("event-my-response").Style(s.FontSize(theme.Label), s.TextColor(p.TextSubtle))
+		}
+	})
 }
 
 // buildAttendeeRow shows the name, and the address in the row's accessible name.
