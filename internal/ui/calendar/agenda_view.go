@@ -136,6 +136,13 @@ func (v *View) isSelected(key agendaKey) bool {
 	return ok && selected == key
 }
 
+// isEventSelected is true of every bar of the selected event, for an event over
+// several days has one in each week it covers.
+func (v *View) isEventSelected(shown displayEvent) bool {
+	selected, ok := v.selected.Get()
+	return ok && selected.calendarID == shown.key.calendarID && selected.eventID == shown.key.eventID
+}
+
 func (v *View) activateEvent(key agendaKey) {
 	v.commit(func() {
 		if v.isSelected(key) {
