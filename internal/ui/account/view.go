@@ -390,20 +390,27 @@ func (v *View) buildEwsPasswordField(f *EwsFormState, disabled func() bool) {
 }
 
 func (v *View) buildEwsMailServerField(f *EwsFormState, disabled func() bool) {
+	refused := live(v, func() bool { return f.MailServerError != "" })
+	hint := live(v, func() string { return mailServerHint(f.MailServer) })
 	labelledField("Mail server", "(optional)", func() {
 		v.ewsTextInput(f.inputs.mailServer, func(text string) {
 			f.MailServer = text
-			f.discoveryInputEdited()
+			f.mailServerEdited()
 		}).
 			Placeholder("mail.example.com").
 			Key("ews-mail-server").
 			Label("Mail server (optional)").
+			Style(s.When(refused, s.BorderColor(theme.Of().Danger.Base))).
 			Disabled(disabled)
-	})
-	hint := live(v, func() string { return mailServerHint(f.MailServer) })
-	ui.Show(func() bool { return hint() != "" }, func() {
-		ui.Text(hint).Key("ews-mail-server-hint").
-			Style(s.FontSize(theme.Caption), s.TextColor(theme.Of().TextSubtle))
+		ui.Show(func() bool { return !refused() && hint() != "" }, func() {
+			ui.Text(hint).Key("ews-mail-server-hint").
+				Style(s.FontSize(theme.Caption), s.TextColor(theme.Of().TextSubtle))
+		})
+		ui.Show(refused, func() {
+			ui.Text(live(v, func() string { return f.MailServerError })).Key("ews-mail-server-error").
+				Role(ui.RoleAlert).
+				Style(s.FontSize(theme.Caption), dangerText())
+		})
 	})
 }
 

@@ -137,6 +137,9 @@ type EwsFormState struct {
 	AuthScheme      appaccount.EwsAuthScheme
 	DiscoveryStatus DiscoveryStatus
 	DiscoveryError  string
+	// MailServerError is why Connect refused the mail server. The field says
+	// it in place of its hint until the server is edited.
+	MailServerError string
 	Confirmation    *appaccount.ExchangeEwsDiscoveryConfirmation
 	secretSession   uint64
 	// approvedOrigins holds the exact-origin keys discovery may connect to
@@ -203,6 +206,10 @@ func (f *EwsFormState) approveOrigin(rawURL string) {
 }
 
 func (f *EwsFormState) failDiscovery(err error) {
+	if errors.Is(err, appaccount.ErrInvalidDiscoverySeed) {
+		f.refuseMailServer(err)
+		return
+	}
 	f.DiscoveryStatus = DiscoveryFailed
 	f.DiscoveryError = OperationErrorMessage(err)
 	if errors.Is(err, appaccount.ErrAutodiscoverFailed) || errors.Is(err, appaccount.ErrAutodiscoverAuthRequired) {
@@ -210,7 +217,20 @@ func (f *EwsFormState) failDiscovery(err error) {
 	}
 }
 
+// refuseMailServer says an unusable mail server at its field. The search never
+// started, so the form is idle.
+func (f *EwsFormState) refuseMailServer(err error) {
+	f.DiscoveryStatus = DiscoveryIdle
+	f.DiscoveryError = ""
+	f.MailServerError = OperationErrorMessage(err)
+}
+
 func (f *EwsFormState) discoveryInputEdited() { f.DiscoveredEndpoint = "" }
+
+func (f *EwsFormState) mailServerEdited() {
+	f.MailServerError = ""
+	f.discoveryInputEdited()
+}
 
 func (f *EwsFormState) usernameEdited() { f.usernameSynced = false }
 

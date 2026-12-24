@@ -142,6 +142,7 @@ func (v *View) connectEws() {
 	}
 	f.DiscoveryStatus = DiscoveryIdle
 	f.DiscoveryError = ""
+	f.MailServerError = ""
 	if strings.TrimSpace(f.ManualEndpoint) != "" {
 		v.connectWithEndpoint(f.ManualEndpoint)
 		return
@@ -161,8 +162,7 @@ func (v *View) startEwsAutodiscovery() {
 	}
 	seed, seedOrigin, err := appaccount.NormalizeExchangeEwsDiscoverySeed(f.MailServer)
 	if err != nil {
-		f.DiscoveryStatus = DiscoveryFailed
-		f.DiscoveryError = OperationErrorMessage(err)
+		f.failDiscovery(err)
 		return
 	}
 	at := strings.LastIndex(mailbox, "@")

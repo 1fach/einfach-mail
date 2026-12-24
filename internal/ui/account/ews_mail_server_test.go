@@ -220,7 +220,9 @@ func TestEwsDiscoveryFailureOpensAdvancedOnlyWhenAManualEndpointHelps(t *testing
 			if err := tt.Click("Connect"); err != nil {
 				t.Fatal(err)
 			}
-			waitUntil(t, tt, func() bool { return view.ewsForm.DiscoveryStatus == DiscoveryFailed }, "discovery failure")
+			waitUntil(t, tt, func() bool {
+				return view.ewsForm.DiscoveryStatus == DiscoveryFailed || view.ewsForm.MailServerError != ""
+			}, "discovery failure")
 			if view.ewsForm.AdvancedOpen != tc.wantOpen {
 				t.Fatalf("AdvancedOpen = %t, want %t", view.ewsForm.AdvancedOpen, tc.wantOpen)
 			}
