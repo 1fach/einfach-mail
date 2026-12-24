@@ -242,3 +242,27 @@ func TestFailedSubmitFocusesTheRowThatSaysWhyAndShowsIt(t *testing.T) {
 		t.Fatalf("the title is scrolled out of view at y = %.0f", title.Y)
 	}
 }
+
+func TestRepeatNumberTakesOnlyWhatTheDomainAccepts(t *testing.T) {
+	h := newHarness(t, domainaccount.FullCalendarCapabilities(), func(h *harness) {
+		h.seedSeriesEvent(domaincalendar.OccurrenceSeriesInstance)
+	})
+	h.openSeriesDialog()
+	h.chooseScopeButton("Entire series")
+
+	for _, tc := range []struct {
+		typed string
+		want  float64
+	}{
+		{"1000", 1},
+		{"999", 999},
+		{"0", 999},
+		{"2", 2},
+		{"abc", 2},
+	} {
+		h.typeInto(ui.RoleTextField, "Every", tc.typed)
+		if got := h.cal.composer.repeat.interval; got != tc.want {
+			t.Fatalf("after typing %q the interval is %v, want %v", tc.typed, got, tc.want)
+		}
+	}
+}

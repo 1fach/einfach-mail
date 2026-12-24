@@ -194,3 +194,26 @@ func TestMonthHidesTheBarsOfAHiddenCalendar(t *testing.T) {
 	h.clickCheckbox("Show Team Releases")
 	h.waitFor("the trip to return", func() bool { return len(h.buttonsNamed("Synthetic trip")) == 1 })
 }
+
+func TestMonthSelectionStaysOnTheCalendarOfTheClickedEventWhenIDsAreShared(t *testing.T) {
+	h := newHarness(t, domainaccount.FullCalendarCapabilities(), func(h *harness) {
+		h.seedCalendars(nil, map[string][]domaincalendar.Occurrence{
+			"":             {h.event("same", "Synthetic alpha", 9*time.Hour)},
+			teamCalendarID: {h.event("same", "Synthetic beta", 10*time.Hour)},
+		})
+	})
+	h.waitSynced()
+	h.waitFor("both events", func() bool { return len(h.cal.events) == 2 })
+	h.switchTo("Month", PeriodMonth)
+	h.waitFor("month events", func() bool {
+		return len(h.buttonsNamed("Synthetic alpha")) == 1 && len(h.buttonsNamed("Synthetic beta")) == 1
+	})
+
+	h.clickButton(h.buttonsNamed("Synthetic alpha")[0].Name)
+	if !h.buttonsNamed("Synthetic alpha")[0].Selected {
+		t.Fatal("the clicked event is not selected")
+	}
+	if h.buttonsNamed("Synthetic beta")[0].Selected {
+		t.Fatal("an event of another calendar with the same ID is selected too")
+	}
+}
