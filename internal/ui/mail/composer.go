@@ -122,6 +122,10 @@ type composerState struct {
 	serverDirty    bool
 	confirmDiscard bool
 
+	// focusSubject starts the focus in Subject, since the message opened with To
+	// already filled.
+	focusSubject bool
+
 	attachments   []SelectedLocalFile
 	attachPicking bool
 	attachErr     string
@@ -172,6 +176,7 @@ func (v *View) openNewComposerTo(address string) {
 	}
 	cs := newComposerState(composerNewMessage, v.nextComposerSession())
 	cs.to.Set(address)
+	cs.focusSubject = strings.TrimSpace(address) != ""
 	v.openComposerState(cs)
 }
 
@@ -556,7 +561,7 @@ func (v *View) buildComposerFormFields(cs *composerState) {
 	disabled := live(v, v.composerFieldsDisabled)
 	draftsEnabled := v.draftWritesSupported()
 	autoFocus := v.composerMayFocus()
-	recipients := func(id, label string, multi bool) {
+	recipients := func(id, label string, multi, focus bool) {
 		ui.Field(label, func() {
 			components.RecipientInput(components.RecipientInputSpec{
 				ID:          fmt.Sprintf("%s-%d", id, cs.session),
@@ -566,18 +571,21 @@ func (v *View) buildComposerFormFields(cs *composerState) {
 				Suggestions: live(v, func() []components.RecipientSuggestion { return v.contactSuggestions }),
 				Multi:       multi,
 				Disabled:    disabled,
-				AutoFocus:   autoFocus,
+				AutoFocus:   focus,
 			})
 		})
 		v.buildContactsNotice()
 	}
-	field := func(id, label, placeholder string, value *ui.Signal[string]) {
+	field := func(id, label, placeholder string, value *ui.Signal[string], focus bool) {
 		ui.Field(label, func() {
-			ui.TextInput(value).
+			input := ui.TextInput(value).
 				Placeholder(placeholder).
 				Key(fmt.Sprintf("%s-%d", id, cs.session)).
 				Label(label).
 				Disabled(disabled)
+			if focus {
+				input.AutoFocus()
+			}
 		})
 	}
 	ui.Form(func() {
@@ -591,10 +599,10 @@ func (v *View) buildComposerFormFields(cs *composerState) {
 		}
 		switch cs.mode {
 		case composerNewMessage:
-			recipients("mail-recipient-input", "To", draftsEnabled)
-			field("mail-cc-input", "Cc", ccBccPlaceholder(draftsEnabled), cs.cc)
-			field("mail-bcc-input", "Bcc", ccBccPlaceholder(draftsEnabled), cs.bcc)
-			field("mail-subject-input", "Subject", "Subject", cs.subject)
+			recipients("mail-recipient-input", "To", draftsEnabled, autoFocus && !cs.focusSubject)
+			field("mail-cc-input", "Cc", ccBccPlaceholder(draftsEnabled), cs.cc, false)
+			field("mail-bcc-input", "Bcc", ccBccPlaceholder(draftsEnabled), cs.bcc, false)
+			field("mail-subject-input", "Subject", "Subject", cs.subject, autoFocus && cs.focusSubject)
 			v.buildComposerAttachmentsSection(cs)
 		case composerReply:
 			buildComposerSourceContext("mail-reply-context",
@@ -606,7 +614,7 @@ func (v *View) buildComposerFormFields(cs *composerState) {
 				"Reply all goes to exactly the recipients shown above.",
 				cs.sourceSubject, cs.hasSourceSubj)
 		case composerForward:
-			recipients("mail-forward-recipient-input", "Forward to", true)
+			recipients("mail-forward-recipient-input", "Forward to", true, autoFocus)
 			buildComposerSourceContext("mail-forward-context",
 				"Forward the original message.",
 				cs.sourceSubject, cs.hasSourceSubj)

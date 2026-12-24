@@ -29,13 +29,13 @@ func TestSortContactsBreaksTiesByAddressThenID(t *testing.T) {
 	contacts := []domainmail.Contact{
 		contact(t, "c", "Sam Example", "same@example.test"),
 		contact(t, "b", "Sam Example", "same@example.test"),
-		contact(t, "a", "sam example", "other@example.test"),
+		contact(t, "z", "sam example", "other@example.test"),
 	}
 	var ids []string
 	for _, c := range sortContacts(contacts) {
 		ids = append(ids, c.ID())
 	}
-	if want := []string{"a", "b", "c"}; !slices.Equal(ids, want) {
+	if want := []string{"z", "b", "c"}; !slices.Equal(ids, want) {
 		t.Fatalf("order = %v, want %v", ids, want)
 	}
 }
@@ -85,6 +85,7 @@ func TestFilterContactsMatchesNameOrAnyAddressIgnoringCase(t *testing.T) {
 		"":             labelsOf(contacts),
 		"   ":          labelsOf(contacts),
 		"CLAIRE":       {"Claire Example"},
+		"PASSWORD":     {"1Password Team"},
 		"elena.alt":    {"Elena Example"},
 		"ALT@EXAMPLE":  {"Elena Example"},
 		"example.test": labelsOf(contacts),

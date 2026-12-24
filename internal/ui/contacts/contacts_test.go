@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"image/color"
 	"slices"
 	"strings"
 	"sync"
@@ -209,16 +210,21 @@ func manyContacts(t *testing.T) []domainmail.Contact {
 func TestJumpScrollsALongListToTheLetter(t *testing.T) {
 	f := newFixture(t, fixtureOptions{contacts: manyContacts(t)})
 	f.loaded(t)
-	if info, ok := option(f.tt, "Z Person 0"); ok && info.Bounds.H > 0 && !info.Offscreen {
-		t.Fatal("the last group is in view before the jump")
-	}
-	f.clickButton(t, "Jump to Z")
-	waitUntil(t, f.tt, func() bool {
-		info, ok := option(f.tt, "Z Person 0")
+	inView := func(name string) bool {
+		info, ok := option(f.tt, name)
 		return ok && info.Bounds.H > 0 && !info.Offscreen
-	}, "the Z group to scroll into view")
-	if f.view.selectedID != "Z0" {
-		t.Errorf("selected = %q, want the first Z contact", f.view.selectedID)
+	}
+	if inView("M Person 0") {
+		t.Fatal("the M group is in view before the jump")
+	}
+	f.clickButton(t, "Jump to M")
+	waitUntil(t, f.tt, func() bool { return inView("M Person 0") }, "the M group to scroll into view")
+	// The M header sits at the top, with at most a sliver of the row before it.
+	if inView("L Person 6") {
+		t.Error("the group before M is still in view, so the jump did not land on the M header")
+	}
+	if f.view.selectedID != "M0" {
+		t.Errorf("selected = %q, want the first M contact", f.view.selectedID)
 	}
 }
 
@@ -275,6 +281,15 @@ func TestSearchFiltersOnTheDeviceByNameOrAnyAddressIgnoringCase(t *testing.T) {
 	f.tt.Key(0, ui.KeyEscape)
 	waitUntil(t, f.tt, func() bool { return len(f.view.shown) == 6 }, "Escape to clear")
 
+	// Only the name has this text, in another case, so the address cannot match.
+	f.tt.Type("PASSWORD")
+	waitUntil(t, f.tt, func() bool { return len(f.view.shown) == 1 }, "filter by a name alone")
+	if got := f.shownLabels(); !slices.Equal(got, []string{"1Password Team"}) {
+		t.Fatalf("name-only filter = %q", got)
+	}
+	f.tt.Key(0, ui.KeyEscape)
+	waitUntil(t, f.tt, func() bool { return len(f.view.shown) == 6 }, "Escape to clear again")
+
 	f.tt.Type("nobody")
 	waitUntil(t, f.tt, func() bool { return f.tt.HasText("No matching contacts") }, "the empty result")
 }
@@ -299,9 +314,9 @@ func TestEveryAddressShowsInProviderOrderWithOnePrimaryAndACopyButton(t *testing
 	if primary.Y < copies[0].Bounds.Y-8 || primary.Y > copies[0].Bounds.Y+copies[0].Bounds.H {
 		t.Errorf("Primary at y=%v is not on the first address row at y=%v", primary.Y, copies[0].Bounds.Y)
 	}
-	for _, c := range copies {
-		if c.Description != "Copy address" {
-			t.Errorf("Copy address tooltip = %q", c.Description)
+	for i, address := range []string{"elena@example.test", "elena.alt@example.test"} {
+		if d := copies[i].Description; !strings.Contains(d, "Copy address") || !strings.Contains(d, address) {
+			t.Errorf("Copy address button %d description = %q, want the tooltip and %q", i, d, address)
 		}
 	}
 	if countText(f.tt, "+1") != 1 {
@@ -585,5 +600,49 @@ func TestFollowAndNavigationContract(t *testing.T) {
 	f := newFixture(t, fixtureOptions{contacts: sampleContacts(t)})
 	if !f.view.CanNavigateAway() {
 		t.Error("CanNavigateAway is false for a read-only view")
+	}
+}
+
+func TestJumpIndexHighlightsTheLetterOfTheSelectedContact(t *testing.T) {
+	f := newFixture(t, fixtureOptions{contacts: sampleContacts(t)})
+	f.loaded(t)
+	// The button's left edge is clear of its glyph.
+	fill := func(letter string) color.RGBA {
+		b := f.button(t, "Jump to "+letter).Bounds
+		return f.tt.Image().RGBAAt(int(b.X)+2, int(b.Y+b.H/2))
+	}
+	plain := fill("Z")
+	highlighted := func(want string) {
+		t.Helper()
+		for _, letter := range []string{"A", "B", "C", "E", "Z"} {
+			if got := fill(letter) != plain; got != (letter == want) {
+				t.Errorf("Jump to %s highlighted = %v, want only %s highlighted", letter, got, want)
+			}
+		}
+	}
+
+	f.clickOption(t, "Elena Example")
+	f.tt.Frame()
+	highlighted("E")
+	f.clickOption(t, "Claire Example")
+	f.tt.Frame()
+	highlighted("C")
+}
+
+func TestLetterHeaderSitsOnTheListBackgroundWithoutABand(t *testing.T) {
+	f := newFixture(t, fixtureOptions{contacts: sampleContacts(t)})
+	f.loaded(t)
+	first, ok := option(f.tt, "adam Example")
+	if !ok {
+		t.Fatalf("no row named adam Example; texts=%q", f.tt.Texts())
+	}
+	// The A header is the row above the first contact. Its right end is clear of
+	// the letter, and the empty list below the last contact shows the list itself.
+	x := int(first.Bounds.X + first.Bounds.W - 8)
+	header := f.tt.Image().RGBAAt(x, int(first.Bounds.Y)-16)
+	last, _ := option(f.tt, "1Password Team")
+	empty := f.tt.Image().RGBAAt(x, int(last.Bounds.Y+last.Bounds.H)+60)
+	if header != empty {
+		t.Errorf("letter header pixel = %v, want the list background %v", header, empty)
 	}
 }

@@ -242,6 +242,14 @@ func (v *View) jump(letter string) {
 	v.scrollTo(i)
 }
 
+// selectedLetter is the letter group of the selected contact, or empty with none.
+func (v *View) selectedLetter() string {
+	if c, ok := v.byID[v.selectedID]; ok && v.selectedID != "" {
+		return bucket(c)
+	}
+	return ""
+}
+
 func (v *View) hasLetter(letter string) bool {
 	return slices.Contains(v.entries, entry{kind: headerEntry, letter: letter})
 }

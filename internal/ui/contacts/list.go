@@ -127,7 +127,7 @@ func (v *View) buildContactList() {
 		list := ui.List(entries, func(e entry) entry { return e }, func(e entry, r ui.ListRow) {
 			r.Element().Role(ui.RoleGroup)
 			if e.kind == headerEntry {
-				components.GroupHeader("contacts-letter-header", components.Fixed(e.letter))
+				v.buildLetterHeader(e.letter)
 				return
 			}
 			v.buildContactRow(e.id)
@@ -137,6 +137,16 @@ func (v *View) buildContactList() {
 			Style(s.Grow(1), s.MinHeight(0), s.Padding(theme.SpaceXS), s.Gap(theme.SpaceXXS))
 		v.scrollOnJump(list)
 	}).Style(s.Grow(1), s.MinHeight(0))
+}
+
+// buildLetterHeader is a bare letter over its group, with no band.
+func (v *View) buildLetterHeader(letter string) {
+	p := theme.Of()
+	ui.Row().Key("contacts-letter-header").
+		Style(s.Width(s.Fill), s.Padding(theme.SpaceM, theme.SpaceM, theme.SpaceXS, theme.SpaceM)).
+		Children(func() {
+			ui.Text(letter).Style(s.FontSize(theme.Caption), s.FontWeight(s.Semibold), s.TextColor(p.TextSubtle), s.SingleLine(true))
+		})
 }
 
 // scrollOnJump scrolls only when a jump asks for it, not when the selection
