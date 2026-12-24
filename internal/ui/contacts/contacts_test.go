@@ -210,16 +210,21 @@ func manyContacts(t *testing.T) []domainmail.Contact {
 func TestJumpScrollsALongListToTheLetter(t *testing.T) {
 	f := newFixture(t, fixtureOptions{contacts: manyContacts(t)})
 	f.loaded(t)
-	if info, ok := option(f.tt, "Z Person 0"); ok && info.Bounds.H > 0 && !info.Offscreen {
-		t.Fatal("the last group is in view before the jump")
-	}
-	f.clickButton(t, "Jump to Z")
-	waitUntil(t, f.tt, func() bool {
-		info, ok := option(f.tt, "Z Person 0")
+	inView := func(name string) bool {
+		info, ok := option(f.tt, name)
 		return ok && info.Bounds.H > 0 && !info.Offscreen
-	}, "the Z group to scroll into view")
-	if f.view.selectedID != "Z0" {
-		t.Errorf("selected = %q, want the first Z contact", f.view.selectedID)
+	}
+	if inView("M Person 0") {
+		t.Fatal("the M group is in view before the jump")
+	}
+	f.clickButton(t, "Jump to M")
+	waitUntil(t, f.tt, func() bool { return inView("M Person 0") }, "the M group to scroll into view")
+	// The M header sits at the top, with at most a sliver of the row before it.
+	if inView("L Person 6") {
+		t.Error("the group before M is still in view, so the jump did not land on the M header")
+	}
+	if f.view.selectedID != "M0" {
+		t.Errorf("selected = %q, want the first M contact", f.view.selectedID)
 	}
 }
 
@@ -275,6 +280,15 @@ func TestSearchFiltersOnTheDeviceByNameOrAnyAddressIgnoringCase(t *testing.T) {
 
 	f.tt.Key(0, ui.KeyEscape)
 	waitUntil(t, f.tt, func() bool { return len(f.view.shown) == 6 }, "Escape to clear")
+
+	// Only the name has this text, in another case, so the address cannot match.
+	f.tt.Type("PASSWORD")
+	waitUntil(t, f.tt, func() bool { return len(f.view.shown) == 1 }, "filter by a name alone")
+	if got := f.shownLabels(); !slices.Equal(got, []string{"1Password Team"}) {
+		t.Fatalf("name-only filter = %q", got)
+	}
+	f.tt.Key(0, ui.KeyEscape)
+	waitUntil(t, f.tt, func() bool { return len(f.view.shown) == 6 }, "Escape to clear again")
 
 	f.tt.Type("nobody")
 	waitUntil(t, f.tt, func() bool { return f.tt.HasText("No matching contacts") }, "the empty result")

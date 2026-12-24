@@ -107,6 +107,8 @@ var textScreens = []textScreen{
 		clicks: []string{"Other", "Monthly product newsletter"}, ready: "In Other"},
 	{name: "address-book", scenario: workspace.PreviewFullAccess, dest: workspace.DestinationAddressBook,
 		ready: "Elena Example"},
+	{name: "address-book-detail", scenario: workspace.PreviewFullAccess, dest: workspace.DestinationAddressBook,
+		clicks: []string{"Elena Example"}, ready: "elena.alt@example.test"},
 	{name: "address-book-unsupported", scenario: workspace.PreviewStandard, dest: workspace.DestinationAddressBook,
 		ready: "Contacts aren't available for this account"},
 }
