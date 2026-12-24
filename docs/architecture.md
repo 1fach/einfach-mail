@@ -18,7 +18,7 @@
 ├── main.go                       # Thin entry point delegating to internal/app
 ├── mygo.json
 ├── scripts/
-│   └── check-linux-local.sh      # Full pure-Go build, vet, boundary, sync, and race gate
+│   └── check-linux-local.sh      # Pure-Go build, vet, boundary, sync, and race gate (race and models only where the change matters)
 ├── resources/
 │   └── icon.png
 ├── docs/
