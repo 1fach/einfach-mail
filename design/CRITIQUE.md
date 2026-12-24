@@ -66,16 +66,13 @@ Autodiscover approvals and the signature
 | Status | A message sits in the card it is about, as one line with a tone glyph: under the account, in the Microsoft 365 card, in the Permissions card, or above Cancel and Connect in the Exchange form. There is no banner above the cards. Text stays primary at 4.5:1. Only the glyph carries the tone. |
 | Work in progress | The control that started it shows a ring and its Cancel. Microsoft 365 sign-in keeps its card with "Connecting to account…" and Cancel. A permission review shows "Waiting for Microsoft in your browser…" and Cancel in the Permissions card. |
 | Saved sign-in | One card holds the reason, Remove saved sign-in in red text and Retry. When the app cannot tell whose sign-in it is, Remove stays hidden. |
-| Safety text | Every safety message the app has stays, including "Signing out removes the saved sign-in and encrypted account cache from this device." under the account and "Autodiscover will contact … first." under Mail server. Approval dialogs set the host in semibold so a lookalike stands out. |
+| Removing data | Sign out and Remove saved sign-in ask first. The question names what leaves this device: the saved sign-in, the local mail and calendar, and the signature. The action is red and Cancel has focus. The question replaces the permanent warning row under the account and the last sentence of the signature help. When an unresolved send blocks signing out, the account card says why and no dialog opens. |
+| Safety text | Every other safety message the app has stays, including "Autodiscover will contact … first." under Mail server. Approval dialogs set the host in semibold so a lookalike stands out. |
 | Signature | A heading, one help line, the text field as the only box, and a normal-width Save at the right. One status line under the field says Saved, the error, or the count from 900 of 1,000 characters. The help text is shorter than the app's and keeps its facts. |
 | Short labels | Review, Retry, Cancel and Save, with the app's longer names kept as accessible names. |
 
-Two screens are for the owner to decide. `settingsSignOutConfirm` is a
-proposal the app does not have: Sign out asks first, the question names
-what is removed, and the warning row under the account goes.
-`settingsRequestedAccess` shows the "Requested access" card as the app
-draws it, and `settingsRequestedAccessInline` folds the same sentence into
-the Microsoft 365 card.
+The "Requested access" card goes. Microsoft shows what sign-in asks for on
+its own consent page, so the card said it twice.
 
 ### Feedback tiers
 

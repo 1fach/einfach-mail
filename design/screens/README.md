@@ -36,21 +36,20 @@ a screen of its own.
   workspace on Accounts: `settingsAccounts` (no account connected, adding an
   Exchange Server account with the #705 form), `settingsAccountsConnected`
   (signed in with full access: the account with Sign out, Permissions and an
-  empty signature), and `settingsRequestedAccess` and
-  `settingsRequestedAccessInline`, two ways to show what Microsoft 365
-  sign-in asks for, for the owner to choose.
+  empty signature).
 - `settings-signed-in.elyx`: `settingsAccountsExchange` (an Exchange Server
   account that can only read, with the access note, while the signature is
   typed), `settingsPermissionReview` (Review pressed), the Permissions card
   while waiting (`permissionStepWaiting`) and after a failed review
   (`permissionStepFailed`), the signature near the limit, saved and too
-  long, and `settingsSignOutConfirm`, a proposal the app does not have.
+  long, and `settingsSignOutConfirm` (Sign out asks first).
 - `settings-account-problems.elyx`: `settingsSignInExpired`,
   `settingsSignInUnverified` (no Remove), `settingsRemovingSignIn`,
   `settingsConnecting` (with Cancel), `settingsConnectionFailed`,
   `settingsSignOutFailed`, `settingsSignOutBlocked` (an unresolved send),
-  `settingsMissingKey`, and the two Autodiscover approvals:
-  `settingsApproveRedirect` and `settingsApproveServer`.
+  `settingsMissingKey`, the two Autodiscover approvals
+  (`settingsApproveRedirect` and `settingsApproveServer`), and
+  `settingsRemoveSignInConfirm` (Remove saved sign-in asks first).
 - `settings-exchange.elyx`: the Exchange Server form with Advanced open
   (`settingsExchangeAdvanced`), an invalid mail server
   (`settingsExchangeInvalid`), a server Autodiscover could not find

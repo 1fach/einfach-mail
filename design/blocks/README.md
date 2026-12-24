@@ -45,10 +45,11 @@ shadow, a 1 px hairline on the edge they share with the next pane.
   44 px title bar.
 - `account-settings.elyx`: the pieces of Settings › Accounts. `accountCard`
   (avatar, name, provider badge, address and Sign out, with optional notice
-  and access rows and the sign-out warning), `permissionsCard` (Review, then
+  and access rows), `permissionsCard` (Review, then
   the disclosure, the waiting row or a failure), `signatureEditor`,
-  `microsoftCard`, `exchangeCard`, `requestedAccessCard`, `restoreCard`
+  `microsoftCard`, `exchangeCard`, `restoreCard`
   (a saved sign-in that could not be restored), `cardNotice` with
   `warningNotice` and `progressNotice`, `cardNote`, `cardActions`,
   `quietPill` / `dangerPill`, a drawn `spinner`, and `confirmDialog` on its
-  own `confirmOverlay`.
+  own `confirmOverlay`, with `removeConfirmOverlay` for Sign out and Remove
+  saved sign-in.
