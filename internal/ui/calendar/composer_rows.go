@@ -171,7 +171,7 @@ func valueLine(key string, content func()) {
 // quietDate is a date as plain text, which a calendar below it changes. The
 // calendar takes the focus as it opens, so Enter or Down, then the arrow keys
 // and Enter, pick a date.
-func quietDate(key, label string, value *ui.Signal[time.Time], changed func()) {
+func quietDate(key, label string, value *ui.Signal[time.Time], changed func()) ui.Element {
 	open := ui.NewSignal(false)
 	trigger := ui.ButtonBase().Key(key).Label(label).Role(ui.RolePopUpButton).Expanded(open).
 		Value(func() string { return dateValueLabel(value.Get()) }).
@@ -196,13 +196,15 @@ func quietDate(key, label string, value *ui.Signal[time.Time], changed func()) {
 		})
 		calendar.Focus()
 	})
+	return trigger
 }
 
 // quietTime is a time of day as plain text.
-func quietTime(key, label string, value *ui.Signal[time.Time], changed func()) {
+func quietTime(key, label string, value *ui.Signal[time.Time], changed func()) ui.Element {
 	clock := ui.TimeInput(value)
 	clock.Key(key).Label(label).Style(components.QuietField()...).Style(s.Gap(0))
 	clock.OnChange(changed)
+	return clock
 }
 
 // quietNumber is a whole number as plain text. What is typed applies as soon
@@ -256,10 +258,11 @@ func quietNumber(key, label string, value *ui.Signal[float64], lo, hi float64, c
 const quietNumberWidth float32 = 40
 
 // quietSelect is a choice from a list as plain text with a caret.
-func quietSelect(key, label string, selected *ui.Signal[string], options func() []string, changed func()) {
+func quietSelect(key, label string, selected *ui.Signal[string], options func() []string, changed func()) ui.Element {
 	picker := ui.Select(selected, options)
 	picker.Key(key).Label(label).Style(components.QuietField()...).Style(s.AlignSelf(s.Start), s.Width(s.Auto))
 	picker.OnChange(changed)
+	return picker
 }
 
 // dateValueLabel writes a date the way the design shows it.

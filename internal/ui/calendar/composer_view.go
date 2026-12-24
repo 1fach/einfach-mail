@@ -38,6 +38,17 @@ func (c *composer) editorShown() *composer {
 // is open, which stands alone over the window.
 func (c *composer) questionOnly() bool { return c.confirmOnLoad && c.confirmDelete }
 
+// submitFromDialog sends the draft, and when it is refused focuses the control
+// of the row that says why, which brings the row into view.
+func (v *View) submitFromDialog() {
+	v.SubmitComposer()
+	if c := v.composer; c != nil {
+		if row := c.invalidRow(); row != rowNone {
+			v.rowFocus.Focus(row)
+		}
+	}
+}
+
 // buildComposer's dialog cannot be dismissed while a write is in flight, as its
 // outcome must be shown.
 func (v *View) buildComposer() {
@@ -332,7 +343,7 @@ func (v *View) buildComposerFields(comp *composer) {
 	v.composerRow(comp, rowTitle, "composer-title-row", "Title", func() {
 		input := ui.TextInputBase(form.subject).Placeholder("Event title")
 		input.Style(s.Grow(1), s.MinWidth(0), s.MinHeight(theme.Length(composerRowHeight)), s.FontSize(theme.Body), s.TextColor(theme.Of().Text))
-		input.Key("composer-title").Label("Title").AutoFocus()
+		v.rowFocus.Target(rowTitle).Bind(input.Key("composer-title").Label("Title").AutoFocus())
 		input.OnChange(store(v, form.subject, &comp.subject))
 	})
 	ui.Show(v.when(comp.showSchedule), func() { v.buildScheduleFields(comp) })
@@ -359,7 +370,7 @@ func (v *View) buildScheduleFields(comp *composer) {
 			valueLine("composer-first-day-line", func() { quietDate("composer-first-day", "First day", form.start, start) })
 		})
 		v.composerRow(comp, rowEnds, "composer-last-day-row", "Last day", func() {
-			valueLine("composer-last-day-line", func() { quietDate("composer-last-day", "Last day", form.end, end) })
+			valueLine("composer-last-day-line", func() { v.rowFocus.Target(rowEnds).Bind(quietDate("composer-last-day", "Last day", form.end, end)) })
 		})
 	}, func() {
 		v.composerRow(comp, rowStarts, "composer-start-row", "Starts", func() {
@@ -371,7 +382,7 @@ func (v *View) buildScheduleFields(comp *composer) {
 		v.composerRow(comp, rowEnds, "composer-end-row", "Ends", func() {
 			valueLine("composer-end-line", func() {
 				quietDate("composer-end-date", "Ends date", form.end, end)
-				quietTime("composer-end-time", "Ends time", form.end, end)
+				v.rowFocus.Target(rowEnds).Bind(quietTime("composer-end-time", "Ends time", form.end, end))
 				zone := live(v, func() string {
 					if comp.scope == scopeSeries {
 						return comp.seriesZoneLabel
@@ -393,7 +404,7 @@ func (v *View) buildReminderField(comp *composer) {
 		}
 		form := comp.form()
 		valueLine("composer-reminder-line", func() {
-			quietSelect("composer-reminder", "Reminder", form.reminder, comp.reminderOptions, store(v, form.reminder, &comp.reminderChoice))
+			v.rowFocus.Target(rowReminder).Bind(quietSelect("composer-reminder", "Reminder", form.reminder, comp.reminderOptions, store(v, form.reminder, &comp.reminderChoice)))
 		})
 	})
 }
@@ -420,7 +431,7 @@ func (v *View) buildOnlineMeetingField(comp *composer) {
 		}
 		form := comp.form()
 		valueLine("composer-meeting-line", func() {
-			ui.Switch(form.meetingOn, "").Key("composer-online-meeting").Label("Online meeting").
+			v.rowFocus.Target(rowMeeting).Bind(ui.Switch(form.meetingOn, "").Key("composer-online-meeting").Label("Online meeting")).
 				Disabled(v.when(func() bool { return !comp.canToggleMeeting() })).
 				OnChange(store(v, form.meetingOn, &comp.meetingOn))
 			ui.Show(v.when(func() bool { return comp.meetingNote() != "" }), func() {
@@ -461,7 +472,7 @@ func (v *View) buildComposerButtons(comp *composer) {
 			ui.Show(v.when(func() bool { _, ok := comp.submitLabel(); return ok }), func() {
 				label := live(v, func() string { label, _ := comp.submitLabel(); return label })
 				ui.PrimaryButton(label).Key("composer-submit").Style(components.CommandButton(true)...).
-					Disabled(v.when(func() bool { return !comp.canSubmit(v.capabilities()) })).OnClick(v.SubmitComposer)
+					Disabled(v.when(func() bool { return !comp.canSubmit(v.capabilities()) })).OnClick(v.submitFromDialog)
 			})
 		})
 	})

@@ -218,3 +218,27 @@ func TestDatePickerOpensOnEnterOrDownAndTheArrowKeysPick(t *testing.T) {
 		})
 	}
 }
+
+func TestFailedSubmitFocusesTheRowThatSaysWhyAndShowsIt(t *testing.T) {
+	account := domainaccount.NewCapabilities(domainaccount.FullMailCapabilities(), domainaccount.FullCalendarCapabilities()).WithWritePermissionReview()
+	h := newHarnessSized(t, regionDE, account, 1400, 480, ui.TesterOptions{}, nil)
+	h.waitSynced()
+	h.click("New event")
+	h.waitMeetingSupport(meetingSupportAllowed)
+	// The last control of the form scrolls it to the bottom, away from the title.
+	if err := h.tt.Focus("Attendee email address"); err != nil {
+		t.Fatal(err)
+	}
+	if h.tt.Focused("Title") {
+		t.Fatal("the title still has the focus")
+	}
+
+	h.click("Create event")
+	h.waitFor("message", func() bool { return h.tt.HasText("Enter an event title.") })
+	if !h.tt.Focused("Title") {
+		t.Fatal("a refused submit did not focus the title")
+	}
+	if title := h.mustHave(ui.RoleTextField, "Title").Bounds; title.Y < 0 {
+		t.Fatalf("the title is scrolled out of view at y = %.0f", title.Y)
+	}
+}

@@ -121,6 +121,8 @@ type View struct {
 	composer        *composer
 	responder       *responder
 	composerShown   *ui.Signal[*composer]
+	// rowFocus holds the control of each editor row that a failed submit focuses.
+	rowFocus components.FocusGroup[composerFieldRow]
 	// confirmDelete and confirmInvites open the questions before those writes.
 	confirmDelete, confirmInvites *ui.Signal[bool]
 	responderShown                *ui.Signal[*responder]

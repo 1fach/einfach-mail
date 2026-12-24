@@ -276,7 +276,7 @@ func (v *View) buildRepeatFields(comp *composer) {
 	ui.Show(v.when(comp.repeatEditable), func() {
 		v.composerRow(comp, rowRepeat, "event-repeat-row", "Repeat", func() {
 			valueLine("event-repeat-line", func() {
-				quietSelect("event-repeat", "Repeat", inputs.choice, comp.repeatChoices, store(v, inputs.choice, &form.choice))
+				v.rowFocus.Target(rowRepeat).Bind(quietSelect("event-repeat", "Repeat", inputs.choice, comp.repeatChoices, store(v, inputs.choice, &form.choice)))
 			})
 		})
 		ui.Show(v.when(func() bool { return form.repeats() }), func() { v.buildRepeatRule(comp) })
@@ -299,7 +299,10 @@ func (v *View) buildRepeatRule(comp *composer) {
 			v.composerRow(comp, rowOn, "event-repeat-days-row", "On", func() {
 				ui.Row().Key("event-repeat-days").Style(s.Wrap(true), s.Gap(theme.SpaceS), s.MinHeight(theme.Length(composerRowHeight)), s.Align(s.Center)).Children(func() {
 					for day, name := range weekdayAbbreviations {
-						weekdayPill(name, inputs.days[day], store(v, inputs.days[day], &form.days[day]))
+						pill := weekdayPill(name, inputs.days[day], store(v, inputs.days[day], &form.days[day]))
+						if day == int(form.firstDay) {
+							v.rowFocus.Target(rowOn).Bind(pill)
+						}
 					}
 				})
 			})
@@ -311,7 +314,7 @@ func (v *View) buildRepeatRule(comp *composer) {
 	})
 	v.composerRow(comp, rowUntil, "event-repeat-until-row", "Until", func() {
 		valueLine("event-repeat-until", func() {
-			quietSelect("event-repeat-ends", "Until", inputs.ends, func() []string { return repeatEnds }, store(v, inputs.ends, &form.ends))
+			v.rowFocus.Target(rowUntil).Bind(quietSelect("event-repeat-ends", "Until", inputs.ends, func() []string { return repeatEnds }, store(v, inputs.ends, &form.ends)))
 			ends := components.Derive(&v.rev, func() string { return form.ends })
 			ui.DynamicOn(ends.Get, func(ends string) {
 				switch ends {
@@ -329,9 +332,9 @@ func (v *View) buildRepeatRule(comp *composer) {
 }
 
 // weekdayPill is a day of the week that is on or off.
-func weekdayPill(name string, on *ui.Signal[bool], changed func()) {
+func weekdayPill(name string, on *ui.Signal[bool], changed func()) ui.Element {
 	p := theme.Of()
-	ui.CheckboxBase(on).Key("event-repeat-day-"+strings.ToLower(name)).Label(name).OnChange(changed).
+	return ui.CheckboxBase(on).Key("event-repeat-day-"+strings.ToLower(name)).Label(name).OnChange(changed).
 		Style(
 			s.Height(theme.Length(composerRowHeight)), s.Padding(0, 10), s.Align(s.Center), s.Justify(s.Center),
 			s.FontSize(theme.Label), s.TextColor(p.Text), s.Radius(theme.RadiusXS), s.BorderWidth(1), s.BorderColor(p.HairlineStrong),
@@ -344,7 +347,7 @@ func weekdayPill(name string, on *ui.Signal[bool], changed func()) {
 func (v *View) buildDayMode(comp *composer, key string, value *ui.Signal[string], field *string) {
 	v.composerRow(comp, rowOn, key+"-row", "On", func() {
 		valueLine(key+"-line", func() {
-			quietSelect(key, "On", value, func() []string { return repeatDayModes }, store(v, value, field))
+			v.rowFocus.Target(rowOn).Bind(quietSelect(key, "On", value, func() []string { return repeatDayModes }, store(v, value, field)))
 		})
 	})
 }
