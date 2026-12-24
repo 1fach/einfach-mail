@@ -14,8 +14,13 @@ import (
 
 const (
 	contactRowHeight float32 = 56
-	searchHeight     float32 = 32
+	searchHeight     float32 = 36
+	searchEndPad     float32 = 6
 	clearButtonSize  float32 = 24
+	// contactRowRadius rounds a contact row, as it does a message row.
+	contactRowRadius float32 = 10
+	// moreBoxSize is the box of the count of further addresses.
+	moreBoxSize float32 = 20
 )
 
 // buildListPane is the list of contacts under its search header. It has its own
@@ -84,13 +89,13 @@ func (v *View) buildSearch() {
 		Role(ui.RoleSearch).
 		Label(searchLabel).
 		Children(func() {
-			ui.Icon(icons.Search).Style(s.FontSize(theme.Body), s.TextColor(p.TextMuted))
+			ui.Icon(icons.Search).Style(s.FontSize(theme.Length(theme.IconS)), s.NoShrink(true), s.TextColor(p.TextSubtle))
 			field = ui.TextInputBase(v.search).
 				Placeholder(searchLabel).
 				OnChange(v.act(v.setQuery))
 			field.Key("contacts-search-field").
 				Label(searchLabel).
-				Style(s.Grow(1), s.MinWidth(0))
+				Style(s.Grow(1), s.MinWidth(0), s.FontSize(theme.Label))
 			field.OnShortcut(0, ui.KeyEscape, v.act(v.clearSearch))
 			ui.Show(hasText, func() {
 				ui.ButtonBase().Key("contacts-search-clear").
@@ -109,8 +114,8 @@ func (v *View) buildSearch() {
 		})
 	// The border follows the field, which is made by now.
 	pill.Style(
-		s.Grow(1), s.MinWidth(0), s.Height(theme.Length(searchHeight)), s.Align(s.Center), s.Gap(theme.SpaceXS),
-		s.Padding(0, theme.SpaceM, 0, theme.SpaceM), s.Background(p.Input), s.BorderWidth(1), s.BorderColor(border),
+		s.Grow(1), s.MinWidth(0), s.Height(theme.Length(searchHeight)), s.Align(s.Center), s.Gap(theme.SpaceS),
+		s.Padding(0, searchEndPad, 0, theme.SpaceM), s.Background(p.Input), s.BorderWidth(1), s.BorderColor(border),
 		s.Radius(theme.RadiusPill),
 	)
 }
@@ -134,7 +139,7 @@ func (v *View) buildContactList() {
 		}).
 			EstimatedRowHeight(contactRowHeight).
 			Role(ui.RoleGroup).
-			Style(s.Grow(1), s.MinHeight(0), s.Padding(theme.SpaceXS), s.Gap(theme.SpaceXXS))
+			Style(s.Grow(1), s.MinHeight(0), s.Padding(0, theme.SpaceS, theme.SpaceS, theme.SpaceS), s.Gap(1))
 		v.scrollOnJump(list)
 	}).Style(s.Grow(1), s.MinHeight(0))
 }
@@ -160,11 +165,13 @@ func (v *View) scrollOnJump(list *ui.ListElement[entry, entry]) {
 func (v *View) buildContactRow(id string) {
 	selected := live(v, func() bool { return v.selectedID == id })
 	opt := components.ListOption(components.ListOptionSpec{
-		ID:       id,
-		Label:    live(v, func() string { return label(v.contact(id)) }),
-		Index:    live(v, func() int { return v.places[id] }),
-		Count:    live(v, func() int { return len(v.shown) }),
-		Selected: selected,
+		ID:          id,
+		Label:       live(v, func() string { return label(v.contact(id)) }),
+		Index:       live(v, func() int { return v.places[id] }),
+		Count:       live(v, func() int { return len(v.shown) }),
+		Selected:    selected,
+		Radius:      contactRowRadius,
+		SelectedRim: true,
 		TabStop: live(v, func() bool {
 			return v.selectedID == id || (v.selectedID == "" && v.places[id] == 0)
 		}),
@@ -180,8 +187,8 @@ func (v *View) buildContactRow(id string) {
 
 func (v *View) buildContactRowBody(id string) {
 	p := theme.Of()
-	size := theme.Length(theme.AvatarMedium)
 	name := live(v, func() string { return label(v.contact(id)) })
+	selected := live(v, func() bool { return v.selectedID == id })
 	extra := func() string {
 		if n := len(v.contact(id).Addresses()) - 1; n > 0 {
 			return fmt.Sprintf("+%d", n)
@@ -189,16 +196,23 @@ func (v *View) buildContactRowBody(id string) {
 		return ""
 	}
 	ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Align(s.Center), s.Gap(theme.SpaceM)).Children(func() {
-		ui.Avatar(label(v.contact(id)), nil).Style(s.Width(size), s.Height(size))
+		components.Avatar(label(v.contact(id)), theme.AvatarMedium)
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(theme.SpaceXXS)).Children(func() {
-			ui.Row().Style(s.Align(s.Center), s.Gap(theme.SpaceS)).Children(func() {
-				ui.Text(name).Style(s.SingleLine(true), s.Grow(1), s.MinWidth(0), s.FontWeight(s.Bold))
-				ui.Show(live(v, func() bool { return extra() != "" }), func() {
-					ui.Badge(live(v, extra)).Style(s.TextColor(p.TextMuted))
-				})
-			})
+			ui.Text(name).Style(
+				s.SingleLine(true), s.MinWidth(0), s.FontWeight(s.Medium), s.When(selected, s.FontWeight(s.Semibold)))
 			ui.Text(live(v, func() string { return subtitle(v.contact(id)) })).
-				Style(s.FontSize(theme.Caption), s.TextColor(p.TextMuted), s.SingleLine(true))
+				Style(s.FontSize(theme.Caption), s.TextColor(p.TextSubtle), s.SingleLine(true))
+		})
+		ui.Show(live(v, func() bool { return extra() != "" }), func() {
+			ui.Row().Key("contact-more").
+				Style(
+					s.MinWidth(theme.Length(moreBoxSize)), s.Height(theme.Length(moreBoxSize)), s.NoShrink(true),
+					s.Padding(0, theme.SpaceS-2), s.Margin(0, theme.SpaceS, 0, 0), s.Align(s.Center), s.Justify(s.Center),
+				).
+				Children(func() {
+					ui.Text(live(v, extra)).
+						Style(s.FontSize(theme.Caption), s.FontWeight(s.Medium), s.TextColor(p.TextSubtle), s.SingleLine(true))
+				})
 		})
 	})
 }
@@ -211,7 +225,11 @@ func (v *View) buildContactMenu(m *ui.Menu, id string) {
 		return
 	}
 	if v.canCompose() {
-		m.Item(newMailLabel).ID("contact-new-mail").OnClick(func() { v.compose(address) })
+		components.MenuItem(m, components.MenuItemSpec{
+			Label: newMailLabel, Icon: icons.Compose, OnClick: func() { v.compose(address) },
+		}).ID("contact-new-mail")
 	}
-	m.Item(copyMenuLabel).ID("contact-copy-address").OnClick(func() { v.copyAddress(address) })
+	components.MenuItem(m, components.MenuItemSpec{
+		Label: copyMenuLabel, Icon: icons.Copy, OnClick: func() { v.copyAddress(address) },
+	}).ID("contact-copy-address")
 }
