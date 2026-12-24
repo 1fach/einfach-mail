@@ -34,8 +34,27 @@ a screen of its own.
   reads.
 - `settings-accounts.elyx`: the Settings dialog over the dimmed Mail
   workspace on Accounts: `settingsAccounts` (no account connected, adding an
-  Exchange Server account with the #705 form) and `settingsAccountsConnected`
-  (signed in, with Sign out).
+  Exchange Server account with the #705 form), `settingsAccountsConnected`
+  (signed in with full access: the account with Sign out, Permissions and an
+  empty signature).
+- `settings-signed-in.elyx`: `settingsAccountsExchange` (an Exchange Server
+  account that can only read, with the access note, while the signature is
+  typed), `settingsPermissionReview` (Review pressed), the Permissions card
+  while waiting (`permissionStepWaiting`) and after a failed review
+  (`permissionStepFailed`), the signature near the limit, saved and too
+  long, and `settingsSignOutConfirm` (Sign out asks first).
+- `settings-account-problems.elyx`: `settingsSignInExpired`,
+  `settingsSignInUnverified` (no Remove), `settingsRemovingSignIn`,
+  `settingsConnecting` (with Cancel), `settingsConnectionFailed`,
+  `settingsSignOutFailed`, `settingsSignOutBlocked` (an unresolved send),
+  `settingsMissingKey`, the two Autodiscover approvals
+  (`settingsApproveRedirect` and `settingsApproveServer`), and
+  `settingsRemoveSignInConfirm` (Remove saved sign-in asks first).
+- `settings-exchange.elyx`: the Exchange Server form with Advanced open
+  (`settingsExchangeAdvanced`), an invalid mail server
+  (`settingsExchangeInvalid`), a server Autodiscover could not find
+  (`settingsExchangeNotFound`) and a sign-in the server refused
+  (`settingsExchangeDenied`).
 - `settings-preferences.elyx`: the same dialog on its other sections:
   `settingsAppearance` (System, Light and Dark window previews),
   `settingsNotifications` (Private, Sender and subject, Off) and
