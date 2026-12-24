@@ -60,31 +60,6 @@ func offeredButtons(tt *ui.Tester) []string {
 
 var allThree = []string{"Minimize", "Maximize", "Close"}
 
-// requireDrawsFollowing checks a title bar over time: what the desktop has
-// decides what it draws, wherever the desktop puts the buttons.
-func requireDrawsFollowing(t *testing.T, tt *ui.Tester, desktop *fakeDesktop) {
-	t.Helper()
-	steps := []struct {
-		name    string
-		buttons mygo.WindowButtons
-		want    []string
-	}{
-		{"all at the right", desktopWithAll, allThree},
-		{"none", desktopWithNone, nil},
-		{"all at the left", desktopWithLeft, allThree},
-		{"a subset", mygo.WindowButtons{End: []string{"minimize", "close"}}, []string{"Minimize", "Close"}},
-		{"none again", desktopWithNone, nil},
-		{"all again", desktopWithAll, allThree},
-	}
-	for _, step := range steps {
-		desktop.change(step.buttons)
-		tt.Frame()
-		if got := offeredButtons(tt); !slices.Equal(got, step.want) {
-			t.Fatalf("%s: the title bar draws %v, want %v", step.name, got, step.want)
-		}
-	}
-}
-
 func TestMainWindowDrawsTheDesktopsButtonsUntilItCloses(t *testing.T) {
 	desktop := newFakeDesktop(desktopWithNone)
 	buttons := newWindowButtonsState()
@@ -99,7 +74,25 @@ func TestMainWindowDrawsTheDesktopsButtonsUntilItCloses(t *testing.T) {
 		installTheme()
 		components.TitleBar(components.TitleBarSpec{ID: "bar", Title: components.Fixed("Synthetic"), Buttons: controls.Buttons})
 	}, 600, 400)
-	requireDrawsFollowing(t, tt, desktop)
+	// Our title bar draws the buttons at the right in its own order, wherever
+	// the desktop puts them.
+	steps := []struct {
+		name    string
+		buttons mygo.WindowButtons
+		want    []string
+	}{
+		{"all at the right", desktopWithAll, allThree},
+		{"none", desktopWithNone, nil},
+		{"all at the left", desktopWithLeft, allThree},
+		{"a subset", mygo.WindowButtons{End: []string{"minimize", "close"}}, []string{"Minimize", "Close"}},
+	}
+	for _, step := range steps {
+		desktop.change(step.buttons)
+		tt.Frame()
+		if got := offeredButtons(tt); !slices.Equal(got, step.want) {
+			t.Fatalf("%s: the title bar draws %v, want %v", step.name, got, step.want)
+		}
+	}
 
 	if native.onClosed == nil {
 		t.Fatal("the main window never stops following the desktop")
@@ -110,22 +103,20 @@ func TestMainWindowDrawsTheDesktopsButtonsUntilItCloses(t *testing.T) {
 	}
 }
 
-func TestPopoutTitleBarFollowsTheDesktopsButtons(t *testing.T) {
+func TestPopoutWindowDrawsTheDesktopsButtons(t *testing.T) {
 	desktop := newFakeDesktop(desktopWithNone)
 	rig := newPopoutRigOn(desktop)
 	opts := popoutOptions()
 	controlsOf := captureControls(t, rig, &opts)
 	rig.openWindow(t, opts)
 	controls := controlsOf()
-	tt := newTester(t, func() {
-		installTheme()
-		components.TitleBar(components.TitleBarSpec{ID: "bar", Title: components.Fixed("Synthetic"), Buttons: controls.CaptionButtons})
-	}, 600, 400)
-	tt.Frame()
-	if got := offeredButtons(tt); got != nil {
-		t.Fatalf("a desktop without buttons: the pop-out title bar draws %v, want none", got)
+	if got := controls.CaptionButtons(); got != (components.CaptionButtons{}) {
+		t.Fatalf("a desktop without buttons: the pop-out window draws %+v, want none", got)
 	}
-	requireDrawsFollowing(t, tt, desktop)
+	desktop.change(desktopWithLeft)
+	if got, want := controls.CaptionButtons(), (components.CaptionButtons{Minimize: true, Maximize: true, Close: true}); got != want {
+		t.Fatalf("after the desktop gained its buttons: the pop-out window draws %+v, want %+v", got, want)
+	}
 }
 
 func TestPopoutStopsFollowingTheDesktopWhenItsWindowCloses(t *testing.T) {

@@ -1,23 +1,20 @@
 package app
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
 	appmail "einfach-mail/internal/application/mail"
 	domainmail "einfach-mail/internal/domain/mail"
+	"einfach-mail/internal/ui/theme"
 )
 
-func TestHTMLOuterBackgroundIsThePaneColor(t *testing.T) {
-	for _, tc := range []struct {
-		dark bool
-		want string
-	}{
-		{false, "#FFFFFF"},
-		{true, "#1F2125"},
-	} {
-		if got := htmlOuterBackgroundHex(tc.dark); got != tc.want {
-			t.Errorf("htmlOuterBackgroundHex(%v) = %s, want %s", tc.dark, got, tc.want)
+func TestHTMLOuterBackgroundIsTheCardColorOfEachAppearance(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		card := theme.For(dark).Card
+		if got, want := htmlOuterBackgroundHex(dark), fmt.Sprintf("#%02X%02X%02X", card.R, card.G, card.B); got != want {
+			t.Errorf("dark=%v: the web view background is %s, want the card color %s", dark, got, want)
 		}
 	}
 }
