@@ -60,7 +60,7 @@ export searchPill = frame {
 
 // Mode switch: a pill track with a raised pill on the chosen segment. Used
 // where the choice changes how the same content is shown (calendar period,
-// composer format, Exchange authentication).
+// Exchange authentication).
 @variants(selectedSegment)
 export segment = frame {
   left: 0px,

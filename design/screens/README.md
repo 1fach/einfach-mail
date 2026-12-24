@@ -10,6 +10,12 @@ a screen of its own.
   wider reading pane), `mailComposerInline` (composer in the reading pane's
   slot), `mailComposerBcc` (the same composer with its Bcc row open),
   `composeWindow` (the composer popped out into a 960×760 window),
+  `mailComposerSelection` (text selected, with the format popup),
+  `mailComposerToolbar` (Aa open, with the full toolbar),
+  `mailComposerLink` (editing a link), `mailComposerMenu` (the text's
+  right-click menu) and `mailComposerEmpty` (an empty new message, so no
+  draft note and Save draft enabled). `mailComposerInline` is the writing
+  state.
   `mailLinkHover` (a body link's destination previewed in a frosted pill at
   the pane's bottom-left) and `mailLinksOpen` (the `Links` popover open after
   a click, with a long URL's row hovered and no status pill) and
@@ -47,14 +53,6 @@ a screen of its own.
   Folder moved pill bottom-center over Mail) and `mailFeedbackRecovery`
   (an uncertain send: the amber recovery banner pinned at the top of the
   reading pane, with Reply, Reply all and Forward disabled).
-- `composer-editor-options.elyx`: three proposals for the composer's text
-  editor, none with a Plain text / Rich text switch. A is a selection popup
-  (`optionAWriting`, `optionAFormatting`). B is a toolbar floating inside the
-  page (`optionBWriting`, `optionBFormatting`). C has both, with the toolbar
-  behind Aa (`optionCWriting`, `optionCFormatting`, `optionCToolbar`). C is
-  also drawn as `recommendedEmpty`, `recommendedLink`, `recommendedMenu` and
-  `recommendedWindow`. Not chosen yet, so the other screens keep today's
-  format row.
 - `overview.elyx`: the four destinations linked from the app rail (the
   Settings dialog's × leads back to Mail), the inline
   composer linked to the popped-out window by Pop out and Dock back, the

@@ -4,6 +4,7 @@ import "design/tokens/typography.elyx" as typo
 import "design/components/button.elyx" as buttons
 import "design/components/controls.elyx" as controls
 import "internal/ui/icons/assets/x.svg" as removeGlyph
+import "design/assets/icons/check.svg" as checkGlyph
 import "design/assets/icons/open-external.svg" as popOutGlyph
 import "internal/ui/icons/assets/paperclip.svg" as attachGlyph
 import "internal/ui/icons/assets/paper-plane-tilt.svg" as sendGlyph
@@ -16,10 +17,12 @@ import "design/assets/icons/list-bullets.svg" as bulletsGlyph
 import "design/assets/icons/list-numbers.svg" as numbersGlyph
 import "design/assets/icons/quotes.svg" as quoteGlyph
 import "design/assets/icons/link.svg" as linkGlyph
+import "design/assets/icons/text-h.svg" as headingGlyph
+import "design/components/context-menu.elyx" as menus
 
 // Composer surface. Inline it takes the reading pane's slot; popped out it fills
-// its own window. Rich text is on, with Bold and Link active for the current
-// selection.
+// its own window. The text starts right under Subject. Formatting stays out of
+// sight: a popup on selection, and the full toolbar behind Aa in the footer.
 export composerPane = frame {
   meta: {code: "internal/ui/mail/composer.go"},
   left: 0px,
@@ -36,7 +39,6 @@ export composerPane = frame {
     ccField,
     bccField,
     subjectField,
-    formatRow,
     editor,
     attachments,
     composerFooter
@@ -356,163 +358,216 @@ export composerPane = frame {
     }
   }
 
-  formatRow = frame {
+  editor = frame {
+    doc: "The page right under Subject. Text keeps a 600 px column, about 75 characters, at 15 px on a 1.6 line height, 12 px between paragraphs. The 64 px bottom padding lets the last line scroll above the toolbar. Typing - , 1. or > at the start of a line makes a list or a quote, and # a heading. A message with no formatting is sent as plain text.",
     meta: {code: "internal/ui/mail/composer_richtext.go"},
     width: 100%,
-    layout: {stack: {align-items: .center, item-gap: metrics.lengths.space-3}},
-    padding: [10px, metrics.lengths.space-6],
-    children: [formatSwitch, formattingBar],
-
-    formatSwitch = frame : controls.segmentedControl {
-      @with-variant(controls.selectedSegment)
-      secondSegment {}
-
-      @with-variant(controls.segment)
-      firstSegment {}
-    }
-
-    formattingBar = frame {
-      height: 34px,
-      layout: {stack: {align-items: .center, item-gap: 2px}},
-      fill: palette.colors.glass-pill,
-      border: palette.colors.glass-pill-rim,
-      shadow: {
-        drop-shadow: {
-          color: palette.colors.shadow-ambient,
-          offset: point(0px, 2px),
-          blur-radius: 8px
-        }
-      },
-      filter: {type: .background-blur, radius: 24px, saturation: 1.6},
-      corner-radius: metrics.lengths.radius-pill,
-      padding: [0px, 3px],
-      children: [
-        boldButton,
-        italicButton,
-        underlineButton,
-        strikeButton,
-        codeButton,
-        bulletsButton,
-        numbersButton,
-        quoteButton,
-        linkButton
-      ],
-
-      boldButton = frame : buttons.iconButton {
-        fill[0].color: palette.colors.selected,
-        fill[0].opacity: 1,
-
-        glyph {
-          fill[0].color: palette.colors.accent,
-          width: 16px,
-          height: 16px,
-          contents: boldGlyph
-        }
-      }
-
-      italicButton = frame : buttons.iconButton {
-        glyph {
-          width: 16px,
-          height: 16px,
-          contents: italicGlyph
-        }
-      }
-
-      underlineButton = frame : buttons.iconButton {
-        glyph {
-          width: 16px,
-          height: 16px,
-          contents: underlineGlyph
-        }
-      }
-
-      strikeButton = frame : buttons.iconButton {
-        glyph {
-          width: 16px,
-          height: 16px,
-          contents: strikeGlyph
-        }
-      }
-
-      codeButton = frame : buttons.iconButton {
-        glyph {
-          width: 16px,
-          height: 16px,
-          contents: codeGlyph
-        }
-      }
-
-      bulletsButton = frame : buttons.iconButton {
-        glyph {
-          width: 16px,
-          height: 16px,
-          contents: bulletsGlyph
-        }
-      }
-
-      numbersButton = frame : buttons.iconButton {
-        glyph {
-          width: 16px,
-          height: 16px,
-          contents: numbersGlyph
-        }
-      }
-
-      quoteButton = frame : buttons.iconButton {
-        glyph {
-          width: 16px,
-          height: 16px,
-          contents: quoteGlyph
-        }
-      }
-
-      linkButton = frame : buttons.iconButton {
-        fill[0].color: palette.colors.selected,
-        fill[0].opacity: 1,
-
-        glyph {
-          fill[0].color: palette.colors.accent,
-          width: 16px,
-          height: 16px,
-          contents: linkGlyph
-        }
-      }
-    }
-  }
-
-  editor = frame {
-    width: 100%,
-    height: 436px,
+    height: 490px,
     layout: {stack: {direction: .column, item-gap: metrics.lengths.space-3}},
     fill: palette.colors.surface-card,
-    border: {color: palette.colors.hairline, sides: [.top, .bottom]},
-    padding: [metrics.lengths.space-5, metrics.lengths.space-6],
-    children: [editorGreeting, editorParagraph, editorSignoff],
+    overflow: .clip,
+    padding: [metrics.lengths.space-5, metrics.lengths.space-6, 64px],
+    children: [
+      greeting,
+      opening,
+      asksLead,
+      asks,
+      quoted,
+      closingLine,
+      signoff,
+      selectionPopup,
+      formatToolbar,
+      linkEditor
+    ],
 
-    editorGreeting = text {
+    greeting = text {
+      width: 600px,
       fill: palette.colors.text-primary,
       contents: "Hi Marcus,",
       font-size: typo.typeScale.body-large,
       line-height: typo.typeScale.line-reading
     }
 
-    editorParagraph = text {
-      width: 100%,
+    opening = text {
+      width: 600px,
       fill: palette.colors.text-primary,
       subrange: [
-        {range: [75, 89], underline: .single, fill: palette.colors.accent-text},
-        {range: [103, 112], font-style: "SemiBold"}
+        {range: [35, 49], underline: .single, fill: palette.colors.accent-text},
+        {range: [91, 100], font-style: "SemiBold"}
       ],
-      contents: "Thanks for the draft. I left comments on the budget section and linked the planning notes for context. Headcount looks right to me.",
+      contents: "Thanks for the draft. I linked the planning notes and left comments on the budget section. Headcount looks right to me.",
       font-size: typo.typeScale.body-large,
       line-height: typo.typeScale.line-reading
     }
 
-    editorSignoff = text {
+    asksLead = text {
+      width: 600px,
+      fill: palette.colors.text-primary,
+      contents: "Before we send it to finance, could we settle three things?",
+      font-size: typo.typeScale.body-large,
+      line-height: typo.typeScale.line-reading
+    }
+
+    asks = frame {
+      doc: "A list item hangs its text 24 px in, after the marker.",
+      width: 600px,
+      layout: {stack: {direction: .column, item-gap: metrics.lengths.space-1}},
+      children: [firstAsk, secondAsk, thirdAsk],
+
+      firstAsk = frame {
+        width: 100%,
+        layout: {stack: {}},
+        children: [firstMarker, firstText],
+
+        firstMarker = text {
+          width: 24px,
+          fill: palette.colors.text-subtle,
+          contents: "1.",
+          font-size: typo.typeScale.body-large,
+          line-height: typo.typeScale.line-reading
+        }
+
+        firstText = text {
+          width: 576px,
+          fill: palette.colors.text-primary,
+          contents: "The vendor shortlist, so finance can book the reviews",
+          font-size: typo.typeScale.body-large,
+          line-height: typo.typeScale.line-reading
+        }
+      }
+
+      secondAsk = frame {
+        width: 100%,
+        layout: {stack: {}},
+        children: [secondMarker, secondText],
+
+        secondMarker = text {
+          width: 24px,
+          fill: palette.colors.text-subtle,
+          contents: "2.",
+          font-size: typo.typeScale.body-large,
+          line-height: typo.typeScale.line-reading
+        }
+
+        secondText = text {
+          width: 576px,
+          fill: palette.colors.text-primary,
+          subrange: {range: [30, 40], font-style: "Italic"},
+          contents: "Travel for the offsite, still not booked",
+          font-size: typo.typeScale.body-large,
+          line-height: typo.typeScale.line-reading
+        }
+      }
+
+      thirdAsk = frame {
+        width: 100%,
+        layout: {stack: {}},
+        children: [thirdMarker, thirdText],
+
+        thirdMarker = text {
+          width: 24px,
+          fill: palette.colors.text-subtle,
+          contents: "3.",
+          font-size: typo.typeScale.body-large,
+          line-height: typo.typeScale.line-reading
+        }
+
+        thirdText = text {
+          width: 576px,
+          fill: palette.colors.text-primary,
+          subrange: {
+            range: [26, 35],
+            font-size: 14,
+            font-family: "Adwaita Mono",
+            fill: palette.colors.text-muted
+          },
+          contents: "The tab name, which stays budget-q4 so the links hold",
+          font-size: typo.typeScale.body-large,
+          line-height: typo.typeScale.line-reading
+        }
+      }
+    }
+
+    quoted = frame {
+      doc: "Quote: a 3 px rule and muted text, no box.",
+      width: 600px,
+      layout: {stack: {direction: .column}},
+      border: {color: palette.colors.hairline-strong, width: 3px, sides: .left},
+      padding: [0px, 0px, 0px, 14px],
+      children: quotedText,
+
+      quotedText = text {
+        width: 100%,
+        fill: palette.colors.text-muted,
+        contents: "Thursday suits the team better, so I moved the sync to the afternoon.",
+        font-size: typo.typeScale.body-large,
+        line-height: typo.typeScale.line-reading
+      }
+    }
+
+    // A one-line paragraph drawn as runs, so a selection can sit behind the
+    // middle run.
+    closingLine = frame {
+      width: 600px,
+      layout: {stack: {align-items: .center}},
+      children: [closingStart, closingPick, closingEnd],
+
+      closingStart = text {
+        fill: palette.colors.text-primary,
+        contents: "I can walk you through the numbers on ",
+        font-size: typo.typeScale.body-large,
+        line-height: typo.typeScale.line-reading
+      }
+
+      closingPick = frame {
+        layout: {stack: {align-items: .center}},
+        fill: {color: palette.colors.accent, opacity: 0},
+        children: closingPickText,
+
+        closingPickText = text {
+          fill: palette.colors.text-primary,
+          contents: "Thursday at 10",
+          font-size: typo.typeScale.body-large,
+          font-style: "SemiBold",
+          line-height: typo.typeScale.line-reading
+        }
+      }
+
+      closingEnd = text {
+        fill: palette.colors.text-primary,
+        contents: " if that works.",
+        font-size: typo.typeScale.body-large,
+        line-height: typo.typeScale.line-reading
+      }
+    }
+
+    signoff = text {
+      width: 600px,
       fill: palette.colors.text-primary,
       contents: "Ada",
       font-size: typo.typeScale.body-large,
       line-height: typo.typeScale.line-reading
+    }
+
+    selectionPopup = frame : popup {
+      left: 310px,
+      top: 236px,
+      display: .none,
+      ignore-stack: .true
+    }
+
+    formatToolbar = frame : toolbar {
+      left: 158px,
+      bottom: 12px,
+      display: .none,
+      ignore-stack: .true
+    }
+
+    linkEditor = frame : linkPopover {
+      left: 140px,
+      top: 88px,
+      display: .none,
+      ignore-stack: .true
     }
   }
 
@@ -539,7 +594,7 @@ export composerPane = frame {
 
     footerLead = frame {
       layout: {stack: {align-items: .center, item-gap: metrics.lengths.space-2}},
-      children: [attachButton, draftStatus],
+      children: [attachButton, formatToggle, draftStatus],
 
       attachButton = frame : buttons.iconButton {
         glyph {
@@ -549,9 +604,14 @@ export composerPane = frame {
         }
       }
 
+      formatToggle = frame : formatButton {
+        doc: "Aa, tooltip Formatting: opens or closes the toolbar. It starts closed in every new message."
+      }
+
       draftStatus = text {
+        doc: "Shown only while a file is attached. A draft keeps its formatting.",
         fill: palette.colors.text-subtle,
-        contents: "Remove attachments and switch to Plain text to save a draft.",
+        contents: "Remove attachments to save a draft.",
         font-size: typo.typeScale.caption
       }
     }
@@ -569,7 +629,7 @@ export composerPane = frame {
       }
 
       saveDraftButton = frame : buttons.button {
-        doc: "Disabled: Save draft needs Plain text mode and no attachments.",
+        doc: "Disabled while a file is attached. With no file it is enabled.",
         opacity: 0.6,
         border[0].color: palette.colors.hairline,
         fill[0].color: palette.colors.active,
@@ -595,6 +655,490 @@ export composerPane = frame {
         label {
           contents: "Send"
         }
+      }
+    }
+  }
+}
+
+// One format tool: icon only, its name as tooltip and accessible name.
+@variants(activeFormatTool)
+export formatTool = frame : buttons.iconButton {
+  left: 1100px,
+  top: 0px,
+  width: 30px,
+  height: 28px,
+  corner-radius: metrics.lengths.radius-pill,
+
+  glyph {
+    width: 16px,
+    height: 16px,
+    contents: boldGlyph
+  }
+}
+
+// On across the whole selection, or at the caret.
+export activeFormatTool = frame : formatTool {
+  left: 1220px,
+  top: 0px,
+  fill[0].color: palette.colors.selected,
+  fill[0].opacity: 1,
+
+  glyph {
+    fill[0].color: palette.colors.accent-text
+  }
+}
+
+toolDivider = frame {
+  left: 1340px,
+  top: 0px,
+  width: 1px,
+  height: 16px,
+  fill: palette.colors.hairline-strong
+}
+
+// Aa in the footer: opens or closes the toolbar.
+@variants(activeFormatButton)
+export formatButton = frame : buttons.glassButton {
+  left: 1460px,
+  top: 0px,
+  width: metrics.lengths.control-height,
+  padding-left: 0px,
+  padding-right: 0px,
+  overrides: [remove(buttons.button.glyph)],
+
+  label {
+    fill[0].color: palette.colors.text-muted,
+    contents: "Aa",
+    font-style: "Medium"
+  }
+}
+
+export activeFormatButton = frame : formatButton {
+  left: 1580px,
+  top: 0px,
+  fill[0].color: palette.colors.selected,
+  fill[0].opacity: 1,
+
+  label {
+    fill[0].color: palette.colors.accent-text
+  }
+}
+
+// The text caret, for states that show where it is.
+export textCaret = frame {
+  left: 1700px,
+  top: 0px,
+  width: 2px,
+  height: 20px,
+  fill: palette.colors.text-primary,
+  corner-radius: 1px
+}
+
+// The popup on a selection: character formats and Link. Lists, quotes and
+// headings are paragraph formats, so they live in the toolbar, the right-click
+// menu and typing.
+popup = frame {
+  doc: "Shows once a selection is finished, not while dragging. Typing, Esc or a click away hides it. Sits above the caret end and flips below near the top.",
+  left: 1400px,
+  top: 120px,
+  height: 36px,
+  layout: {stack: {align-items: .center, item-gap: 2px}},
+  fill: palette.colors.glass-menu,
+  border: [
+    palette.colors.glass-rim,
+    {color: palette.colors.glass-edge, opacity: 0.8, position: .outside}
+  ],
+  shadow: [
+    {
+      drop-shadow: {
+        color: palette.colors.shadow-ambient,
+        offset: point(0px, 2px),
+        blur-radius: 6px
+      }
+    },
+    {
+      drop-shadow: {
+        color: palette.colors.shadow-key,
+        offset: point(0px, 8px),
+        blur-radius: 24px,
+        spread: -4px
+      }
+    }
+  ],
+  filter: {type: .background-blur, radius: 40px, saturation: 1.8},
+  corner-radius: metrics.lengths.radius-pill,
+  padding: [0px, 4px],
+  children: [
+    popupBold,
+    popupItalic,
+    popupUnderline,
+    popupStrike,
+    popupCode,
+    popupDivider,
+    popupLink
+  ],
+
+  popupBold = frame : formatTool {}
+
+  popupItalic = frame : formatTool {
+    glyph {
+      contents: italicGlyph
+    }
+  }
+
+  popupUnderline = frame : formatTool {
+    glyph {
+      contents: underlineGlyph
+    }
+  }
+
+  popupStrike = frame : formatTool {
+    glyph {
+      contents: strikeGlyph
+    }
+  }
+
+  popupCode = frame : formatTool {
+    glyph {
+      contents: codeGlyph
+    }
+  }
+
+  popupDivider = frame : toolDivider {}
+
+  popupLink = frame : formatTool {
+    glyph {
+      contents: linkGlyph
+    }
+  }
+}
+
+// The full toolbar behind Aa: character formats, paragraph formats, Link.
+toolbar = frame {
+  doc: "Floats 12 px above the page bottom, centered on the text column. While it is open, the popup stays away.",
+  left: 1400px,
+  top: 320px,
+  height: 36px,
+  layout: {stack: {align-items: .center, item-gap: 2px}},
+  fill: palette.colors.glass-menu,
+  border: [
+    palette.colors.glass-rim,
+    {color: palette.colors.glass-edge, opacity: 0.6, position: .outside}
+  ],
+  shadow: [
+    {
+      drop-shadow: {
+        color: palette.colors.shadow-ambient,
+        offset: point(0px, 2px),
+        blur-radius: 8px
+      }
+    },
+    {
+      inner-shadow: {
+        color: palette.colors.glass-rim,
+        offset: point(0px, 1px),
+        blur-radius: 0px
+      }
+    }
+  ],
+  filter: {type: .background-blur, radius: 24px, saturation: 1.6},
+  corner-radius: metrics.lengths.radius-pill,
+  padding: [0px, 4px],
+  children: [
+    barBold,
+    barItalic,
+    barUnderline,
+    barStrike,
+    barCode,
+    barFirstDivider,
+    barHeading,
+    barBullets,
+    barNumbers,
+    barQuote,
+    barSecondDivider,
+    barLink
+  ],
+
+  barBold = frame : formatTool {}
+
+  barItalic = frame : formatTool {
+    glyph {
+      contents: italicGlyph
+    }
+  }
+
+  barUnderline = frame : formatTool {
+    glyph {
+      contents: underlineGlyph
+    }
+  }
+
+  barStrike = frame : formatTool {
+    glyph {
+      contents: strikeGlyph
+    }
+  }
+
+  barCode = frame : formatTool {
+    glyph {
+      contents: codeGlyph
+    }
+  }
+
+  barFirstDivider = frame : toolDivider {}
+
+  barHeading = frame : formatTool {
+    glyph {
+      contents: headingGlyph
+    }
+  }
+
+  barBullets = frame : formatTool {
+    glyph {
+      contents: bulletsGlyph
+    }
+  }
+
+  barNumbers = frame : formatTool {
+    glyph {
+      contents: numbersGlyph
+    }
+  }
+
+  barQuote = frame : formatTool {
+    glyph {
+      contents: quoteGlyph
+    }
+  }
+
+  barSecondDivider = frame : toolDivider {}
+
+  barLink = frame : formatTool {
+    glyph {
+      contents: linkGlyph
+    }
+  }
+}
+
+// Edits the link at the caret, where the popup would sit.
+linkPopover = frame {
+  doc: "From Link, Ctrl+K or a click on a link. Enter applies and Esc closes. Only https and mailto links.",
+  left: 1400px,
+  top: 520px,
+  layout: {stack: {align-items: .center, item-gap: 6px}},
+  fill: palette.colors.glass-menu,
+  border: [
+    palette.colors.glass-rim,
+    {color: palette.colors.glass-edge, opacity: 0.8, position: .outside}
+  ],
+  shadow: [
+    {
+      drop-shadow: {
+        color: palette.colors.shadow-ambient,
+        offset: point(0px, 2px),
+        blur-radius: 6px
+      }
+    },
+    {
+      drop-shadow: {
+        color: palette.colors.shadow-key,
+        offset: point(0px, 8px),
+        blur-radius: 24px,
+        spread: -4px
+      }
+    }
+  ],
+  filter: {type: .background-blur, radius: 40px, saturation: 1.8},
+  corner-radius: 10px,
+  corner-smoothing: 0.6,
+  padding: 6px,
+  children: [linkField, removeLink, applyLink],
+
+  linkField = frame {
+    width: 280px,
+    height: metrics.lengths.control-height-s,
+    layout: {stack: {align-items: .center, item-gap: metrics.lengths.space-2}},
+    fill: palette.colors.surface-input,
+    border: palette.colors.accent,
+    corner-radius: metrics.lengths.radius-xs,
+    overflow: .clip,
+    padding: [0px, 10px],
+    children: [linkFieldGlyph, linkFieldValue],
+
+    linkFieldGlyph = asset {
+      width: metrics.lengths.icon-xs,
+      height: metrics.lengths.icon-xs,
+      fill: palette.colors.text-subtle,
+      contents: linkGlyph
+    }
+
+    linkFieldValue = text {
+      fill: palette.colors.text-primary,
+      contents: "https://notes.example.test/q4-plan",
+      font-size: 13
+    }
+  }
+
+  removeLink = frame : buttons.glassButton {
+    height: metrics.lengths.control-height-s,
+    overrides: [remove(buttons.button.glyph)],
+
+    label {
+      contents: "Remove",
+      font-size: 13
+    }
+  }
+
+  applyLink = frame : buttons.primaryButton {
+    height: metrics.lengths.control-height-s,
+    overrides: [remove(buttons.button.glyph)],
+
+    label {
+      contents: "Apply",
+      font-size: 13
+    }
+  }
+}
+
+// The editor's right-click menu: editing, paragraph formats, then the one
+// place to send this message without formatting.
+export composerMenu = frame : menus.menuPanel {
+  left: 1400px,
+  top: 720px,
+  overrides: [
+    insert(cutItem, after = .nil),
+    insert(copyItem, after = cutItem),
+    insert(pasteItem, after = copyItem),
+    insert(editSeparator, after = pasteItem),
+    insert(linkItem, after = editSeparator),
+    insert(bulletsItem, after = linkItem),
+    insert(numbersItem, after = bulletsItem),
+    insert(quoteItem, after = numbersItem),
+    insert(formatSeparator, after = quoteItem),
+    insert(plainItem, after = formatSeparator)
+  ],
+
+  cutItem = frame : menus.menuItem {
+    itemLead {
+      itemIcon {
+        opacity: 0
+      }
+
+      itemLabel {
+        contents: "Cut"
+      }
+    }
+
+    itemShortcut {
+      display: .visible,
+      contents: "Ctrl+X"
+    }
+  }
+
+  copyItem = frame : menus.menuItem {
+    itemLead {
+      itemIcon {
+        opacity: 0
+      }
+
+      itemLabel {
+        contents: "Copy"
+      }
+    }
+
+    itemShortcut {
+      display: .visible,
+      contents: "Ctrl+C"
+    }
+  }
+
+  pasteItem = frame : menus.menuItem {
+    itemLead {
+      itemIcon {
+        opacity: 0
+      }
+
+      itemLabel {
+        contents: "Paste"
+      }
+    }
+
+    itemShortcut {
+      display: .visible,
+      contents: "Ctrl+V"
+    }
+  }
+
+  editSeparator = frame : menus.menuSeparator {}
+
+  linkItem = frame : menus.menuItem {
+    doc: "Edit link when the caret is in a link.",
+
+    itemLead {
+      itemIcon {
+        contents: linkGlyph
+      }
+
+      itemLabel {
+        contents: "Add link"
+      }
+    }
+
+    itemShortcut {
+      display: .visible,
+      contents: "Ctrl+K"
+    }
+  }
+
+  bulletsItem = frame : menus.menuItem {
+    itemLead {
+      itemIcon {
+        contents: bulletsGlyph
+      }
+
+      itemLabel {
+        contents: "Bulleted list"
+      }
+    }
+  }
+
+  numbersItem = frame : menus.menuItem {
+    itemLead {
+      itemIcon {
+        contents: numbersGlyph
+      }
+
+      itemLabel {
+        contents: "Numbered list"
+      }
+    }
+  }
+
+  quoteItem = frame : menus.menuItem {
+    itemLead {
+      itemIcon {
+        contents: quoteGlyph
+      }
+
+      itemLabel {
+        contents: "Quote"
+      }
+    }
+  }
+
+  formatSeparator = frame : menus.menuSeparator {}
+
+  plainItem = frame : menus.menuItem {
+    doc: "A check item, off by default. On, the popup, the toolbar and Aa go away and format keys do nothing. Turning it on with formatting in the text asks first: Switch to plain text?",
+
+    itemLead {
+      itemIcon {
+        opacity: 0,
+        contents: checkGlyph
+      }
+
+      itemLabel {
+        contents: "Send as plain text"
       }
     }
   }

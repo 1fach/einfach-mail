@@ -8,8 +8,9 @@
 - navigation and menus: `address-book`, `download`, `open-external`,
   `dock-in`, `folder-minus`, `folder-move` for the reading pane Move
   action, `question`, and `grid-four` for the calendar Grid view
-- composer formatting: bold, italic, underline, strikethrough, code, bulleted
-  and numbered lists, quote and link, plus `check` for calendar checkboxes
+- composer formatting: bold, italic, underline, strikethrough, code,
+  heading (`text-h`), bulleted and numbered lists, quote and link, plus
+  `check` for calendar checkboxes
 - feedback: `spinner`, the open arc for loading pills and in-place loading
 - attachment viewer: `eye` for the Preview menu item, `image` and `table`
   for the image and CSV file tiles, `corners-out` for Actual size / Fit, and
