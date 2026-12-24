@@ -1,0 +1,1125 @@
+import "design/tokens/colors.elyx" as palette
+import "design/tokens/lengths.elyx" as metrics
+import "design/blocks/window-shell.elyx" as shell
+import "design/components/button.elyx" as buttons
+import "design/components/controls.elyx" as controls
+import "design/components/event-chip.elyx" as events
+import "design/components/feedback.elyx" as feedback
+import "internal/ui/icons/assets/x-circle.svg" as errorGlyph
+import "design/blocks/event-details.elyx" as details
+import "design/blocks/event-editor.elyx" as editor
+import "design/screens/calendar.elyx" as calendar
+import "design/screens/calendar-views.elyx" as views
+
+// One event at a time: the details panel for each kind of event, the event
+// editor in every state, and the questions asked before a write. Your own
+// event with Edit and Delete is calendarMonth in calendar-views.elyx.
+export calendarEventRepeating = frame : calendar.calendarWorkspace {
+  doc: "Your own repeating 1:1 selected: the panel says it repeats, and Edit… and Delete… first ask which part.",
+  left: 0px,
+  top: 0px,
+
+  body {
+    overrides: [
+      insert(eventPanel, after = calendar.calendarWorkspace.detailsPanel)
+    ],
+
+    detailsPanel {
+      display: .none
+    }
+
+    calendarMain {
+      weekCard {
+        timeGrid {
+          dayColumns {
+            colWed {
+              @with-variant(events.selectedEvent)
+              colWedEvent3 {}
+            }
+
+            colTue {
+              @with-variant(events.eventChip)
+              colTueEvent2 {}
+            }
+          }
+        }
+      }
+    }
+  }
+
+  eventPanel = frame : details.eventDetails {
+    left: 0px,
+    top: 0px,
+
+    actionBar {
+      deleteEvent {
+        doc: "Asks \"This occurrence\" or \"Entire series\", then asks to confirm."
+      }
+
+      editEvent {
+        doc: "Asks \"This occurrence\" or \"Entire series\", then opens the editor on that part."
+      }
+    }
+
+    facts {
+      attendeeList {
+        thirdAttendee {
+          display: .none
+        }
+
+        secondAttendee {
+          display: .none
+        }
+
+        firstAttendee {
+          attendeeText {
+            attendeeName {
+              contents: "Samira Patel"
+            }
+          }
+
+          @with-variant(controls.amberAvatar)
+          attendeeAvatar {}
+        }
+      }
+
+      repeatRow {
+        doc: "An occurrence changed on its own reads \"Repeating event (edited occurrence)\". When the account cannot change repeating events, a second line says \"This account cannot change repeating events.\"",
+        display: .visible
+      }
+
+      titleBlock {
+        eventLocation {
+          display: .none
+        }
+
+        eventName {
+          contents: "1:1 Samira Patel"
+        }
+      }
+
+      reminderRow {
+        factText {
+          factMain {
+            contents: "10 minutes before"
+          }
+        }
+      }
+
+      whenRow {
+        factText {
+          factSub {
+            contents: "3:00 – 4:00 PM"
+          }
+
+          factMain {
+            contents: "Wednesday, January 13"
+          }
+        }
+      }
+    }
+  }
+}
+
+export calendarEventReadOnly = frame : calendar.calendarWorkspace {
+  doc: "An event on the read-only Team calendar: facts only, and the action bar says why nothing can change.",
+  left: 1840px,
+  top: 0px,
+
+  body {
+    overrides: [
+      insert(eventPanel, after = calendar.calendarWorkspace.detailsPanel)
+    ],
+
+    calendarMain {
+      weekCard {
+        timeGrid {
+          dayColumns {
+            colWed {
+              colWedEvent2 {
+                border[0].color: palette.colors.calendar-team,
+                border[0].width: 1.5px,
+                border[0].opacity: 1
+              }
+            }
+
+            colTue {
+              @with-variant(events.eventChip)
+              colTueEvent2 {}
+            }
+          }
+        }
+      }
+    }
+
+    detailsPanel {
+      display: .none
+    }
+  }
+
+  eventPanel = frame : details.eventDetails {
+    left: 0px,
+    top: 0px,
+
+    actionBar {
+      actionNote {
+        doc: "Secondary calendars are read-only here: no Edit…, Delete… or answers, and the right-click menu holds only Open details.",
+        display: .visible
+      }
+
+      deleteEvent {
+        display: .none
+      }
+
+      editEvent {
+        display: .none
+      }
+    }
+
+    facts {
+      organizerRow {
+        display: .none
+      }
+
+      meetingRow {
+        display: .none
+      }
+
+      reminderRow {
+        display: .none
+      }
+
+      attendeeList {
+        secondAttendee {
+          attendeeText {
+            attendeeStatus {
+              contents: "Accepted"
+            }
+          }
+        }
+      }
+
+      whenRow {
+        factText {
+          factSub {
+            contents: "10:30 AM – 12:00 PM"
+          }
+
+          factMain {
+            contents: "Wednesday, January 13"
+          }
+        }
+      }
+
+      titleBlock {
+        eventName {
+          contents: "Offsite planning"
+        }
+      }
+
+      detailsHeader {
+        overrides: [insert(teamCalendar, after = .nil)],
+
+        eventCalendar {
+          display: .none
+        }
+      }
+    }
+
+    teamCalendar = frame : controls.teamChip {
+      left: 0px,
+      top: 0px
+    }
+  }
+}
+
+export calendarEventAnswered = frame : calendar.calendarWorkspace {
+  doc: "Tuesday's Design sync after you accepted: the answer is a fact, and the three answers stay to change it.",
+  left: 3680px,
+  top: 0px,
+
+  body {
+    overrides: [
+      insert(eventPanel, after = calendar.calendarWorkspace.detailsPanel)
+    ],
+
+    detailsPanel {
+      display: .none
+    }
+  }
+
+  eventPanel = frame : details.eventDetails {
+    left: 0px,
+    top: 0px,
+
+    actionBar {
+      acceptAnswer {
+        doc: "Each answer opens Respond to invitation with it chosen. Nothing is sent from here.",
+        display: .visible
+      }
+
+      deleteEvent {
+        display: .none
+      }
+
+      editEvent {
+        display: .none
+      }
+
+      declineAnswer {
+        display: .visible
+      }
+
+      tentativeAnswer {
+        display: .visible
+      }
+    }
+
+    facts {
+      attendeeList {
+        doc: "The organizer is named once, in the invitation row, so the list leaves them out.",
+
+        thirdAttendee {
+          display: .none
+        }
+
+        secondAttendee {
+          attendeeText {
+            attendeeStatus {
+              contents: "Tentative"
+            }
+
+            attendeeName {
+              contents: "Samira Patel"
+            }
+          }
+
+          @with-variant(controls.amberAvatar)
+          attendeeAvatar {}
+        }
+      }
+
+      responseRow {
+        doc: "Your answer: \"You accepted\", \"You answered Tentative\" or \"You declined\". Before an answer the row is left out and Accept is the primary button.",
+        display: .visible
+      }
+
+      meetingRow {
+        display: .none
+      }
+
+      titleBlock {
+        eventLocation {
+          display: .none
+        }
+
+        eventName {
+          contents: "Design sync"
+        }
+      }
+
+      organizerRow {
+        factText {
+          factMain {
+            contents: "Invitation from Elena Rostova"
+          }
+
+          factSub {
+            display: .visible
+          }
+        }
+      }
+
+      whenRow {
+        factText {
+          factSub {
+            contents: "11:00 AM – 12:00 PM"
+          }
+
+          factMain {
+            contents: "Tuesday, January 12"
+          }
+        }
+      }
+    }
+  }
+}
+
+export eventEditorNew = frame : calendar.calendarWorkspace {
+  doc: "A new event with an online meeting and two attendees, from New event or a free slot's menu.",
+  meta: {code: "internal/ui/calendar/composer_view.go"},
+  left: 0px,
+  top: 1200px,
+  overrides: [insert(overlay, after = shell.windowShell.body)],
+
+  overlay = frame : editor.editorOverlay {
+    doc: "A modal dialog over the whole window, sized to its rows and at most 90% of the window's height. Its rows scroll and the footer stays put. Esc or Cancel closes it, except while a write is in flight. New events always go to the primary calendar.",
+    left: 0px,
+    top: 0px,
+    ignore-stack: .true,
+
+    dialogSlot {
+      overrides: [insert(form, after = .nil)]
+    }
+
+    form = frame : editor.eventEditor {
+      left: 0px,
+      top: 0px
+    }
+  }
+}
+
+export eventEditorSeries = frame : calendarEventRepeating {
+  doc: "Editing the whole weekly 1:1 series: the repeat rule opens up, and a room stays in the attendees.",
+  meta: {code: "internal/ui/calendar/composer_recurrence.go"},
+  left: 1840px,
+  top: 1200px,
+  overrides: [insert(overlay, after = shell.windowShell.body)],
+
+  overlay = frame : editor.editorOverlay {
+    left: 0px,
+    top: 0px,
+    ignore-stack: .true,
+
+    dialogSlot {
+      overrides: [insert(form, after = .nil)]
+    }
+
+    form = frame : editor.eventEditor {
+      left: 0px,
+      top: 0px,
+
+      attendeesRow {
+        rowValue {
+          attendeeChips {
+            elenaChip {
+              doc: "A room or equipment: no ×, because the app keeps it. Its tooltip says \"Room or equipment\".",
+
+              chipRemove {
+                display: .none
+              }
+
+              chipTag {
+                display: .none
+              }
+
+              chipName {
+                contents: "Room 4A"
+              }
+
+              @with-variant(controls.tealAvatar)
+              chipAvatar {
+                initials {
+                  contents: "4A"
+                }
+              }
+            }
+
+            marcusChip {
+              chipName {
+                contents: "Samira Patel"
+              }
+
+              @with-variant(controls.amberAvatar)
+              chipAvatar {}
+            }
+          }
+        }
+      }
+
+      editorFooter {
+        footerActions {
+          submitEdit {
+            label {
+              contents: "Save changes"
+            }
+          }
+        }
+
+        footerLead {
+          deleteEvent {
+            display: .visible
+          }
+        }
+      }
+
+      reminderRow {
+        rowValue {
+          reminderPill {
+            fieldValue {
+              contents: "10 minutes before"
+            }
+          }
+        }
+      }
+
+      repeatSummaryRow {
+        repeatSummary {
+          contents: "Every week on Wed, until Wednesday, June 30."
+        }
+
+        display: .visible
+      }
+
+      repeatEndsRow {
+        rowValue {
+          untilDate {
+            fieldValue {
+              contents: "Wed, Jun 30, 2027"
+            }
+          }
+        }
+
+        display: .visible
+      }
+
+      daysRow {
+        display: .visible,
+
+        rowValue {
+          @with-variant(editor.dayToggle)
+          dayMon {}
+        }
+      }
+
+      allDayRow {
+        display: .none
+      }
+
+      repeatRow {
+        rowValue {
+          repeatPill {
+            fieldValue {
+              contents: "Weekly"
+            }
+          }
+        }
+      }
+
+      endsRow {
+        rowValue {
+          endTime {
+            fieldValue {
+              contents: "4:00 PM"
+            }
+          }
+
+          endDate {
+            fieldValue {
+              contents: "Wed, Jan 6, 2027"
+            }
+          }
+        }
+      }
+
+      startsRow {
+        rowValue {
+          startTime {
+            fieldValue {
+              contents: "3:00 PM"
+            }
+          }
+
+          startDate {
+            fieldValue {
+              contents: "Wed, Jan 6, 2027"
+            }
+          }
+        }
+      }
+
+      titleRow {
+        rowValue {
+          titleValue {
+            contents: "1:1 Samira Patel"
+          }
+        }
+      }
+
+      editorHeader {
+        editorTitle {
+          contents: "Edit repeating event"
+        }
+      }
+
+      everyRow {
+        display: .visible
+      }
+
+      scopeNote {
+        display: .visible
+      }
+    }
+  }
+}
+
+export eventEditorInvalid = frame : calendar.calendarWorkspace {
+  doc: "A new event that ends before it starts: the end turns red and says why. Nothing is sent.",
+  left: 3680px,
+  top: 1200px,
+  overrides: [insert(overlay, after = shell.windowShell.body)],
+
+  overlay = frame : editor.editorOverlay {
+    left: 0px,
+    top: 0px,
+    ignore-stack: .true,
+
+    dialogSlot {
+      overrides: [insert(form, after = .nil)]
+    }
+
+    form = frame : editor.eventEditor {
+      left: 0px,
+      top: 0px,
+
+      endsRow {
+        rowValue {
+          endTime {
+            fieldValue {
+              fill[0].color: palette.colors.danger,
+              contents: "9:30 AM"
+            }
+          }
+        }
+
+        rowLabel {
+          fill[0].color: palette.colors.danger
+        }
+      }
+
+      validationRow {
+        doc: "One message at a time, under the field it is about, such as \"Enter an event title.\", \"Choose at least one day of the week to repeat on.\" or \"This local time does not exist or occurs twice because of a clock change. Choose another time.\" (draftErrorText). An address error sits under the attendee field.",
+        display: .visible
+      }
+    }
+  }
+}
+
+export eventEditorPending = frame : calendar.calendarWorkspace {
+  doc: "A create whose outcome is unknown: the saved draft is kept, and the only way on is to check its status. It is never sent again by itself.",
+  meta: {code: "internal/ui/calendar/composer.go"},
+  left: 5520px,
+  top: 1200px,
+  overrides: [insert(overlay, after = shell.windowShell.body)],
+
+  body {
+    calendarMain {
+      overrides: [
+        insert(
+          pendingNotice,
+          after = calendar.calendarWorkspace.calendarMain.calendarToolbar
+        )
+      ],
+
+      weekCard {
+        height: 752px
+      }
+    }
+  }
+
+  pendingNotice = frame {
+    doc: "The same draft as a banner, kept until its status is known. New event and New all-day event… are blocked meanwhile, and the slot menu's first item reads \"Check event status…\".",
+    width: 100%,
+    layout: {stack: {direction: .column}},
+    border: {color: palette.colors.hairline, sides: .top},
+    padding: [metrics.lengths.space-2, metrics.lengths.space-4],
+    children: pendingBanner,
+
+    pendingBanner = frame : feedback.recoveryBanner {
+      left: 0px,
+      top: 0px,
+      width: 100%,
+
+      lead {
+        message {
+          contents: "Saved event draft: Q4 plan review. This event may already exist. Check its status first."
+        }
+      }
+
+      actions {
+        primaryAction {
+          primaryActionLabel {
+            contents: "Check event status…"
+          }
+        }
+      }
+    }
+  }
+
+  overlay = frame : editor.editorOverlay {
+    left: 0px,
+    top: 0px,
+    ignore-stack: .true,
+
+    dialogSlot {
+      overrides: [insert(form, after = .nil)]
+    }
+
+    form = frame : editor.eventEditor {
+      left: 0px,
+      top: 0px,
+
+      pendingBlock {
+        doc: "Later states replace the sentence: \"Checking event status…\", \"It's still unclear whether this event exists. Check again later.\" or \"The event was created, but doesn't show here yet. Check its status to load it.\" A rejected draft reads \"The calendar server rejected this event. Clear the draft before creating a corrected one.\" and the button turns into Clear rejected draft.",
+        display: .visible
+      }
+
+      titleRow {
+        display: .none
+      }
+
+      allDayRow {
+        display: .none
+      }
+
+      startsRow {
+        display: .none
+      }
+
+      endsRow {
+        display: .none
+      }
+
+      repeatRow {
+        display: .none
+      }
+
+      reminderRow {
+        display: .none
+      }
+
+      meetingRow {
+        display: .none
+      }
+
+      attendeesRow {
+        display: .none
+      }
+
+      editorFooter {
+        footerLead {
+          footerNote {
+            display: .none
+          }
+        }
+
+        footerActions {
+          submitEdit {
+            label {
+              contents: "Check event status"
+            }
+          }
+        }
+      }
+
+      editorHeader {
+        editorTitle {
+          contents: "Check event status"
+        }
+      }
+    }
+  }
+}
+
+export eventEditorLimited = frame : calendar.calendarWorkspace {
+  doc: "Editing an event on an account that cannot set reminders, add online meetings or invite people: each row says so in place of its control.",
+  left: 7360px,
+  top: 1200px,
+  overrides: [insert(overlay, after = shell.windowShell.body)],
+
+  overlay = frame : editor.editorOverlay {
+    left: 0px,
+    top: 0px,
+    ignore-stack: .true,
+
+    dialogSlot {
+      overrides: [insert(form, after = .nil)]
+    }
+
+    form = frame : editor.eventEditor {
+      left: 0px,
+      top: 0px,
+
+      repeatRow {
+        doc: "Editing one event or one occurrence leaves Repeat out.",
+        display: .none
+      }
+
+      allDayRow {
+        display: .none
+      }
+
+      editorHeader {
+        editorTitle {
+          contents: "Edit event"
+        }
+      }
+
+      titleRow {
+        rowValue {
+          titleValue {
+            contents: "Vendor call"
+          }
+        }
+      }
+
+      startsRow {
+        rowValue {
+          startDate {
+            fieldValue {
+              contents: "Mon, Jan 11, 2027"
+            }
+          }
+
+          startTime {
+            fieldValue {
+              contents: "2:00 PM"
+            }
+          }
+        }
+      }
+
+      endsRow {
+        rowValue {
+          endDate {
+            fieldValue {
+              contents: "Mon, Jan 11, 2027"
+            }
+          }
+
+          endTime {
+            fieldValue {
+              contents: "3:00 PM"
+            }
+          }
+        }
+      }
+
+      reminderRow {
+        rowValue {
+          overrides: [insert(reminderLimit, after = .nil)],
+
+          reminderPill {
+            display: .none
+          }
+        }
+      }
+
+      meetingRow {
+        rowValue {
+          meetingSwitch {
+            display: .none
+          }
+
+          meetingNote {
+            contents: "Online meetings cannot be added for this account."
+          }
+        }
+      }
+
+      attendeesRow {
+        layout.stack.align-items: .center,
+        padding-top: 0px,
+        padding-left: metrics.lengths.space-6,
+        padding-bottom: 0px,
+        padding-right: metrics.lengths.space-6,
+
+        rowValue {
+          overrides: [insert(attendeeLimit, after = .nil)],
+
+          attendeeChips {
+            display: .none
+          }
+
+          attendeeEntry {
+            display: .none
+          }
+        }
+      }
+
+      editorFooter {
+        footerLead {
+          footerNote {
+            display: .none
+          }
+
+          deleteEvent {
+            display: .visible
+          }
+        }
+
+        footerActions {
+          submitEdit {
+            label {
+              contents: "Save changes"
+            }
+          }
+        }
+      }
+
+      reminderLimit = text {
+        fill: palette.colors.text-muted,
+        contents: "Reminders cannot be set for this account.",
+        font-size: 13
+      }
+
+      attendeeLimit = text {
+        fill: palette.colors.text-muted,
+        contents: "Attendees cannot be invited from this account.",
+        font-size: 13
+      }
+    }
+  }
+}
+
+export calendarScopeChoice = frame : calendarEventRepeating {
+  doc: "Edit… on the repeating 1:1: which part to change comes first.",
+  meta: {code: "internal/ui/calendar/composer_view.go"},
+  left: 0px,
+  top: 2400px,
+  overrides: [insert(overlay, after = shell.windowShell.body)],
+
+  overlay = frame : editor.editorOverlay {
+    left: 0px,
+    top: 0px,
+    ignore-stack: .true,
+
+    dialogSlot {
+      overrides: [insert(question, after = .nil)]
+    }
+
+    question = frame : editor.alertDialog {
+      doc: "Delete… asks the same before its confirmation. A repeating invitation asks \"This is a repeating invitation. Which part do you want to answer?\"",
+      left: 0px,
+      top: 0px,
+
+      alertButtons {
+        @with-variant(buttons.button)
+        alertConfirm {
+          label {
+            contents: "Entire series"
+          }
+        }
+
+        alertOther {
+          display: .visible
+        }
+      }
+
+      alertMessage {
+        contents: "This is a repeating event. What do you want to change?"
+      }
+
+      alertTitle {
+        contents: "Edit repeating event"
+      }
+    }
+  }
+}
+
+export calendarDeleteConfirm = frame : views.calendarMonth {
+  doc: "Delete… on Q4 plan review, a meeting you organize: the last question before the delete is sent.",
+  meta: {code: "internal/ui/calendar/composer_view.go"},
+  left: 1840px,
+  top: 2400px,
+  overrides: [insert(overlay, after = shell.windowShell.body)],
+
+  overlay = frame : editor.editorOverlay {
+    left: 0px,
+    top: 0px,
+    ignore-stack: .true,
+
+    dialogSlot {
+      overrides: [insert(question, after = .nil)]
+    }
+
+    question = frame : editor.alertDialog {
+      doc: "For a series: \"This removes every occurrence of this repeating event from your calendar. This cannot be undone.\" For one occurrence: \"This removes only this occurrence from your calendar. This cannot be undone.\" The cancellation sentence shows only when the event has attendees.",
+      left: 0px,
+      top: 0px,
+
+      alertButtons {
+        alertConfirm {
+          fill[0].color: palette.colors.danger
+        }
+      }
+
+      alertMessage {
+        contents: "This removes the appointment from your calendar. This cannot be undone. Attendees are sent a cancellation by email."
+      }
+    }
+  }
+}
+
+export calendarSendInvites = frame : eventEditorNew {
+  doc: "Create event with attendees: one question before the invitations go out.",
+  meta: {code: "internal/ui/calendar/composer_view.go"},
+  left: 3680px,
+  top: 2400px,
+  overrides: [insert(inviteOverlay, after = eventEditorNew.overlay)],
+
+  inviteOverlay = frame : editor.editorOverlay {
+    left: 0px,
+    top: 0px,
+    ignore-stack: .true,
+
+    dialogSlot {
+      overrides: [insert(question, after = .nil)]
+    }
+
+    question = frame : editor.alertDialog {
+      doc: "Saving changes to a meeting asks \"Send updates to attendees?\" with Send updates.",
+      left: 0px,
+      top: 0px,
+
+      alertTitle {
+        contents: "Send invitations?"
+      }
+
+      alertMessage {
+        contents: "Everyone invited is notified by email. Emails that were sent cannot be recalled."
+      }
+
+      alertButtons {
+        alertConfirm {
+          label {
+            contents: "Send invitations"
+          }
+        }
+      }
+    }
+  }
+}
+
+export calendarRespond = frame : calendar.calendarWorkspace {
+  doc: "Accept on Tuesday's Design sync: the answer is chosen, and nothing is sent until Send response.",
+  meta: {code: "internal/ui/calendar/responder_view.go"},
+  left: 5520px,
+  top: 2400px,
+  overrides: [insert(overlay, after = shell.windowShell.body)],
+
+  overlay = frame : editor.editorOverlay {
+    doc: "The response goes out once. While it is sending, the dialog stays and Cancel is off. An unclear result says so and asks for a sync, never a resend.",
+    left: 0px,
+    top: 0px,
+    ignore-stack: .true,
+
+    dialogSlot {
+      overrides: [insert(form, after = .nil)]
+    }
+
+    form = frame : editor.responseDialog {
+      left: 0px,
+      top: 0px
+    }
+  }
+}
+
+export calendarEventCancelled = frame : calendarEventAnswered {
+  doc: "Design sync after the organizer cancelled it: the facts stay, and there is nothing left to answer.",
+  left: 5520px,
+  top: 0px,
+
+  body {
+    eventPanel {
+      actionBar {
+        doc: "A cancelled invitation has no action bar. The right-click menu holds only Open details.",
+        display: .none
+      }
+
+      facts {
+        cancelledRow {
+          display: .visible
+        }
+      }
+    }
+  }
+}
+
+export eventEditorDenied = frame : eventEditorNew {
+  doc: "The server refused to create the event because the app may not change this calendar.",
+  left: 9200px,
+  top: 1200px,
+
+  overlay {
+    dialogSlot {
+      form {
+        overrides: [
+          insert(statusBar, after = editor.eventEditor.attendeesRow),
+          insert(permissionBar, after = statusBar)
+        ]
+      }
+    }
+  }
+
+  statusBar = frame : controls.infoBar {
+    doc: "The error for the failed step, here creationErrorText for a refused write.",
+    width: 100%,
+    border[0].color: palette.colors.hairline,
+    fill[0].color: palette.colors.danger-soft,
+
+    lead {
+      toneIcon {
+        fill[0].color: palette.colors.danger,
+        contents: errorGlyph
+      }
+
+      message {
+        contents: "The calendar server denied access to create this calendar event."
+      }
+    }
+
+    actions {
+      display: .none
+    }
+  }
+
+  permissionBar = frame : controls.infoBar {
+    doc: "Shown after any refused create, change, delete or check. When the account cannot review its access the bar reads \"Check that this account is allowed to change events on this calendar.\" with no button.",
+    width: 100%,
+
+    lead {
+      message {
+        width: 360px,
+        contents: "Einfach Mail needs permission to change your calendar. Try again after the review."
+      }
+    }
+
+    actions {
+      secondaryAction {
+        display: .none
+      }
+
+      primaryAction {
+        primaryActionLabel {
+          contents: "Review calendar access…"
+        }
+      }
+    }
+  }
+}
+
+export calendarEventCreated = frame : calendar.calendarWorkspace {
+  doc: "Right after a new event was saved.",
+  left: 7360px,
+  top: 2400px,
+  overrides: [insert(toastLayer, after = shell.windowShell.body)],
+
+  toastLayer = frame {
+    doc: "The same toast says \"Event updated.\", \"Event deleted.\", \"Response sent.\" or \"Calendar is up to date.\" after a sync you asked for. It goes away by itself, has no Undo and never retries.",
+    meta: {code: "internal/ui/calendar/feedback.go"},
+    left: 0px,
+    top: 836px,
+    width: 100%,
+    height: 40px,
+    ignore-stack: .true,
+    layout: {stack: {justify-content: .center}},
+    children: toast,
+
+    toast = frame : feedback.successPill {
+      statusLabel {
+        contents: "Event created."
+      }
+    }
+  }
+}

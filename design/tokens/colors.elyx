@@ -40,6 +40,7 @@ export colors = tokens {
   hairline-strong: #14182026,
   control-border: #80848c,
   hover: #1418200a,
+  focus-ring: #0f3d8a,
   active: #14182012,
   selected: #1f6be01a,
   shadow-key: #14182024,

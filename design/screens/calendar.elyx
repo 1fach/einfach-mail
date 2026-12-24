@@ -9,11 +9,11 @@ import "design/components/nav-item.elyx" as nav
 import "internal/ui/icons/assets/calendar-blank.svg" as whenGlyph
 import "design/components/controls.elyx" as controls
 import "internal/ui/icons/assets/x.svg" as closeGlyph
+import "internal/ui/icons/assets/caret-right.svg" as nextGlyph
 import "design/blocks/sidebar.elyx" as sidebars
 import "design/components/event-chip.elyx" as events
 import "design/assets/icons/sidebar-expand.svg" as expandGlyph
 import "internal/ui/icons/assets/caret-left.svg" as prevGlyph
-import "internal/ui/icons/assets/caret-right.svg" as nextGlyph
 import "internal/ui/icons/assets/user.svg" as organizerGlyph
 import "internal/ui/icons/assets/arrows-clockwise.svg" as syncGlyph
 import "internal/ui/icons/assets/list.svg" as agendaGlyph
@@ -213,7 +213,7 @@ export calendarWorkspace = frame : shell.windowShell {
         children: dec28Label,
 
         dec28Label = text {
-          fill: palette.colors.text-disabled,
+          fill: palette.colors.text-subtle,
           contents: "28",
           font-size: typo.typeScale.caption,
           font-style: "Regular"
@@ -228,7 +228,7 @@ export calendarWorkspace = frame : shell.windowShell {
         children: dec29Label,
 
         dec29Label = text {
-          fill: palette.colors.text-disabled,
+          fill: palette.colors.text-subtle,
           contents: "29",
           font-size: typo.typeScale.caption,
           font-style: "Regular"
@@ -243,7 +243,7 @@ export calendarWorkspace = frame : shell.windowShell {
         children: dec30Label,
 
         dec30Label = text {
-          fill: palette.colors.text-disabled,
+          fill: palette.colors.text-subtle,
           contents: "30",
           font-size: typo.typeScale.caption,
           font-style: "Regular"
@@ -258,7 +258,7 @@ export calendarWorkspace = frame : shell.windowShell {
         children: dec31Label,
 
         dec31Label = text {
-          fill: palette.colors.text-disabled,
+          fill: palette.colors.text-subtle,
           contents: "31",
           font-size: typo.typeScale.caption,
           font-style: "Regular"
@@ -1862,9 +1862,7 @@ export calendarWorkspace = frame : shell.windowShell {
         whenRow,
         organizerRow,
         detailsRule,
-        attendeeList,
-        detailsRuleTwo,
-        eventNotes
+        attendeeList
       ],
 
       detailsHeader = frame {
@@ -1966,41 +1964,7 @@ export calendarWorkspace = frame : shell.windowShell {
       attendeeList = frame {
         width: 100%,
         layout: {stack: {direction: .column, item-gap: 10px}},
-        children: [elenaAttendee, adaAttendee, marcusAttendee, samiraAttendee],
-
-        elenaAttendee = frame {
-          width: 100%,
-          layout: {stack: {align-items: .center, item-gap: 10px}},
-          children: [elenaAvatar, elenaText],
-
-          elenaAvatar = frame : controls.violetAvatar {
-            width: metrics.lengths.avatar-s,
-            height: metrics.lengths.avatar-s,
-
-            initials {
-              contents: "ER",
-              font-size: 11
-            }
-          }
-
-          elenaText = frame {
-            layout: {stack: {direction: .column, item-gap: 1px}},
-            children: [elenaName, elenaStatus],
-
-            elenaName = text {
-              fill: palette.colors.text-primary,
-              contents: "Elena Rostova",
-              font-size: 13,
-              font-style: "Medium"
-            }
-
-            elenaStatus = text {
-              fill: palette.colors.text-subtle,
-              contents: "Organizer",
-              font-size: typo.typeScale.caption
-            }
-          }
-        }
+        children: [adaAttendee, marcusAttendee, samiraAttendee],
 
         adaAttendee = frame {
           width: 100%,
@@ -2103,20 +2067,6 @@ export calendarWorkspace = frame : shell.windowShell {
             }
           }
         }
-      }
-
-      detailsRuleTwo = frame {
-        width: 100%,
-        height: 1px,
-        fill: palette.colors.hairline
-      }
-
-      eventNotes = text {
-        width: 100%,
-        fill: palette.colors.text-muted,
-        contents: "Moved from Monday so the new wireframes are ready. Agenda is in the shared notes.",
-        font-size: 13,
-        line-height: typo.typeScale.line-body
       }
     }
 
