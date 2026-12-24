@@ -1,6 +1,7 @@
 package components
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -339,5 +340,53 @@ func TestRecipientChipsATailWithNonASCIITextStillMakesChipsAtTheEnd(t *testing.T
 	typeEach(tt, "zoë@example.test,")
 	if _, ok := tt.Find("Remove zoë@example.test"); !ok {
 		t.Fatalf("no chip for the address with a non-ASCII name; value %q", app.to)
+	}
+}
+
+// Undo and redo are the editor's, so they must not bring back text that is a
+// chip by now: that would show the address twice.
+func TestRecipientChipsUndoAndRedoNeverAddACopyOfAChip(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		start func(tt *ui.Tester)
+	}{
+		{"a delimiter", func(tt *ui.Tester) { typeEach(tt, "carol@example.test,") }},
+		{"Enter", func(tt *ui.Tester) { typeEach(tt, "carol@example.test"); tt.Key(0, ui.KeyEnter) }},
+		{"the focus leaving", func(tt *ui.Tester) {
+			typeEach(tt, "carol@example.test")
+			tt.Key(0, ui.KeyTab)
+			tt.Key(ui.Shift, ui.KeyTab)
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			app := newChipApp("")
+			app.valid = withAtSign
+			tt := newTester(t, app.view, 700, 500)
+			if err := tt.Click("To"); err != nil {
+				t.Fatal(err)
+			}
+			tc.start(tt)
+			tt.Frame()
+			steps := []struct {
+				name string
+				do   func()
+			}{
+				{"made", func() {}},
+				{"undo", func() { tt.Key(ui.Cmd, ui.KeyZ) }},
+				{"undo again", func() { tt.Key(ui.Cmd, ui.KeyZ) }},
+				{"redo", func() { tt.Key(ui.Cmd|ui.Shift, ui.KeyZ) }},
+				{"redo again", func() { tt.Key(ui.Cmd|ui.Shift, ui.KeyZ) }},
+			}
+			for _, step := range steps {
+				step.do()
+				tt.Frame()
+				if app.to != "carol@example.test" {
+					t.Fatalf("after %s the value is %q", step.name, app.to)
+				}
+				if chips := removeButtons(tt); !slices.Equal(chips, []string{"Remove carol@example.test"}) {
+					t.Fatalf("after %s the chips are %v", step.name, chips)
+				}
+			}
+		})
 	}
 }

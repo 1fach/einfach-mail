@@ -1,7 +1,6 @@
 package components
 
 import (
-	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -96,16 +95,23 @@ func (r *recipientChips) writeValue() {
 // setTail makes text the tail with the caret after it. The code shortens or
 // replaces the tail when it makes chips and when it loads text from outside,
 // and a caret left at its old offset would fall inside what is now another
-// address, so the next key would land there. ReplaceText writes the text and
-// puts the caret after it in one step, whether or not the input has the focus,
-// where setting the signal and then the selection would depend on whether the
-// input had taken the new text yet. Before the row is built there is no caret.
+// address, so the next key would land there. The signal is set, not the input's
+// text with ReplaceText, because that makes a step of undo of its own: Ctrl+Z
+// would bring back the text that is a chip by now, and chip it again. A value
+// the app sets joins the last edit in the history instead, and undo takes both
+// back. The caret is set after the signal: the input has not taken the new text
+// yet, so the offset is kept within the old one, which is never shorter than
+// the new one when the tail is cut, and the input keeps it within the new text
+// when it takes it. A longer text from outside, set while the field has the
+// focus with the caret inside, keeps that caret clamped to the old text, since
+// the input takes the new text after this returns and nothing says when. Before
+// the row is built there is no caret.
 func (r *recipientChips) setTail(text string) {
-	if r.input == nil {
-		r.tail.Set(text)
-		return
+	r.tail.Set(text)
+	if r.input != nil {
+		end := utf8.RuneCountInString(text)
+		r.input.SetTextSelection(end, end)
 	}
-	r.input.ReplaceText(0, math.MaxInt, text)
 }
 
 // follow brings chips and tail back in line with Value when it was set from
