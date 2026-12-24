@@ -1,0 +1,1176 @@
+import "design/tokens/colors.elyx" as palette
+import "design/tokens/lengths.elyx" as metrics
+import "design/tokens/typography.elyx" as typo
+import "design/components/button.elyx" as buttons
+import "design/components/context-menu.elyx" as menus
+import "design/screens/mail.elyx" as mail
+import "design/blocks/window-shell.elyx" as shell
+import "design/assets/icons/check.svg" as checkGlyph
+import "design/blocks/composer.elyx" as composers
+import "design/assets/icons/text-b.svg" as boldGlyph
+import "design/assets/icons/text-italic.svg" as italicGlyph
+import "design/assets/icons/text-underline.svg" as underlineGlyph
+import "design/assets/icons/text-strikethrough.svg" as strikeGlyph
+import "design/assets/icons/code.svg" as codeGlyph
+import "design/assets/icons/list-bullets.svg" as bulletsGlyph
+import "design/assets/icons/list-numbers.svg" as numbersGlyph
+import "design/assets/icons/quotes.svg" as quoteGlyph
+import "design/assets/icons/link.svg" as linkGlyph
+
+// Three ways to format text in the composer, for the owner to choose from.
+// None has a Plain text / Rich text switch: a message with no formatting is
+// sent as plain text, and "Send as plain text" in the editor's right-click
+// menu turns formatting off for one message.
+// The page the text is written on. It starts right under Subject. The text
+// keeps a 600 px column, about 75 characters, however wide the pane is.
+writingPage = frame {
+  doc: "15 px text, 1.6 line height, 12 px between paragraphs. The 64 px bottom padding lets the last line scroll above a toolbar.",
+  left: 0px,
+  top: 0px,
+  width: 744px,
+  height: 490px,
+  layout: {stack: {direction: .column, item-gap: metrics.lengths.space-3}},
+  fill: palette.colors.surface-card,
+  overflow: .clip,
+  padding: [metrics.lengths.space-5, metrics.lengths.space-6, 64px],
+  children: [greeting, opening, asksLead, asks, quoted, closingLine, signoff],
+
+  greeting = text {
+    width: 600px,
+    fill: palette.colors.text-primary,
+    contents: "Hi Marcus,",
+    font-size: typo.typeScale.body-large,
+    line-height: typo.typeScale.line-reading
+  }
+
+  opening = text {
+    width: 600px,
+    fill: palette.colors.text-primary,
+    subrange: [
+      {range: [35, 49], underline: .single, fill: palette.colors.accent-text},
+      {range: [91, 100], font-style: "SemiBold"}
+    ],
+    contents: "Thanks for the draft. I linked the planning notes and left comments on the budget section. Headcount looks right to me.",
+    font-size: typo.typeScale.body-large,
+    line-height: typo.typeScale.line-reading
+  }
+
+  asksLead = text {
+    width: 600px,
+    fill: palette.colors.text-primary,
+    contents: "Before we send it to finance, could we settle three things?",
+    font-size: typo.typeScale.body-large,
+    line-height: typo.typeScale.line-reading
+  }
+
+  asks = frame {
+    doc: "A list item hangs its text 24 px in, after the marker.",
+    width: 600px,
+    layout: {stack: {direction: .column, item-gap: metrics.lengths.space-1}},
+    children: [firstAsk, secondAsk, thirdAsk],
+
+    firstAsk = frame {
+      width: 100%,
+      layout: {stack: {}},
+      children: [firstMarker, firstText],
+
+      firstMarker = text {
+        width: 24px,
+        fill: palette.colors.text-subtle,
+        contents: "1.",
+        font-size: typo.typeScale.body-large,
+        line-height: typo.typeScale.line-reading
+      }
+
+      firstText = text {
+        width: 576px,
+        fill: palette.colors.text-primary,
+        contents: "The vendor shortlist, so finance can book the reviews",
+        font-size: typo.typeScale.body-large,
+        line-height: typo.typeScale.line-reading
+      }
+    }
+
+    secondAsk = frame {
+      width: 100%,
+      layout: {stack: {}},
+      children: [secondMarker, secondText],
+
+      secondMarker = text {
+        width: 24px,
+        fill: palette.colors.text-subtle,
+        contents: "2.",
+        font-size: typo.typeScale.body-large,
+        line-height: typo.typeScale.line-reading
+      }
+
+      secondText = text {
+        width: 576px,
+        fill: palette.colors.text-primary,
+        subrange: {range: [30, 40], font-style: "Italic"},
+        contents: "Travel for the offsite, still not booked",
+        font-size: typo.typeScale.body-large,
+        line-height: typo.typeScale.line-reading
+      }
+    }
+
+    thirdAsk = frame {
+      width: 100%,
+      layout: {stack: {}},
+      children: [thirdMarker, thirdText],
+
+      thirdMarker = text {
+        width: 24px,
+        fill: palette.colors.text-subtle,
+        contents: "3.",
+        font-size: typo.typeScale.body-large,
+        line-height: typo.typeScale.line-reading
+      }
+
+      thirdText = text {
+        width: 576px,
+        fill: palette.colors.text-primary,
+        subrange: {
+          range: [26, 35],
+          font-size: 14,
+          font-family: "Adwaita Mono",
+          fill: palette.colors.text-muted
+        },
+        contents: "The tab name, which stays budget-q4 so the links hold",
+        font-size: typo.typeScale.body-large,
+        line-height: typo.typeScale.line-reading
+      }
+    }
+  }
+
+  quoted = frame {
+    doc: "Quote: a 3 px rule and muted text, no box.",
+    width: 600px,
+    layout: {stack: {direction: .column}},
+    border: {color: palette.colors.hairline-strong, width: 3px, sides: .left},
+    padding: [0px, 0px, 0px, 14px],
+    children: quotedText,
+
+    quotedText = text {
+      width: 100%,
+      fill: palette.colors.text-muted,
+      contents: "Thursday suits the team better, so I moved the sync to the afternoon.",
+      font-size: typo.typeScale.body-large,
+      line-height: typo.typeScale.line-reading
+    }
+  }
+
+  // A one-line paragraph drawn as runs, so a selection can sit behind the
+  // middle run.
+  closingLine = frame {
+    width: 600px,
+    layout: {stack: {align-items: .center}},
+    children: [closingStart, closingPick, closingEnd],
+
+    closingStart = text {
+      fill: palette.colors.text-primary,
+      contents: "I can walk you through the numbers on ",
+      font-size: typo.typeScale.body-large,
+      line-height: typo.typeScale.line-reading
+    }
+
+    closingPick = frame {
+      layout: {stack: {align-items: .center}},
+      fill: {color: palette.colors.accent, opacity: 0},
+      children: closingPickText,
+
+      closingPickText = text {
+        fill: palette.colors.text-primary,
+        contents: "Thursday at 10",
+        font-size: typo.typeScale.body-large,
+        font-style: "SemiBold",
+        line-height: typo.typeScale.line-reading
+      }
+    }
+
+    closingEnd = text {
+      fill: palette.colors.text-primary,
+      contents: " if that works.",
+      font-size: typo.typeScale.body-large,
+      line-height: typo.typeScale.line-reading
+    }
+  }
+
+  signoff = text {
+    width: 600px,
+    fill: palette.colors.text-primary,
+    contents: "Ada",
+    font-size: typo.typeScale.body-large,
+    line-height: typo.typeScale.line-reading
+  }
+}
+
+// One format tool: icon only, its name as tooltip and accessible name.
+@variants(activeFormatTool)
+formatTool = frame : buttons.iconButton {
+  left: 0px,
+  top: 640px,
+  width: 30px,
+  height: 28px,
+  corner-radius: metrics.lengths.radius-pill,
+
+  glyph {
+    width: 16px,
+    height: 16px,
+    contents: boldGlyph
+  }
+}
+
+// The format applies to the whole selection or to the caret's paragraph.
+activeFormatTool = frame : formatTool {
+  left: 120px,
+  top: 640px,
+  fill[0].color: palette.colors.selected,
+  fill[0].opacity: 1,
+
+  glyph {
+    fill[0].color: palette.colors.accent-text
+  }
+}
+
+// A tool drawn as text where the icon set has no glyph.
+@variants(activeTextTool)
+textTool = frame : buttons.glassButton {
+  left: 240px,
+  top: 640px,
+  width: 30px,
+  height: 28px,
+  corner-radius: metrics.lengths.radius-pill,
+  padding-left: 0px,
+  padding-right: 0px,
+  overrides: [remove(buttons.button.glyph)],
+
+  label {
+    fill[0].color: palette.colors.text-muted,
+    contents: "H",
+    font-style: "Medium"
+  }
+}
+
+activeTextTool = frame : textTool {
+  left: 360px,
+  top: 640px,
+  fill[0].color: palette.colors.selected,
+  fill[0].opacity: 1,
+
+  label {
+    fill[0].color: palette.colors.accent-text
+  }
+}
+
+toolDivider = frame {
+  left: 480px,
+  top: 640px,
+  width: 1px,
+  height: 16px,
+  fill: palette.colors.hairline-strong
+}
+
+// Option A and C: the popup that appears when text is selected. It sits 8 px
+// above the caret end of the selection and flips below it near the top. It
+// stays inside the editor. Only character formats and Link: lists and quotes
+// are paragraph formats and come from typing or the right-click menu.
+selectionPopup = frame {
+  doc: "Appears once the pointer or Shift+arrows finish a selection, never while dragging. Esc, typing or a click elsewhere hides it. Ctrl+B, I, U and K work without it.",
+  left: 0px,
+  top: 780px,
+  height: 36px,
+  layout: {stack: {align-items: .center, item-gap: 2px}},
+  fill: palette.colors.glass-menu,
+  border: [
+    palette.colors.glass-rim,
+    {color: palette.colors.glass-edge, opacity: 0.8, position: .outside}
+  ],
+  shadow: [
+    {
+      drop-shadow: {
+        color: palette.colors.shadow-ambient,
+        offset: point(0px, 2px),
+        blur-radius: 6px
+      }
+    },
+    {
+      drop-shadow: {
+        color: palette.colors.shadow-key,
+        offset: point(0px, 8px),
+        blur-radius: 24px,
+        spread: -4px
+      }
+    }
+  ],
+  filter: {type: .background-blur, radius: 40px, saturation: 1.8},
+  corner-radius: metrics.lengths.radius-pill,
+  padding: [0px, 4px],
+  children: [
+    popupBold,
+    popupItalic,
+    popupUnderline,
+    popupStrike,
+    popupCode,
+    popupDivider,
+    popupLink
+  ],
+
+  popupBold = frame : formatTool {}
+
+  popupItalic = frame : formatTool {
+    glyph {
+      contents: italicGlyph
+    }
+  }
+
+  popupUnderline = frame : formatTool {
+    glyph {
+      contents: underlineGlyph
+    }
+  }
+
+  popupStrike = frame : formatTool {
+    glyph {
+      contents: strikeGlyph
+    }
+  }
+
+  popupCode = frame : formatTool {
+    glyph {
+      contents: codeGlyph
+    }
+  }
+
+  popupDivider = frame : toolDivider {}
+
+  popupLink = frame : formatTool {
+    glyph {
+      contents: linkGlyph
+    }
+  }
+}
+
+// Option B and C: every format in one slim glass bar, floating 12 px above
+// the bottom of the page and lined up with the text column.
+formatToolbar = frame {
+  doc: "Character formats, then paragraph formats, then Link. Each tool shows the state at the caret or across the selection.",
+  left: 600px,
+  top: 780px,
+  height: 36px,
+  layout: {stack: {align-items: .center, item-gap: 2px}},
+  fill: palette.colors.glass-menu,
+  border: [
+    palette.colors.glass-rim,
+    {color: palette.colors.glass-edge, opacity: 0.6, position: .outside}
+  ],
+  shadow: [
+    {
+      drop-shadow: {
+        color: palette.colors.shadow-ambient,
+        offset: point(0px, 2px),
+        blur-radius: 8px
+      }
+    },
+    {
+      inner-shadow: {
+        color: palette.colors.glass-rim,
+        offset: point(0px, 1px),
+        blur-radius: 0px
+      }
+    }
+  ],
+  filter: {type: .background-blur, radius: 24px, saturation: 1.6},
+  corner-radius: metrics.lengths.radius-pill,
+  padding: [0px, 4px],
+  children: [
+    barBold,
+    barItalic,
+    barUnderline,
+    barStrike,
+    barCode,
+    barFirstDivider,
+    barHeading,
+    barBullets,
+    barNumbers,
+    barQuote,
+    barSecondDivider,
+    barLink
+  ],
+
+  barBold = frame : formatTool {}
+
+  barItalic = frame : formatTool {
+    glyph {
+      contents: italicGlyph
+    }
+  }
+
+  barUnderline = frame : formatTool {
+    glyph {
+      contents: underlineGlyph
+    }
+  }
+
+  barStrike = frame : formatTool {
+    glyph {
+      contents: strikeGlyph
+    }
+  }
+
+  barCode = frame : formatTool {
+    glyph {
+      contents: codeGlyph
+    }
+  }
+
+  barFirstDivider = frame : toolDivider {}
+
+  barHeading = frame : textTool {
+    doc: "Heading: turns the caret's paragraph into a heading and back."
+  }
+
+  barBullets = frame : formatTool {
+    glyph {
+      contents: bulletsGlyph
+    }
+  }
+
+  barNumbers = frame : formatTool {
+    glyph {
+      contents: numbersGlyph
+    }
+  }
+
+  barQuote = frame : formatTool {
+    glyph {
+      contents: quoteGlyph
+    }
+  }
+
+  barSecondDivider = frame : toolDivider {}
+
+  barLink = frame : formatTool {
+    glyph {
+      contents: linkGlyph
+    }
+  }
+}
+
+// Option B and C: shows or hides the toolbar. Tooltip: Formatting.
+@variants(activeFormatButton)
+formatButton = frame : buttons.glassButton {
+  left: 600px,
+  top: 640px,
+  width: metrics.lengths.control-height,
+  padding-left: 0px,
+  padding-right: 0px,
+  overrides: [remove(buttons.button.glyph)],
+
+  label {
+    fill[0].color: palette.colors.text-muted,
+    contents: "Aa",
+    font-style: "Medium"
+  }
+}
+
+activeFormatButton = frame : formatButton {
+  left: 720px,
+  top: 640px,
+  fill[0].color: palette.colors.selected,
+  fill[0].opacity: 1,
+
+  label {
+    fill[0].color: palette.colors.accent-text
+  }
+}
+
+// The text caret, for states that need to show where it is.
+textCaret = frame {
+  left: 840px,
+  top: 640px,
+  width: 2px,
+  height: 20px,
+  fill: palette.colors.text-primary,
+  corner-radius: 1px
+}
+
+// Edits the link at the caret. Opens from Link in the popup or toolbar, from
+// Ctrl+K, or from a click on a link. It sits where the selection popup would.
+linkEditor = frame {
+  doc: "Enter applies and Esc closes. Only https and mailto addresses are accepted, as today. Remove shows only on an existing link.",
+  left: 1600px,
+  top: 780px,
+  layout: {stack: {align-items: .center, item-gap: 6px}},
+  fill: palette.colors.glass-menu,
+  border: [
+    palette.colors.glass-rim,
+    {color: palette.colors.glass-edge, opacity: 0.8, position: .outside}
+  ],
+  shadow: [
+    {
+      drop-shadow: {
+        color: palette.colors.shadow-ambient,
+        offset: point(0px, 2px),
+        blur-radius: 6px
+      }
+    },
+    {
+      drop-shadow: {
+        color: palette.colors.shadow-key,
+        offset: point(0px, 8px),
+        blur-radius: 24px,
+        spread: -4px
+      }
+    }
+  ],
+  filter: {type: .background-blur, radius: 40px, saturation: 1.8},
+  corner-radius: 10px,
+  corner-smoothing: 0.6,
+  padding: 6px,
+  children: [linkField, removeLink, applyLink],
+
+  linkField = frame {
+    width: 280px,
+    height: metrics.lengths.control-height-s,
+    layout: {stack: {align-items: .center, item-gap: metrics.lengths.space-2}},
+    fill: palette.colors.surface-input,
+    border: palette.colors.accent,
+    corner-radius: metrics.lengths.radius-xs,
+    overflow: .clip,
+    padding: [0px, 10px],
+    children: [linkFieldGlyph, linkFieldValue],
+
+    linkFieldGlyph = asset {
+      width: metrics.lengths.icon-xs,
+      height: metrics.lengths.icon-xs,
+      fill: palette.colors.text-subtle,
+      contents: linkGlyph
+    }
+
+    linkFieldValue = text {
+      fill: palette.colors.text-primary,
+      contents: "https://notes.example.test/q4-plan",
+      font-size: 13
+    }
+  }
+
+  removeLink = frame : buttons.glassButton {
+    height: metrics.lengths.control-height-s,
+    overrides: [remove(buttons.button.glyph)],
+
+    label {
+      contents: "Remove",
+      font-size: 13
+    }
+  }
+
+  applyLink = frame : buttons.primaryButton {
+    height: metrics.lengths.control-height-s,
+    overrides: [remove(buttons.button.glyph)],
+
+    label {
+      contents: "Apply",
+      font-size: 13
+    }
+  }
+}
+
+// The editor's right-click menu: editing, then paragraph formats, then the
+// one way to send this message without formatting.
+editorMenu = frame : menus.menuPanel {
+  left: 1200px,
+  top: 0px,
+  overrides: [
+    insert(cutItem, after = .nil),
+    insert(copyItem, after = cutItem),
+    insert(pasteItem, after = copyItem),
+    insert(editSeparator, after = pasteItem),
+    insert(linkItem, after = editSeparator),
+    insert(bulletsItem, after = linkItem),
+    insert(numbersItem, after = bulletsItem),
+    insert(quoteItem, after = numbersItem),
+    insert(formatSeparator, after = quoteItem),
+    insert(plainItem, after = formatSeparator)
+  ],
+
+  cutItem = frame : menus.menuItem {
+    itemLead {
+      itemIcon {
+        opacity: 0
+      }
+
+      itemLabel {
+        contents: "Cut"
+      }
+    }
+
+    itemShortcut {
+      display: .visible,
+      contents: "Ctrl+X"
+    }
+  }
+
+  copyItem = frame : menus.menuItem {
+    itemLead {
+      itemIcon {
+        opacity: 0
+      }
+
+      itemLabel {
+        contents: "Copy"
+      }
+    }
+
+    itemShortcut {
+      display: .visible,
+      contents: "Ctrl+C"
+    }
+  }
+
+  pasteItem = frame : menus.menuItem {
+    itemLead {
+      itemIcon {
+        opacity: 0
+      }
+
+      itemLabel {
+        contents: "Paste"
+      }
+    }
+
+    itemShortcut {
+      display: .visible,
+      contents: "Ctrl+V"
+    }
+  }
+
+  editSeparator = frame : menus.menuSeparator {}
+
+  linkItem = frame : menus.menuItem {
+    itemLead {
+      itemIcon {
+        contents: linkGlyph
+      }
+
+      itemLabel {
+        contents: "Add link"
+      }
+    }
+
+    itemShortcut {
+      display: .visible,
+      contents: "Ctrl+K"
+    }
+  }
+
+  bulletsItem = frame : menus.menuItem {
+    itemLead {
+      itemIcon {
+        contents: bulletsGlyph
+      }
+
+      itemLabel {
+        contents: "Bulleted list"
+      }
+    }
+  }
+
+  numbersItem = frame : menus.menuItem {
+    itemLead {
+      itemIcon {
+        contents: numbersGlyph
+      }
+
+      itemLabel {
+        contents: "Numbered list"
+      }
+    }
+  }
+
+  quoteItem = frame : menus.menuItem {
+    itemLead {
+      itemIcon {
+        contents: quoteGlyph
+      }
+
+      itemLabel {
+        contents: "Quote"
+      }
+    }
+  }
+
+  formatSeparator = frame : menus.menuSeparator {}
+
+  plainItem = frame : menus.menuItem {
+    doc: "A check item. On, the popup, the toolbar and Aa go away and format keys do nothing. Turning it on with formatting in the text asks first, as Switch to plain text does today.",
+
+    itemLead {
+      itemIcon {
+        opacity: 0,
+        contents: checkGlyph
+      }
+
+      itemLabel {
+        contents: "Send as plain text"
+      }
+    }
+  }
+}
+
+// The composer every option starts from: the inline composer with the format
+// row gone and the page under Subject.
+optionBase = frame : mail.mailComposerInline {
+  doc: "Shared by every option.",
+  left: 0px,
+  top: 1200px,
+
+  body {
+    composer {
+      overrides: [insert(page, after = composers.composerPane.subjectField)],
+
+      formatRow {
+        display: .none
+      }
+
+      editor {
+        display: .none
+      }
+
+      composerFooter {
+        footerLead {
+          draftStatus {
+            contents: "Remove formatting and attachments to save a draft."
+          }
+        }
+      }
+
+      composerHeader {
+        windowAction {
+          doc: .nil
+        }
+      }
+    }
+  }
+
+  page = frame : writingPage {}
+}
+
+// Option B and C add Aa to the footer, after Attach.
+optionBaseWithAa = frame : optionBase {
+  doc: "Shared by options B and C.",
+  left: 1840px,
+  top: 1200px,
+
+  body {
+    composer {
+      composerFooter {
+        footerLead {
+          overrides: [
+            insert(
+              formatToggle,
+              after = composers.composerPane.composerFooter.footerLead.attachButton
+            )
+          ]
+        }
+      }
+    }
+  }
+
+  formatToggle = frame : formatButton {}
+}
+
+optionAWriting = frame : optionBase {
+  doc: "A. Selection popup, writing. Nothing but the text. Lists, quotes and headings come from typing - , 1. , > or # at the start of a line, or from the right-click menu.",
+  left: 0px,
+  top: 2500px
+}
+
+optionAFormatting = frame : optionBase {
+  doc: "A. Selection popup, formatting. Thursday at 10 is selected and bold, so Bold is on.",
+  left: 1840px,
+  top: 2500px,
+
+  body {
+    composer {
+      page {
+        overrides: [insert(popup, after = writingPage.signoff)],
+
+        closingLine {
+          closingPick {
+            fill[0].opacity: 0.24
+          }
+        }
+      }
+    }
+  }
+
+  popup = frame : selectionPopup {
+    left: 310px,
+    top: 236px,
+    ignore-stack: .true,
+
+    @with-variant(activeFormatTool)
+    popupBold {}
+  }
+}
+
+optionBWriting = frame : optionBaseWithAa {
+  doc: "B. Toolbar inside the editor, writing. The bar floats over the bottom of the page, under the text column. Aa in the footer hides it, and the choice is kept for the next message.",
+  left: 0px,
+  top: 3800px,
+
+  body {
+    composer {
+      composerFooter {
+        footerLead {
+          @with-variant(activeFormatButton)
+          formatToggle {}
+        }
+      }
+
+      page {
+        overrides: [insert(toolbar, after = writingPage.signoff)]
+      }
+    }
+  }
+
+  toolbar = frame : formatToolbar {
+    doc: .nil,
+    left: 158px,
+    top: 442px,
+    ignore-stack: .true,
+
+    barHeading {
+      doc: .nil
+    }
+  }
+}
+
+optionBFormatting = frame : optionBWriting {
+  doc: "B. Toolbar inside the editor, formatting. Thursday at 10 is selected and bold, so Bold is on in the bar. No popup.",
+  left: 1840px,
+  top: 3800px,
+
+  body {
+    composer {
+      page {
+        toolbar {
+          @with-variant(activeFormatTool)
+          barBold {}
+        }
+
+        closingLine {
+          closingPick {
+            fill[0].opacity: 0.24
+          }
+        }
+      }
+    }
+  }
+}
+
+optionCWriting = frame : optionBaseWithAa {
+  doc: "C. Both, quiet by default, writing. The page is as calm as A. Aa in the footer is the one sign that more is there.",
+  left: 0px,
+  top: 5100px
+}
+
+optionCFormatting = frame : optionBaseWithAa {
+  doc: "C. Both, quiet by default, formatting. A selection shows the popup from A. Aa stays off.",
+  left: 1840px,
+  top: 5100px,
+
+  body {
+    composer {
+      page {
+        overrides: [insert(popup, after = writingPage.signoff)],
+
+        closingLine {
+          closingPick {
+            fill[0].opacity: 0.24
+          }
+        }
+      }
+    }
+  }
+
+  popup = frame : selectionPopup {
+    left: 310px,
+    top: 236px,
+    ignore-stack: .true,
+
+    @with-variant(activeFormatTool)
+    popupBold {}
+  }
+}
+
+optionCToolbar = frame : optionBaseWithAa {
+  doc: "C. Aa pressed: the toolbar from B opens, the caret in a numbered list. While it is open a selection shows no popup, so no tool shows twice.",
+  left: 3680px,
+  top: 5100px,
+
+  body {
+    composer {
+      composerFooter {
+        footerLead {
+          @with-variant(activeFormatButton)
+          formatToggle {}
+        }
+      }
+
+      page {
+        overrides: [
+          insert(toolbar, after = writingPage.signoff),
+          insert(caret, after = toolbar)
+        ]
+      }
+    }
+  }
+
+  toolbar = frame : formatToolbar {
+    left: 158px,
+    top: 442px,
+    ignore-stack: .true,
+
+    @with-variant(activeFormatTool)
+    barNumbers {}
+  }
+
+  caret = frame : textCaret {
+    left: 426px,
+    top: 154px,
+    ignore-stack: .true
+  }
+}
+
+recommendedEmpty = frame : optionBaseWithAa {
+  doc: "C, recommended. An empty new message. The caret starts in To. The page shows one quiet hint and nothing else.",
+  left: 0px,
+  top: 6400px,
+
+  body {
+    composer {
+      recipientsField {
+        overrides: [
+          insert(
+            toCaret,
+            after = composers.composerPane.recipientsField.toLabel
+          )
+        ],
+
+        marcusRecipient {
+          display: .none
+        }
+
+        elenaRecipient {
+          display: .none
+        }
+      }
+
+      page {
+        greeting {
+          fill[0].color: palette.colors.text-subtle,
+          contents: "Write your message"
+        }
+
+        height: 562px,
+
+        opening {
+          display: .none
+        }
+
+        asksLead {
+          display: .none
+        }
+
+        asks {
+          display: .none
+        }
+
+        quoted {
+          display: .none
+        }
+
+        closingLine {
+          display: .none
+        }
+
+        signoff {
+          display: .none
+        }
+      }
+
+      composerFooter {
+        footerActions {
+          saveDraftButton {
+            fill[0].color: palette.colors.surface-card,
+            border[0].color: palette.colors.hairline-strong,
+
+            label {
+              fill[0].color: palette.colors.text-primary
+            }
+
+            doc: .nil,
+            opacity: 1
+          }
+        }
+
+        footerLead {
+          draftStatus {
+            display: .none
+          }
+        }
+      }
+
+      ccField {
+        ccLead {
+          samiraRecipient {
+            display: .none
+          }
+        }
+      }
+
+      subjectField {
+        subjectValue {
+          display: .none
+        }
+      }
+
+      attachments {
+        display: .none
+      }
+    }
+  }
+
+  toCaret = frame : textCaret {}
+}
+
+recommendedLink = frame : optionBaseWithAa {
+  doc: "C, recommended. Editing a link: Ctrl+K with the caret in planning notes. The link is near the top, so the editor flips below the line.",
+  left: 1840px,
+  top: 6400px,
+
+  body {
+    composer {
+      page {
+        overrides: [
+          insert(editor, after = writingPage.signoff),
+          insert(caret, after = editor)
+        ]
+      }
+    }
+  }
+
+  editor = frame : linkEditor {
+    doc: .nil,
+    left: 140px,
+    top: 88px,
+    ignore-stack: .true
+  }
+
+  caret = frame : textCaret {
+    left: 357px,
+    top: 58px,
+    ignore-stack: .true
+  }
+}
+
+recommendedMenu = frame : optionBaseWithAa {
+  doc: "C, recommended. Right-click in the second list item. Send as plain text is the one place to turn formatting off for this message.",
+  left: 3680px,
+  top: 6400px,
+  overrides: [insert(menu, after = shell.windowShell.body)],
+
+  body {
+    composer {
+      page {
+        overrides: [insert(caret, after = writingPage.signoff)]
+      }
+    }
+  }
+
+  caret = frame : textCaret {
+    left: 307px,
+    top: 182px,
+    ignore-stack: .true
+  }
+
+  menu = frame : editorMenu {
+    left: 1010px,
+    top: 470px,
+    ignore-stack: .true,
+
+    @with-variant(menus.hoveredMenuItem)
+    plainItem {}
+  }
+}
+
+recommendedWindow = frame : mail.composeWindow {
+  doc: "C, recommended, popped out. The page and its tools are the same, and the text keeps its 600 px column.",
+  left: 5520px,
+  top: 6400px,
+
+  body {
+    composer {
+      overrides: [insert(page, after = composers.composerPane.subjectField)],
+
+      formatRow {
+        display: .none
+      }
+
+      editor {
+        display: .none
+      }
+
+      composerHeader {
+        windowAction {
+          doc: .nil
+        }
+      }
+
+      composerFooter {
+        footerLead {
+          overrides: [
+            insert(
+              formatToggle,
+              after = composers.composerPane.composerFooter.footerLead.attachButton
+            )
+          ],
+
+          draftStatus {
+            contents: "Remove formatting and attachments to save a draft."
+          }
+        }
+      }
+    }
+  }
+
+  page = frame : writingPage {
+    doc: .nil,
+    width: 960px,
+    height: 350px,
+    overrides: [insert(popup, after = writingPage.signoff)],
+
+    closingLine {
+      closingPick {
+        fill[0].opacity: 0.24
+      }
+    }
+
+    quoted {
+      display: .none
+    }
+  }
+
+  popup = frame : selectionPopup {
+    left: 310px,
+    top: 200px,
+    ignore-stack: .true,
+
+    @with-variant(activeFormatTool)
+    popupBold {}
+  }
+
+  formatToggle = frame : formatButton {}
+}
