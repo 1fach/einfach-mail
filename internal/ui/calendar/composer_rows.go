@@ -165,7 +165,7 @@ func (v *View) formRow(invalid *ui.Memo[bool], message func() string, key, label
 
 // valueLine is a line of a row's values, as the date and the time of Starts.
 func valueLine(key string, content func()) {
-	ui.Row().Key(key).Style(s.Align(s.Center), s.Gap(theme.SpaceM), s.MinHeight(theme.Length(composerRowHeight)), s.Wrap(true)).Children(content)
+	ui.Row().Key(key).Style(s.Align(s.Center), s.AlignContent(s.Center), s.Gap(theme.SpaceM), s.MinHeight(theme.Length(composerRowHeight)), s.Wrap(true)).Children(content)
 }
 
 // quietDate is a date as plain text, which a calendar below it changes. The
