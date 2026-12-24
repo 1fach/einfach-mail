@@ -80,9 +80,9 @@ func (r *responder) status() (string, theme.Tone) {
 
 func (v *View) buildResponderForm(r *responder) {
 	ui.Show(v.when(func() bool { return r.phase == responseChooseScope }), func() {
-		composerNotice("responder-scope-notice", func() {
-			ui.Text("This is a repeating invitation. Which part do you want to answer?").Style(s.FontSize(theme.Body), s.TextColor(theme.Of().TextMuted))
-			ui.Row().Key("response-scope").Style(s.Wrap(true), s.Gap(theme.SpaceS), s.Justify(s.End)).Children(func() {
+		questionNotice("responder-scope-notice", func() {
+			components.DialogBody("This is a repeating invitation. Which part do you want to answer?").Style(s.TextColor(theme.Of().TextMuted))
+			ui.Row().Key("response-scope").Style(s.Wrap(true), s.Gap(theme.SpaceS), s.Justify(s.End), s.PaddingTop(theme.SpaceS)).Children(func() {
 				buildScopeButtons("response-scope", v.CloseResponder, v.chooseResponseScope)
 			})
 		})

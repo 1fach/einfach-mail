@@ -122,32 +122,24 @@ type confirmSpec struct {
 }
 
 // buildConfirm is the last question before a write is sent: a plain Cancel and
-// a confirm button, red when it removes something. Escape and a press outside
-// cancel. The focus starts on the first button, Cancel, for a removal, and on
-// the confirm button for a send, as Enter then does what the question says.
+// a confirm button, soft red when it removes something. Escape and a press
+// outside cancel. The focus starts on the first button, Cancel, for a removal,
+// and on the confirm button for a send, as Enter then does what the question
+// says. It is made anew each time it opens, so its words are those of the draft
+// as it opens.
 func (v *View) buildConfirm(open *ui.Signal[bool], spec func() confirmSpec) {
-	p := theme.Of()
 	ui.Dialog(open, func(panel ui.Element) {
 		q := spec()
-		panel.Role(ui.RoleAlertDialog).Label(q.title).Key("event-confirm")
-		size := ui.Current().Size()
-		panel.Style(
-			s.Padding(theme.SpaceXL), s.Gap(theme.SpaceM),
-			s.Dynamic(func() s.Attr {
-				room := max(size.Get().Width-composerMargin, 0)
-				return s.Of(s.MinWidth(min(theme.Scaled(choiceWidth), room)), s.MaxWidth(min(theme.Scaled(choiceWidth), room)))
-			}),
-		)
-		ui.Text(q.title).Style(s.FontSize(theme.Subtitle), s.FontWeight(s.Semibold)).Role(ui.RoleHeading).Level(2)
-		ui.Text(q.message).Style(s.TextColor(p.Text), s.LineHeight(1.45))
-		ui.Row().Style(s.Gap(theme.SpaceS), s.Justify(s.End), s.Padding(theme.SpaceS, 0, 0, 0)).Children(func() {
-			ui.Button("Cancel").Key("event-confirm-cancel").OnClick(func() { open.Set(false) })
+		components.ConfirmPanel(panel).Role(ui.RoleAlertDialog).Label(q.title).Key("event-confirm")
+		components.DialogHeading(q.title)
+		components.DialogBody(q.message).Style(s.TextColor(theme.Of().TextMuted))
+		components.DialogButtons(func() {
+			components.DialogCancelButton("Cancel").Key("event-confirm-cancel").OnClick(func() { open.Set(false) })
 			var ok ui.Element
 			if q.destructive {
-				fill := s.Background(p.Danger.Base)
-				ok = ui.Button(q.confirm).Style(fill, s.TextColor(p.Danger.OnBase), s.BorderColor(p.Danger.Base), s.Hover(fill), s.Pressed(fill))
+				ok = components.DialogDangerButton(q.confirm)
 			} else {
-				ok = ui.PrimaryButton(q.confirm).AutoFocus()
+				ok = components.DialogPrimaryButton(q.confirm).AutoFocus()
 			}
 			ok.Key("event-confirm-ok").OnClick(q.onConfirm)
 		})
@@ -206,12 +198,12 @@ func (v *View) buildDialogHeader(key string, title func() string, bare *ui.Memo[
 		s.NoShrink(true), s.Padding(theme.SpaceL, composerPadX), s.BorderColor(theme.Of().Divider),
 		s.Dynamic(func() s.Attr {
 			if bare.Get() {
-				return s.Of()
+				return s.Padding(theme.SpaceXL, composerPadX, 0)
 			}
 			return s.BorderWidth(0, 0, 1, 0)
 		}),
 	).Children(func() {
-		ui.Text(title).Style(s.FontSize(theme.Subtitle), s.FontWeight(s.Semibold)).Role(ui.RoleHeading).Level(2)
+		components.DialogHeading(title)
 	})
 }
 
@@ -265,6 +257,12 @@ func (v *View) buildPendingNote(comp *composer) {
 }
 
 // composerNotice puts a block that is not a row inside the form's margins.
+// questionNotice is the text and buttons of a question the dialog asks, under a
+// header that has no rule.
+func questionNotice(key string, content func()) {
+	ui.Column().Key(key).Style(s.NoShrink(true), s.Gap(theme.SpaceM), s.Padding(theme.SpaceM, composerPadX, theme.SpaceXL)).Children(content)
+}
+
 func composerNotice(key string, content func()) {
 	ui.Column().Key(key).Style(s.NoShrink(true), s.Gap(theme.SpaceM), s.Padding(theme.SpaceL, composerPadX)).Children(content)
 }
@@ -272,7 +270,7 @@ func composerNotice(key string, content func()) {
 func (v *View) buildComposerForm(comp *composer) {
 	p := theme.Of()
 	ui.Column().Key("composer-form").Style(s.NoShrink(true)).Children(func() {
-		ui.Show(v.when(func() bool { return comp.phase == phaseChooseScope }), func() { composerNotice("composer-scope", func() { v.buildScopeChoice(comp) }) })
+		ui.Show(v.when(func() bool { return comp.phase == phaseChooseScope }), func() { questionNotice("composer-scope", func() { v.buildScopeChoice(comp) }) })
 		ui.Show(v.when(func() bool { return comp.phase == phaseLoading }), func() {
 			composerNotice("composer-loading-notice", func() {
 				ui.Row().Key("composer-loading").Style(s.Gap(theme.SpaceS)).Role(ui.RoleStatus).Children(func() {
@@ -312,8 +310,8 @@ func (v *View) permissionNotice() components.InfoBarSpec {
 }
 
 func (v *View) buildScopeChoice(comp *composer) {
-	ui.Text(func() string { return "This is a repeating event. " + comp.scopeQuestion() }).Style(s.FontSize(theme.Body), s.TextColor(theme.Of().TextMuted))
-	ui.Row().Key("event-scope").Style(s.Wrap(true), s.Gap(theme.SpaceS), s.Justify(s.End)).Children(func() {
+	components.DialogBody(func() string { return "This is a repeating event. " + comp.scopeQuestion() }).Style(s.TextColor(theme.Of().TextMuted))
+	ui.Row().Key("event-scope").Style(s.Wrap(true), s.Gap(theme.SpaceS), s.Justify(s.End), s.PaddingTop(theme.SpaceS)).Children(func() {
 		buildScopeButtons("event-scope", v.CloseComposer, v.chooseScope)
 	})
 }
@@ -321,9 +319,9 @@ func (v *View) buildScopeChoice(comp *composer) {
 // buildScopeButtons asks which part of a repeating event. The answer that
 // covers the most comes last.
 func buildScopeButtons(key string, cancel func(), choose func(composerScope)) {
-	ui.Button("Cancel").Key(key + "-cancel").Style(components.CommandButton(false)...).OnClick(cancel)
-	ui.Button("This occurrence").Key(key + "-occurrence").Style(components.CommandButton(false)...).OnClick(func() { choose(scopeOccurrence) })
-	ui.Button("Entire series").Key(key + "-series").Style(components.CommandButton(false)...).OnClick(func() { choose(scopeSeries) })
+	components.DialogCancelButton("Cancel").Key(key + "-cancel").OnClick(cancel)
+	components.DialogCancelButton("This occurrence").Key(key + "-occurrence").OnClick(func() { choose(scopeOccurrence) })
+	components.DialogCancelButton("Entire series").Key(key + "-series").OnClick(func() { choose(scopeSeries) })
 }
 
 func (c *composer) scopeNote() (key, text string) {

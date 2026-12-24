@@ -90,3 +90,20 @@ func TestTheDangerActionIsSetInSemiboldOverTheMediumCancelButton(t *testing.T) {
 		t.Errorf("widths: cancel %.1f, danger %.1f, want the danger action wider (semibold over medium)", cancel, danger)
 	}
 }
+
+func TestTheConfirmationHeadingAndBodyFollowTheTextTheyAreGiven(t *testing.T) {
+	subject := ui.NewSignal("Standup")
+	tt := newTester(t, func() {
+		DialogHeading(func() string { return "Delete “" + subject.Get() + "”?" })
+		DialogBody(func() string { return "Removes " + subject.Get() })
+	}, 600, 300)
+	tt.Frame()
+	if !tt.HasText("Delete “Standup”?") || !tt.HasText("Removes Standup") {
+		t.Fatalf("texts = %q", tt.Texts())
+	}
+	subject.Set("Retro")
+	tt.Frame()
+	if !tt.HasText("Delete “Retro”?") || !tt.HasText("Removes Retro") {
+		t.Fatalf("texts after a change = %q", tt.Texts())
+	}
+}
