@@ -83,7 +83,8 @@ func (r *oracleRenderer) list(n *nethtml.Node, quotes int, lists string) {
 	}
 }
 
-// pre shows its text line by line, with no line after a final newline.
+// pre shows its text line by line, with no line after a final newline. A
+// carriage return shows as a space (CSS Text 3).
 func (r *oracleRenderer) pre(n *nethtml.Node, quotes int) {
 	var text strings.Builder
 	var collect func(*nethtml.Node)
@@ -96,7 +97,7 @@ func (r *oracleRenderer) pre(n *nethtml.Node, quotes int) {
 		}
 	}
 	collect(n)
-	lines := strings.Split(text.String(), "\n")
+	lines := strings.Split(strings.ReplaceAll(text.String(), "\r", " "), "\n")
 	if len(lines) > 1 && lines[len(lines)-1] == "" {
 		lines = lines[:len(lines)-1]
 	}

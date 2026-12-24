@@ -299,6 +299,9 @@ func TestParseRichDraftHTMLRefusesWhatTheEditorCannotShow(t *testing.T) {
 		"paragraph separator in text": "<p>a\u2029b</p>",
 		"line separator in code":      "<pre>a\u2028b</pre>",
 		"paragraph separator in code": "<pre>a\u2029b</pre>",
+		// A browser shows a carriage return as a space, not a new line (audit of #760, B3).
+		"carriage return in code":         `<pre>a&#13;b</pre>`,
+		"carriage return in a code child": `<pre><code>a&#xD;b</code></pre>`,
 		// Each would be saved nested in the list before it (audit of #760, B2).
 		"skipped level after a list":        `<ul><li>a</li></ul><ol><li><ol><li>b</li></ol></li><li>c</li></ol>`,
 		"skipped bullets after numbers":     `<ol><li>one</li></ol><ul><li><ul><li>two</li></ul></li></ul>`,
@@ -407,6 +410,7 @@ func FuzzParseRichDraftHTML(f *testing.F) {
 		`<p>x<br><br></p>`, `<p><a href="mailto:a@example.test">m</a></p>`, `<ol><li><ol><li>x</li></ol></li><li>y</li></ol>`,
 		`<ul><li>a</li></ul><ol><li><ol><li>b</li></ol></li><li>c</li></ol>`, `<ol><li>one</li></ol><ul><li><ul><li>two</li></ul></li></ul>`,
 		`<ul><li>a<ol><li>b</li></ol><ul><li><ul><li>c</li></ul></li></ul></li></ul>`, `<p> a&nbsp; <i>b </i> <br></p><h2>c</h2>`,
+		`<pre>a&#13;b</pre>`, `<pre><code>a&#xD;b</code></pre>`,
 	} {
 		f.Add(seed)
 	}

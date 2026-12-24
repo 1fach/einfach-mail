@@ -696,7 +696,10 @@ func (p *richParser) nestedLists(first *nethtml.Node, indent, quotes, depth int)
 
 // code reads a pre, with or without one code element in it, as lines of code.
 // A browser shows no line after the last newline, so a final newline ends the
-// last line instead of starting one.
+// last line instead of starting one. A carriage return stays in its line, where
+// the control character check refuses it. The tokenizer turns every literal one
+// into a newline, so one left came from a character reference, which a browser
+// shows as a space and the editor as a new line.
 func (p *richParser) code(n *nethtml.Node, quotes, depth int) bool {
 	holder := n
 	if c := n.FirstChild; c != nil && c.NextSibling == nil && isElement(c, atom.Code) && len(c.Attr) == 0 {
@@ -712,7 +715,7 @@ func (p *richParser) code(n *nethtml.Node, quotes, depth int) bool {
 	if text.Len() == 0 || depth > maxRichHTMLDepth {
 		return false
 	}
-	lines := strings.Split(strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(text.String()), "\n")
+	lines := strings.Split(text.String(), "\n")
 	if len(lines) > 1 && lines[len(lines)-1] == "" {
 		lines = lines[:len(lines)-1]
 	}
