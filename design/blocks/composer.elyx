@@ -490,7 +490,7 @@ export composerPane = frame {
 
       draftStatus = text {
         fill: palette.colors.text-subtle,
-        contents: "Drafts save in Plain text without attachments.",
+        contents: "Remove attachments and switch to Plain text to save a draft.",
         font-size: typo.typeScale.caption
       }
     }
