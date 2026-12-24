@@ -209,25 +209,6 @@ func (v *View) buildExchangeEwsCard() {
 	})
 }
 
-// buildRequestedAccess tells what signing in with Microsoft asks for, before
-// the browser opens.
-func (v *View) buildRequestedAccess() {
-	components.InsetGroup(components.InsetGroupSpec{
-		ID:    "account-requested-access",
-		Label: "Requested access",
-		Glass: true,
-		Rows: components.Fixed([]components.InsetRow{{ID: "scopes", Build: func() {
-			buildCardRow(theme.SpaceS+2, func() {
-				p := theme.Of()
-				components.IconTile(icons.Shield, p.AccentSoft, p.Folder.Inbox)
-			}, func() {
-				cardTitle("Requested access")
-				cardCaption("Lets the app read, send and manage your mail and calendar, and suggest contacts.")
-			}, nil)
-		}}}),
-	})
-}
-
 func (v *View) buildPermissionReviewCard() {
 	header := components.InsetRow{ID: "header", Build: func() {
 		buildCardRow(theme.SpaceS+2, func() {

@@ -308,9 +308,6 @@ func (v *View) buildProviders() {
 func (v *View) buildProviderStack(key string, exchange func()) {
 	ui.Column().Key(key).Style(s.Gap(theme.SpaceL)).Children(func() {
 		v.buildMicrosoft365Card()
-		if v.services.Microsoft365SetupIssue == SetupIssueNone {
-			v.buildRequestedAccess()
-		}
 		exchange()
 	})
 }
