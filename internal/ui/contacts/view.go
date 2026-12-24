@@ -244,7 +244,7 @@ func (v *View) jump(letter string) {
 
 // selectedLetter is the letter group of the selected contact, or empty with none.
 func (v *View) selectedLetter() string {
-	if c, ok := v.byID[v.selectedID]; ok && v.selectedID != "" {
+	if c, ok := v.selected(); ok {
 		return bucket(c)
 	}
 	return ""
