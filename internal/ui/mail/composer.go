@@ -120,6 +120,9 @@ type composerState struct {
 	bound          bool
 	serverDirty    bool
 	confirmDiscard bool
+	// createAttempt is the operation of this message's create whose outcome is
+	// unknown. Check Drafts binds the draft it finds only to this message.
+	createAttempt domainshared.Option[domainmail.DraftOperationID]
 
 	attachments   []SelectedLocalFile
 	attachPicking bool

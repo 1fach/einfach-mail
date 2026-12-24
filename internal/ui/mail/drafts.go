@@ -286,6 +286,9 @@ type draftWrite struct {
 	ok       bool
 	cacheErr error
 	err      error
+	// attempt is the marker an unknown create left. The workflow allows one
+	// marker at a time, so it is this save's own.
+	attempt domainshared.Option[domainmail.DraftOperationID]
 }
 
 // saveDraft sends one request and never repeats it: an uncertain create leaves
@@ -327,6 +330,9 @@ func (v *View) saveDraft() {
 			res = draftWrite{draft: out.Draft, ok: err == nil, cacheErr: out.MarkerErr, err: err}
 		}
 		pending, pendingErr := loadPendingDraft(ctx, workflow)
+		if !bound && errors.Is(res.err, appmail.ErrDraftSaveOutcomeUnknown) && pending != nil {
+			res.attempt = domainshared.Some(pending.OperationID())
+		}
 		v.postUI(func() {
 			v.applyPendingDraft(pending, pendingErr)
 			v.finishDraftWrite(cs, res)
@@ -344,6 +350,7 @@ func (v *View) finishDraftWrite(cs *composerState, res draftWrite) {
 		return
 	}
 	cs.status, cs.statusErr = draftFailureStatus(res.err), res.err
+	cs.createAttempt = res.attempt
 }
 
 func draftFailureStatus(err error) composerStatus {
@@ -563,15 +570,18 @@ func (v *View) recoverPendingDraft() {
 		v.postUI(func() {
 			v.draftBusy = false
 			v.applyPendingDraft(pending, pendingErr)
-			v.finishRecovery(recovery, loaded, err)
+			v.finishRecovery(operationID, recovery, loaded, err)
 		})
 	}()
 }
 
 // finishRecovery binds a found draft to the composer that tried to create it,
-// so the next save updates it in place.
-func (v *View) finishRecovery(recovery appmail.DraftRecovery, loaded loadedDraft, err error) {
+// so the next save updates it in place. Another open message is left alone,
+// because binding it would let its next save overwrite the found draft. With no
+// message open, the found draft opens.
+func (v *View) finishRecovery(operationID domainmail.DraftOperationID, recovery appmail.DraftRecovery, loaded loadedDraft, err error) {
 	cs := v.composer
+	made := cs != nil && cs.madeCreate(operationID)
 	retryNote := ""
 	if err == nil && recovery.MarkerErr != nil {
 		retryNote = " It will be checked again."
@@ -588,18 +598,24 @@ func (v *View) finishRecovery(recovery appmail.DraftRecovery, loaded loadedDraft
 		v.openBoundComposer(loaded)
 		v.composer.serverDirty = true
 		v.composer.status, v.composer.statusCacheErr = composerDraftSaved, recovery.MarkerErr
-	case recovery.Kind == appmail.DraftRecoveryFound && !cs.bound:
+	case recovery.Kind == appmail.DraftRecoveryFound && made:
 		cs.bindDraft(loaded.draft)
 		cs.serverDirty = true
 		cs.status, cs.statusCacheErr = composerDraftSaved, recovery.MarkerErr
 	case recovery.Kind == appmail.DraftRecoveryFound:
 		v.draftNotice = draftNotice{msg: "The draft was found in Drafts. Sync mail to list it." + retryNote, tone: theme.ToneSuccess}
 	default:
-		if cs != nil && !cs.bound {
+		if made {
 			cs.status = composerDraftNotCreated
 		}
 		v.draftNotice = draftNotice{msg: "No draft was created. You can save it again." + retryNote, tone: theme.ToneInfo}
 	}
+}
+
+// madeCreate reports whether this message made the create of operationID.
+func (cs *composerState) madeCreate(operationID domainmail.DraftOperationID) bool {
+	attempt, ok := cs.createAttempt.Get()
+	return ok && attempt == operationID
 }
 
 // dismissPendingDraft drops the marker on the user's word that they checked

@@ -797,18 +797,27 @@ func TestClickingALinkWhileComposingOpensNothing(t *testing.T) {
 	}
 }
 
+// The message edited after its unknown save keeps the editor's text when Check
+// Drafts binds it, and the next save carries the edits.
 func TestCheckDraftsKeepsRichTextForTheFoundDraft(t *testing.T) {
 	h, tt := newSeededRichHarness(t, "", func(h *mailTestHarness) {
-		h.cache.SeedPendingDraftCreation(domainmail.NewPendingDraftCreation(
-			h.accountID, domainmail.NewDraftOperationID(), domainshared.None[string](), h.now))
+		h.provider.CreateServerDraftFn = func(domainmail.DraftOperationID, domainmail.DraftContent) (domainmail.VersionedServerDraft, error) {
+			return domainmail.VersionedServerDraft{}, appmail.ErrDraftSaveOutcomeUnknown
+		}
 	})
-	waitMailUntil(t, tt, func() bool { return h.view.pendingDraft != nil }, "creation marker loaded")
 	openComposer(t, h, tt, "New mail", composerNewMessage)
 	cs := h.view.composer
 	cs.to.Set("bob@example.test")
 	cs.subject.Set("Plan")
 	cs.body.Set("stale plain body")
 	switchToRich(t, h, tt)
+	cs.richDoc.SetText(richtext.NewText("Typed in rich text"))
+	tt.Frame()
+	if err := tt.Click("Save draft"); err != nil {
+		t.Fatalf("save draft: %v", err)
+	}
+	waitMailUntil(t, tt, func() bool { return h.view.pendingDraft != nil && !cs.inFlight }, "creation marker shown")
+
 	cs.richDoc.SetText(richtext.NewText("Edited in rich text"))
 	cs.richDoc.SetSelection(0, 6)
 	cs.richDoc.ToggleBold()
