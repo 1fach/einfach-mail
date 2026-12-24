@@ -303,7 +303,7 @@ func (v *View) buildRecurrenceDetail(event domaincalendar.Occurrence, p theme.Pa
 	}
 	buildFactLine("event-recurrence", label, p)
 	if !v.supports(domainaccount.CalendarActionWriteRecurringEvents) {
-		buildFieldNote("event-recurrence-unsupported", repeatingUnsupportedNote)
+		buildDetailNote("event-recurrence-unsupported", repeatingUnsupportedNote)
 	}
 }
 
@@ -311,7 +311,7 @@ func (v *View) buildRecurrenceDetail(event domaincalendar.Occurrence, p theme.Pa
 // it is then.
 func (v *View) buildDetailActions(actions detailActions, current func() (displayEvent, bool)) {
 	if actions.secondary {
-		buildFieldNote("event-calendar-readonly", secondaryReadOnlyNote)
+		buildDetailNote("event-calendar-readonly", secondaryReadOnlyNote)
 		return
 	}
 	if actions.invitation {
@@ -330,7 +330,7 @@ func (v *View) buildDetailActions(actions detailActions, current func() (display
 		}
 	}
 	if actions.hasAttendees && !v.supports(domainaccount.CalendarActionWriteMeetingInvites) {
-		buildFieldNote("event-meeting-unsupported", meetingEventUnsupported)
+		buildDetailNote("event-meeting-unsupported", meetingEventUnsupported)
 	}
 	if v.supports(domainaccount.CalendarActionUpdateEvent) {
 		ui.Button("Edit…").Key("event-edit").Disabled(disabled).
@@ -393,4 +393,10 @@ func formatLocalRange(start, end time.Time, hourCycle int) string {
 		return fmt.Sprintf("%s · %s – %s", start.Format(day), start.Format(clock), end.Format(clock))
 	}
 	return fmt.Sprintf("%s · %s – %s · %s", start.Format(day), start.Format(clock), end.Format(day), end.Format(clock))
+}
+
+// buildDetailNote is a caption in the details panel. It wraps inside the
+// panel where the editor's one-line field note would run past its edge.
+func buildDetailNote(key, text string) {
+	ui.Text(text).Key(key).Style(s.FontSize(theme.Caption), s.TextColor(theme.Of().TextMuted), s.MinWidth(0), s.Shrink(1))
 }

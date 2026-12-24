@@ -103,7 +103,7 @@ func (v *View) buildResponseActions(cancelled bool, current func() (displayEvent
 	case cancelled:
 		return
 	case !v.supports(domainaccount.CalendarActionWriteMeetingInvites):
-		buildFieldNote("event-invitation-unsupported", invitationUnsupportedNote)
+		buildDetailNote("event-invitation-unsupported", invitationUnsupportedNote)
 		return
 	}
 	disabled := func() bool {
