@@ -310,60 +310,14 @@ export signatureTooLong = frame {
 }
 
 export settingsSignOutConfirm = frame : accounts.settingsAccountsConnected {
-  doc: "Proposal, not in the app yet: Sign out asks first, and the warning moves from the card into the question.",
+  doc: "Sign out pressed: the app asks first and says what leaves this device.",
   left: 3680px,
   top: 0px,
   overrides: [insert(signOutOverlay, after = accounts.settingsAccounts.overlay)],
 
-  overlay {
-    dialog {
-      pane {
-        content {
-          accountGroup {
-            doc: "With the confirmation, the card drops its permanent warning row.",
-
-            signOutDivider {
-              display: .none
-            }
-
-            signOutNote {
-              display: .none
-            }
-          }
-        }
-      }
-    }
-  }
-
-  signOutOverlay = frame : accountCards.confirmOverlay {
+  signOutOverlay = frame : accountCards.removeConfirmOverlay {
     left: 0px,
     top: 0px,
-    ignore-stack: .true,
-
-    confirm {
-      confirmButtons {
-        acceptButton {
-          fill[0].color: palette.colors.danger-soft,
-          border[0].color: palette.colors.danger,
-          border[0].opacity: 0.4,
-          shadow[1]: .nil,
-
-          label {
-            fill[0].color: palette.colors.danger,
-            contents: "Sign out"
-          }
-        }
-      }
-
-      doc: "Opens on Sign out. Cancel has focus, so Enter or Esc keeps the account. Remove saved sign-in could ask the same way.",
-
-      confirmHeading {
-        contents: "Sign out of Ada Lin?"
-      }
-
-      confirmBody {
-        contents: "The saved sign-in, the local mail and calendar, and your signature are removed from this device."
-      }
-    }
+    ignore-stack: .true
   }
 }

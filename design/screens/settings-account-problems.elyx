@@ -65,7 +65,7 @@ export settingsSignInUnverified = frame : accounts.settingsAccounts {
 }
 
 export settingsRemovingSignIn = frame : accounts.settingsAccounts {
-  doc: "Remove saved sign-in pressed: the card waits until the sign-in and cache are gone, then the providers return.",
+  doc: "Remove confirmed: the card waits until the sign-in and cache are gone, then the providers return.",
   left: 3680px,
   top: 0px,
 
@@ -212,7 +212,7 @@ export settingsSignOutFailed = frame : accounts.settingsAccounts {
   }
 
   accountGroup = frame : accountCards.accountCard {
-    doc: "Permissions and the signature are gone while sign-out is unfinished. The warning row stays.",
+    doc: "Permissions and the signature are gone while sign-out is unfinished.",
     width: 100%,
 
     accountRow {
@@ -240,7 +240,7 @@ export settingsSignOutFailed = frame : accounts.settingsAccounts {
 }
 
 export settingsSignOutBlocked = frame : accounts.settingsAccounts {
-  doc: "Sign out stopped before anything was removed: a send is unresolved. The account stays signed in.",
+  doc: "Sign out pressed while a send is unresolved: the card says why and no confirmation opens. Nothing is removed and the account stays signed in.",
   left: 0px,
   top: 2600px,
 
@@ -410,6 +410,33 @@ export settingsApproveServer = frame : accounts.settingsAccounts {
 
       confirmHeading {
         contents: "Confirm Exchange Server endpoint"
+      }
+    }
+  }
+}
+
+export settingsRemoveSignInConfirm = frame : settingsSignInExpired {
+  doc: "Remove saved sign-in pressed: the same confirmation as Sign out. It removes the same things, so the text matches.",
+  left: 1840px,
+  top: 3900px,
+  overrides: [insert(removeOverlay, after = accounts.settingsAccounts.overlay)],
+
+  removeOverlay = frame : accountCards.removeConfirmOverlay {
+    left: 0px,
+    top: 0px,
+    ignore-stack: .true,
+
+    confirm {
+      confirmHeading {
+        contents: "Remove the saved sign-in?"
+      }
+
+      confirmButtons {
+        acceptButton {
+          label {
+            contents: "Remove"
+          }
+        }
       }
     }
   }

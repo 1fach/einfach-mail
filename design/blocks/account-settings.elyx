@@ -124,7 +124,7 @@ export progressNotice = frame : cardNotice {
   noticeSpinner = frame : spinner {}
 }
 
-// A caption row under the account, for what the person must know.
+// A caption row in a card, such as what a limited account can do.
 export cardNote = frame {
   left: 0px,
   top: 560px,
@@ -136,7 +136,7 @@ export cardNote = frame {
   noteText = text {
     width: 560px,
     fill: palette.colors.text-subtle,
-    contents: "Signing out removes the saved sign-in and encrypted account cache from this device.",
+    contents: "Mail actions: read messages. Calendar actions: view events.",
     font-size: typo.typeScale.caption,
     line-height: typo.typeScale.line-body
   }
@@ -189,9 +189,7 @@ export accountCard = frame : dialogs.insetGroup {
     insert(noticeDivider, after = accountRow),
     insert(notice, after = noticeDivider),
     insert(accessDivider, after = notice),
-    insert(accessNote, after = accessDivider),
-    insert(signOutDivider, after = accessNote),
-    insert(signOutNote, after = signOutDivider)
+    insert(accessNote, after = accessDivider)
   ],
 
   accountRow = frame : dialogs.preferenceRow {
@@ -260,7 +258,9 @@ export accountCard = frame : dialogs.insetGroup {
     }
   }
 
-  signOutButton = frame : quietPill {}
+  signOutButton = frame : quietPill {
+    doc: "Asks first in a confirmation that says what is removed. When an unresolved send blocks signing out, the card shows why and no dialog opens."
+  }
 
   noticeDivider = frame : dialogs.rowDivider {
     width: 100%,
@@ -285,14 +285,6 @@ export accountCard = frame : dialogs.insetGroup {
     noteText {
       contents: "Mail actions: read messages. Calendar actions: view events."
     }
-  }
-
-  signOutDivider = frame : dialogs.rowDivider {
-    width: 100%
-  }
-
-  signOutNote = frame : cardNote {
-    width: 100%
   }
 }
 
@@ -435,10 +427,10 @@ export signatureEditor = frame {
   }
 
   signatureHelp = text {
-    doc: "Shortened from the app's help text. Same facts: where it is added, that each message can still change it, that it stays on this device, and that signing out removes it.",
+    doc: "Shortened from the app's help text. Same facts: where it is added, that each message can still change it, and that it stays on this device. The Sign out confirmation says that signing out removes it.",
     width: 100%,
     fill: palette.colors.text-subtle,
-    contents: "Added when you write, reply or forward, where you can still edit it. Kept only on this device. Signing out removes it.",
+    contents: "Added when you write, reply or forward, where you can still edit it. Kept only on this device.",
     font-size: typo.typeScale.caption,
     line-height: typo.typeScale.line-body
   }
@@ -612,6 +604,42 @@ export confirmOverlay = frame {
   confirm = frame : confirmDialog {}
 }
 
+// The confirmation for a step that removes data from this device: Sign out
+// and Remove saved sign-in. The action is red, and Cancel has focus, so Enter
+// or Esc keeps everything.
+export removeConfirmOverlay = frame : confirmOverlay {
+  left: 1900px,
+  top: 1100px,
+
+  confirm {
+    confirmButtons {
+      acceptButton {
+        fill[0].color: palette.colors.danger-soft,
+        border[0].color: palette.colors.danger,
+        border[0].opacity: 0.4,
+        shadow[1]: .nil,
+
+        label {
+          fill[0].color: palette.colors.danger,
+          contents: "Sign out"
+        }
+      }
+
+      declineButton {
+        doc: "Has focus when the dialog opens."
+      }
+    }
+
+    confirmHeading {
+      contents: "Sign out of Ada Lin?"
+    }
+
+    confirmBody {
+      contents: "The saved sign-in, the local mail and calendar, and your signature are removed from this device."
+    }
+  }
+}
+
 // Microsoft 365 before sign-in. Sign in opens the system browser.
 export microsoftCard = frame : dialogs.insetGroup {
   meta: {code: "internal/ui/account/cards.go#buildMicrosoft365Card"},
@@ -743,52 +771,6 @@ export exchangeCard = frame : dialogs.insetGroup {
   }
 }
 
-// What Microsoft 365 sign-in asks for, shown before the browser opens.
-export requestedAccessCard = frame : dialogs.insetGroup {
-  meta: {code: "internal/ui/account/cards.go#buildRequestedAccess"},
-  left: 1000px,
-  top: 600px,
-  width: 592px,
-  overrides: [insert(accessRow, after = .nil)],
-
-  accessRow = frame : dialogs.preferenceRow {
-    width: 100%,
-    overrides: [remove(dialogs.preferenceRow.rowControl)],
-
-    rowLead {
-      overrides: [
-        insert(accessTile, after = .nil),
-        insert(accessText, after = accessTile),
-        remove(dialogs.preferenceRow.rowLead.rowLabel)
-      ]
-    }
-  }
-
-  accessTile = frame : dialogs.iconTile {
-    tileGlyph {
-      contents: shieldGlyph
-    }
-  }
-
-  accessText = frame {
-    layout: {stack: {direction: .column, item-gap: 1px}},
-    children: [accessTitle, accessDescription],
-
-    accessTitle = text {
-      fill: palette.colors.text-primary,
-      contents: "Requested access",
-      font-size: typo.typeScale.body,
-      font-style: "SemiBold"
-    }
-
-    accessDescription = text {
-      fill: palette.colors.text-subtle,
-      contents: "Lets the app read, send and manage your mail and calendar, and suggest contacts.",
-      font-size: typo.typeScale.caption
-    }
-  }
-}
-
 // A saved sign-in that could not be restored. It holds the reason and what
 // the person can do: retry, or remove the saved sign-in and start again.
 export restoreCard = frame : dialogs.insetGroup {
@@ -818,7 +800,7 @@ export restoreCard = frame : dialogs.insetGroup {
         contents: "Remove saved sign-in"
       }
 
-      doc: "Removes the saved sign-in and the encrypted account cache from this device."
+      doc: "Asks first, in the same confirmation as Sign out."
     }
 
     confirmAction {

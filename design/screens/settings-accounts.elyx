@@ -369,7 +369,7 @@ export settingsAccountsConnected = frame : settingsAccounts {
   }
 
   accountGroup = frame : accountCards.accountCard {
-    doc: "One account is active at a time: Sign out comes before adding another. The note under it is the app's only warning before Sign out, so it stays until the confirmation in settingsSignOutConfirm exists.",
+    doc: "One account is active at a time: Sign out comes before adding another. It asks first, as in settingsSignOutConfirm.",
     width: 100%
   }
 
@@ -379,88 +379,6 @@ export settingsAccountsConnected = frame : settingsAccounts {
 
   signatureSection = frame : accountCards.signatureEditor {
     doc: "Shown once the account's encrypted cache is open. Empty: the placeholder shows and Save is off.",
-    width: 100%
-  }
-}
-
-export settingsRequestedAccess = frame : settingsAccounts {
-  doc: "No account yet, as the app opens on first launch: what Microsoft 365 sign-in asks for sits in its own card under it. For the owner to decide whether it stays.",
-  left: 0px,
-  top: 1300px,
-
-  overlay {
-    dialog {
-      pane {
-        content {
-          overrides: [
-            insert(signInGroup, after = .nil),
-            insert(requestedAccessGroup, after = signInGroup),
-            insert(exchangeClosedGroup, after = requestedAccessGroup),
-            remove(settingsAccounts.exchangeGroup),
-            remove(settingsAccounts.microsoftGroup)
-          ]
-        }
-      }
-    }
-  }
-
-  signInGroup = frame : accountCards.microsoftCard {
-    width: 100%
-  }
-
-  requestedAccessGroup = frame : accountCards.requestedAccessCard {
-    doc: "Read before the browser opens. Hidden when Microsoft 365 sign-in is not set up, where a warning about the setup takes its place.",
-    width: 100%
-  }
-
-  exchangeClosedGroup = frame : accountCards.exchangeCard {
-    width: 100%
-  }
-}
-
-export settingsRequestedAccessInline = frame : settingsAccounts {
-  doc: "Option: the same sentence as a second row of the Microsoft 365 card, so it reads as part of that choice and the extra card goes.",
-  left: 1840px,
-  top: 1300px,
-
-  overlay {
-    dialog {
-      pane {
-        content {
-          overrides: [
-            insert(signInGroup, after = .nil),
-            insert(exchangeClosedGroup, after = signInGroup),
-            remove(settingsAccounts.exchangeGroup),
-            remove(settingsAccounts.microsoftGroup)
-          ]
-        }
-      }
-    }
-  }
-
-  signInGroup = frame : accountCards.microsoftCard {
-    width: 100%,
-    overrides: [
-      insert(
-        requestedAccessNote,
-        after = accountCards.microsoftCard.microsoftDivider
-      )
-    ],
-
-    microsoftDivider {
-      display: .visible
-    }
-
-    requestedAccessNote = frame : accountCards.cardNote {
-      width: 100%,
-
-      noteText {
-        contents: "Sign-in lets the app read, send and manage your mail and calendar, and suggest contacts."
-      }
-    }
-  }
-
-  exchangeClosedGroup = frame : accountCards.exchangeCard {
     width: 100%
   }
 }
