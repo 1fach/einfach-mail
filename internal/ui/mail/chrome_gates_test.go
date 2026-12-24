@@ -36,15 +36,28 @@ func TestShiftF10OnAFolderRowOpensItsMenu(t *testing.T) {
 
 // The Folders heading offers New folder only to an account that can create one.
 func TestFoldersHeadingMenuFollowsTheCreateFolderCapability(t *testing.T) {
-	h := newMailTestHarness(t, mailCapabilitiesWithout(domainaccount.MailActionCreateFolder))
-	tt := newTester(t, h.renderShell, 1600, 900)
-	t.Cleanup(h.view.Close)
-	h.waitSynced(t, tt)
+	for _, tc := range []struct {
+		name string
+		caps domainaccount.Capabilities
+		want bool
+	}{
+		{"with the capability", allMailCapabilities(), true},
+		{"without the capability", mailCapabilitiesWithout(domainaccount.MailActionCreateFolder), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newMailTestHarness(t, tc.caps)
+			tt := newTester(t, h.renderShell, 1600, 900)
+			t.Cleanup(h.view.Close)
+			h.waitSynced(t, tt)
 
-	_ = tt.RightClick("Folders")
-	tt.Frame()
-	if items := shownMenu(tt); slices.Contains(items, newFolderLabel) {
-		t.Errorf("the Folders heading menu is %q, want no %q without the capability", items, newFolderLabel)
+			if err := tt.RightClick("Folders"); err != nil {
+				t.Fatalf("right-click the Folders heading: %v", err)
+			}
+			tt.Frame()
+			if items := shownMenu(tt); slices.Contains(items, newFolderLabel) != tc.want {
+				t.Errorf("the Folders heading menu is %q, want %q shown: %v", items, newFolderLabel, tc.want)
+			}
+		})
 	}
 }
 
