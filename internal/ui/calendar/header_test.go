@@ -111,7 +111,7 @@ func TestSidebarKeepsOnlyNewEventTheMonthAndTheCalendarList(t *testing.T) {
 	if got := h.countRoles(ui.RoleRadioGroup, "Calendar layout"); got != 0 {
 		t.Errorf("%d layout radio groups, want none: the header toggles the layout", got)
 	}
-	h.mustHave(ui.RoleButton, "New event…")
+	h.mustHave(ui.RoleButton, "New event")
 	h.mustHave(ui.RoleGroup, "Mini calendar")
 	h.mustHave(ui.RoleGroup, "Calendars")
 	if got := countTexts(h.tt.Texts(), "Read-only"); got != 2 {

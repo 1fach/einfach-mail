@@ -225,7 +225,7 @@ func TestComposerPickersAgreeWithTheGrid(t *testing.T) {
 	for _, tc := range regionCases {
 		t.Run(tc.name, func(t *testing.T) {
 			h := regionHarness(t, tc)
-			h.click("New event…")
+			h.click("New event")
 			if got := h.hasLabel("AM/PM"); got != tc.timeInputHasPeriod {
 				t.Errorf("time input shows AM/PM = %v, but the grid writes %q", got, tc.hourLabel)
 			}

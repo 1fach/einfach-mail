@@ -11,6 +11,7 @@ import (
 	appshared "einfach-mail/internal/application/shared"
 	domaincalendar "einfach-mail/internal/domain/calendar"
 	"einfach-mail/internal/ui/components"
+	"einfach-mail/internal/ui/icons"
 	"einfach-mail/internal/ui/theme"
 )
 
@@ -29,6 +30,7 @@ const smallGap float32 = 6
 const (
 	calendarRowHeight  float32 = 28
 	calendarSwatchSize float32 = 16
+	calendarTickSize   float32 = 12
 )
 
 const readOnlyTag = "Read-only"
@@ -169,8 +171,10 @@ func (v *View) isPrimaryCalendar(id domaincalendar.CalendarID) bool {
 func (v *View) buildCalendarList() {
 	p := theme.Of()
 	ui.Show(components.Derive(&v.rev, func() bool { return len(v.calendars) > 0 }), func() {
-		ui.Column().Key("calendar-list").Style(s.Gap(theme.SpaceXS)).Role(ui.RoleGroup).Label("Calendars").Children(func() {
-			ui.Text("Calendars").Key("calendar-list-title").Style(s.FontWeight(s.Bold)).Role(ui.RoleHeading).Level(3)
+		ui.Column().Key("calendar-list").Style(s.Gap(theme.SpaceXXS)).Role(ui.RoleGroup).Label("Calendars").Children(func() {
+			ui.Text("Calendars").Key("calendar-list-title").
+				Style(s.FontSize(theme.Caption), s.FontWeight(s.Semibold), s.TextColor(p.TextSubtle), s.Padding(theme.SpaceXS, theme.SpaceS)).
+				Role(ui.RoleHeading).Level(3)
 			calendars := live(v, func() []domaincalendar.Calendar { return v.calendars })
 			ui.ForStore(calendars, domaincalendar.Calendar.ID, func(item *ui.Store[domaincalendar.Calendar]) {
 				v.buildCalendarRow(item, p)
@@ -186,32 +190,38 @@ func (v *View) buildCalendarRow(item *ui.Store[domaincalendar.Calendar], p theme
 	ui.CheckboxBase(box).Key("calendar-vis-"+id.Value()).
 		Label(func() string { return calendarVisibilityLabel(item.Get()) }).
 		Disabled(live(v, func() bool { return v.status.active() })).
-		Style(s.Gap(theme.SpaceS), s.Align(s.Center), s.MinHeight(theme.Length(calendarRowHeight)), s.Radius(theme.RadiusControl), s.Hover(s.Background(p.ListHover))).
+		Style(s.Gap(10), s.Align(s.Center), s.MinHeight(theme.Length(calendarRowHeight)), s.Padding(0, theme.SpaceS), s.Radius(theme.RadiusXS), s.Hover(s.Background(p.ListHover))).
 		OnChange(func() { v.SetCalendarVisible(id, box.Peek()) }).
 		Children(func() {
 			buildCalendarSwatch(colors, box.Get, p)
-			ui.Text(func() string { return item.Get().Name() }).Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.SingleLine(true))
+			ui.Text(func() string { return item.Get().Name() }).
+				Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.SingleLine(true), s.When(func() bool { return !box.Get() }, s.TextColor(p.TextMuted)))
 			ui.Show(func() bool { return !item.Get().IsPrimary() }, func() {
 				ui.Text(readOnlyTag).Key("calendar-read-only").
-					Style(s.FontSize(theme.Caption), s.TextColor(p.TextMuted), s.SingleLine(true), s.NoShrink(true))
+					Style(s.FontSize(theme.Micro), s.FontWeight(s.Medium), s.TextColor(p.TextSubtle), s.SingleLine(true), s.NoShrink(true))
 			})
 		})
 }
 
-// buildCalendarSwatch draws a solid square when shown and an outlined one when
-// hidden, so the state does not rest on color alone.
+// buildCalendarSwatch draws a solid square with a tick when shown and an
+// outlined one when hidden, so the state does not rest on color alone.
 func buildCalendarSwatch(colors func() theme.CalendarColors, shown func() bool, p theme.Palette) {
 	size := theme.Length(calendarSwatchSize)
 	dot := func() s.Color { return colors().Dot }
 	ui.Box().Key("calendar-swatch").Style(
 		s.Width(size), s.Height(size), s.NoShrink(true), s.Radius(theme.RadiusControl/2), s.BorderWidth(2), s.BorderColor(dot),
+		s.Align(s.Center), s.Justify(s.Center),
 		s.Background(func() s.Color {
 			if shown() {
 				return dot()
 			}
 			return p.Card
 		}),
-	)
+	).Children(func() {
+		ui.Show(shown, func() {
+			ui.Icon(icons.Check).Style(s.FontSize(theme.Length(calendarTickSize)), s.TextColor(p.Card))
+		})
+	})
 }
 
 func calendarVisibilityLabel(calendar domaincalendar.Calendar) string {

@@ -68,7 +68,7 @@ func TestNowLineAndTodayMoveWhileTheWindowIsIdle(t *testing.T) {
 func TestABackgroundResultLeavesTheTypedTitleAlone(t *testing.T) {
 	h := newHarness(t, domainaccount.FullCalendarCapabilities(), nil)
 	h.waitSynced()
-	h.click("New event…")
+	h.click("New event")
 	h.waitMeetingSupport(meetingSupportAllowed)
 	h.tt.Type("Half typed")
 	h.tt.Frame()

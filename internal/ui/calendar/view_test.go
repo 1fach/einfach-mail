@@ -111,8 +111,11 @@ func newHarnessSized(t *testing.T, region i18n.Region, account domainaccount.Cap
 		installTheme()
 		ui.Show(regionSet, func() {
 			components.Shell(components.ShellSpec{
-				Navigation: h.cal.BuildNavigation,
-				Content:    h.cal.BuildContent,
+				Navigation: func() {
+					h.cal.BuildPrimaryAction()
+					h.cal.BuildNavigation()
+				},
+				Content: h.cal.BuildContent,
 			})
 			components.FeedbackHost()
 		})
@@ -296,7 +299,7 @@ func TestCreateEventSendsOnceAndShowsTheResult(t *testing.T) {
 	})
 	h.waitSynced()
 
-	h.click("New event…")
+	h.click("New event")
 	h.mustHave(ui.RoleDialog, "")
 	h.click("Create event")
 	h.waitFor("validation", func() bool { return h.tt.HasText("Enter an event title.") })
@@ -329,7 +332,7 @@ func TestUnknownCreationIsRecoveredWithoutResending(t *testing.T) {
 		}
 	})
 	h.waitSynced()
-	h.click("New event…")
+	h.click("New event")
 	h.cal.composer.subject = "Synthetic retry"
 	h.click("Create event")
 	h.waitFor("unresolved", func() bool {
@@ -359,7 +362,7 @@ func TestRejectedSavedCreationIsCleared(t *testing.T) {
 	})
 	h.waitSynced()
 	h.waitFor("banner", func() bool { return h.tt.HasText("Clear rejected draft…") })
-	if _, ok := h.tt.AccessByRole(ui.RoleButton, "New event…"); ok {
+	if _, ok := h.tt.AccessByRole(ui.RoleButton, "New event"); ok {
 		t.Fatal("a saved creation replaces the New event command")
 	}
 	h.click("Clear rejected draft…")
@@ -443,7 +446,7 @@ func TestViewOnlyAccountHasNoWriteActions(t *testing.T) {
 	})
 	h.waitSynced()
 	h.waitFor("event", func() bool { return h.tt.HasText("Synthetic readonly") })
-	if info := h.mustHave(ui.RoleButton, "New event…"); !info.Disabled {
+	if info := h.mustHave(ui.RoleButton, "New event"); !info.Disabled {
 		t.Fatal("New event must be disabled without the create capability")
 	}
 	h.click("Monday, January 7, 09:00 UTC–10:00 UTC, Synthetic readonly")
@@ -466,7 +469,7 @@ func TestAccessDeniedOffersCalendarPermissionReview(t *testing.T) {
 		}
 	})
 	h.waitSynced()
-	h.click("New event…")
+	h.click("New event")
 	h.cal.composer.subject = "Synthetic denied"
 	h.click("Create event")
 	h.waitFor("review offer", func() bool { return h.tt.HasText(permissionReview) })
@@ -497,7 +500,7 @@ func TestWriteDeniedOffersPermissionReviewOnlyWhenAccountCanReview(t *testing.T)
 				}
 			})
 			h.waitSynced()
-			h.click("New event…")
+			h.click("New event")
 			h.cal.composer.subject = "Synthetic denied"
 			h.click("Create event")
 			h.waitFor("denied status", func() bool {
@@ -745,7 +748,7 @@ func TestUnknownCreationCopyIsProviderNeutral(t *testing.T) {
 				}
 			})
 			h.waitSynced()
-			h.click("New event…")
+			h.click("New event")
 			h.cal.composer.subject = "Synthetic neutral"
 			h.click("Create event")
 			h.waitFor("neutral unresolved copy", func() bool {

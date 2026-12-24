@@ -16,10 +16,21 @@ const (
 	utcFallbackMessage        = "The system time zone is unavailable. Timed events are shown in UTC."
 	untitledEvent             = "(No title)"
 	newEventLabel             = "New event…"
+	newEventButtonLabel       = "New event"
 	permissionReview          = "Review calendar access…"
 	permissionNote            = "Einfach Mail needs permission to change your calendar. Try again after the review."
 	permissionUnavailableNote = "Check that this account is allowed to change events on this calendar."
 )
+
+// creationButtonLabel is the sidebar button, which has no ellipsis for a new
+// event as the design draws it. The other states keep the menu's labels.
+func creationButtonLabel(pending domaincalendar.PendingEventCreation, hasPending bool) string {
+	if !hasPending {
+		return newEventButtonLabel
+	}
+	label, _ := creationAction(pending, hasPending)
+	return label
+}
 
 func creationAction(pending domaincalendar.PendingEventCreation, hasPending bool) (button, title string) {
 	switch {

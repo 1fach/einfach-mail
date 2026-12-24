@@ -324,7 +324,7 @@ func TestSlotMenuOfASavedCreationResolvesItInsteadOfStartingAnother(t *testing.T
 		}
 	})
 	h.waitSynced()
-	h.click("New event…")
+	h.click("New event")
 	h.cal.composer.subject = "Synthetic retry"
 	h.click("Create event")
 	h.waitFor("unresolved", func() bool {
