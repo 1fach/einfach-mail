@@ -150,7 +150,7 @@ func (v *View) buildResponseFields(r *responder) {
 		})
 	})
 	ui.Show(v.when(func() bool { return r.send }), func() {
-		invalid := v.when(func() bool { return r.phase == responseInvalid })
+		invalid := v.when(r.commentInvalid)
 		v.formRow(invalid, live(v, func() string { return responseValidationText(r.err) }), "responder-comment-row", "Comment", func() {
 			comment := ui.TextInputBase(inputs.comment).Placeholder("Add a note for the organizer")
 			comment.Style(s.Grow(1), s.MinWidth(0), s.MinHeight(theme.Length(composerRowHeight)), s.FontSize(theme.Label), s.TextColor(p.Text))

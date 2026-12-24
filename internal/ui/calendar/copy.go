@@ -480,6 +480,11 @@ func (r *responder) outcomeText() (string, theme.Tone) {
 			"Sync your calendar, then answer again.", theme.ToneWarning
 	case responseLoadFailed, responseRefused:
 		return responseErrorText(r.err), theme.ToneError
+	case responseInvalid:
+		if r.commentInvalid() {
+			return "", theme.ToneInfo
+		}
+		return responseValidationText(r.err), theme.ToneError
 	default:
 		return "", theme.ToneInfo
 	}
