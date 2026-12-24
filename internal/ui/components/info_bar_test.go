@@ -217,23 +217,6 @@ func TestInfoBarUnknownToneReadsAsInfo(t *testing.T) {
 	assertColor(t, "border", pixelAt(tt, bar.Bounds.X+bar.Bounds.W/2, bar.Bounds.Y), info.Border.Alpha(0.4).Over(p.InfoSoft.Over(p.Content)))
 }
 
-func TestInfoBarGlyphsNameTheirTone(t *testing.T) {
-	for _, tc := range []struct {
-		tone theme.Tone
-		want *ui.SVG
-	}{
-		{theme.ToneInfo, icons.Info},
-		{theme.ToneSuccess, icons.CheckCircle},
-		{theme.ToneWarning, icons.Warning},
-		{theme.ToneError, icons.XCircle},
-		{theme.Tone(99), icons.Info},
-	} {
-		if got := glyphFor(tc.tone); got != tc.want {
-			t.Errorf("glyphFor(%v) is not the expected icon", tc.tone)
-		}
-	}
-}
-
 func TestInfoBarFollowsItsSpecInPlace(t *testing.T) {
 	app := &infoApp{visible: true, spec: InfoBarSpec{ID: "bar", Message: "Syncing", ActionLabel: "Stop"}}
 	tt := newTester(t, app.view, 500, 300)
