@@ -358,6 +358,11 @@ func TestEveryAddressShowsInProviderOrderWithOnePrimaryAndACopyButton(t *testing
 	if countText(f.tt, "+1") != 1 {
 		t.Errorf("the +1 badge shows %d times, want once on the row of the two-address contact", countText(f.tt, "+1"))
 	}
+	row, _ := option(f.tt, "Elena Example")
+	more, _ := f.tt.Find("+1")
+	if more.X < row.Bounds.X+row.Bounds.W*3/4 || more.X+more.W > row.Bounds.X+row.Bounds.W {
+		t.Errorf("+1 at x=%v..%v is not at the trailing end of its row %+v", more.X, more.X+more.W, row.Bounds)
+	}
 	if f.tt.HasText("+2") {
 		t.Error("a +2 badge shows with no three-address contact")
 	}

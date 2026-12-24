@@ -530,7 +530,7 @@ func (v *View) buildEndpointConfirmationDialog() {
 
 func dialogHeading(title string) {
 	ui.Text(title).
-		Style(s.FontSize(theme.Subtitle), s.FontWeight(s.Bold)).
+		Style(s.FontSize(theme.Subtitle), s.FontWeight(s.Semibold)).
 		Role(ui.RoleHeading).
 		Level(2)
 }
