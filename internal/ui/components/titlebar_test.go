@@ -303,3 +303,70 @@ func TestTitleBarTitleTakesTheRoomOfALeadingControlThatGoes(t *testing.T) {
 		t.Errorf("the title is at x=%v, want it back at the window's edge", title.X)
 	}
 }
+
+// buttonsApp is a title bar whose desktop buttons change while it runs.
+func buttonsApp(buttons *CaptionButtons) *titleBarApp {
+	app := newTitleBarApp(false)
+	app.spec.Buttons = following(&app.revision, func() CaptionButtons { return *buttons })
+	return app
+}
+
+// requireButtons checks that the bar offers exactly want, packed at the right
+// edge in the order Minimize, Maximize, Close, and gives the title its margin
+// at the right edge when none is left.
+func requireButtons(t *testing.T, tt *ui.Tester, want ...string) {
+	t.Helper()
+	right := float32(900)
+	for _, name := range []string{"Close", "Maximize", "Minimize"} {
+		info, ok := tt.AccessByRole(ui.RoleButton, name)
+		if ok != slices.Contains(want, name) {
+			t.Fatalf("%s offered = %v, want buttons %v", name, ok, want)
+		}
+		if ok {
+			if !approx(info.Bounds.X+info.Bounds.W, right, 1) {
+				t.Errorf("%s ends at %v, want %v: a missing button leaves no gap", name, info.Bounds.X+info.Bounds.W, right)
+			}
+			right = info.Bounds.X
+		}
+	}
+	if len(want) == 0 {
+		if title := mustRole(t, tt, ui.RoleText, "Mail").Bounds; !approx(title.X+title.W, 900-(theme.SpaceXL-theme.SpaceXS), 1) {
+			t.Errorf("the title ends at %v, want the margin it has at the left", title.X+title.W)
+		}
+	}
+}
+
+func TestTitleBarDrawsOnlyTheButtonsTheDesktopHas(t *testing.T) {
+	tests := []struct {
+		name    string
+		buttons CaptionButtons
+		want    []string
+	}{
+		{"all three", CaptionButtons{Minimize: true, Maximize: true, Close: true}, []string{"Minimize", "Maximize", "Close"}},
+		{"minimize and close", CaptionButtons{Minimize: true, Close: true}, []string{"Minimize", "Close"}},
+		{"close alone", CaptionButtons{Close: true}, []string{"Close"}},
+		{"none", CaptionButtons{}, nil},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			buttons := tc.buttons
+			tt := newTester(t, buttonsApp(&buttons).view, 900, 300)
+			requireButtons(t, tt, tc.want...)
+		})
+	}
+}
+
+func TestTitleBarFollowsTheDesktopsButtonsWhileRunning(t *testing.T) {
+	buttons := CaptionButtons{Minimize: true, Maximize: true, Close: true}
+	app := buttonsApp(&buttons)
+	tt := newTester(t, app.view, 900, 300)
+	requireButtons(t, tt, "Minimize", "Maximize", "Close")
+
+	buttons = CaptionButtons{}
+	app.commit(tt)
+	requireButtons(t, tt)
+
+	buttons = CaptionButtons{Minimize: true, Maximize: true, Close: true}
+	app.commit(tt)
+	requireButtons(t, tt, "Minimize", "Maximize", "Close")
+}

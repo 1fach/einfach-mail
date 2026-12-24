@@ -5,8 +5,9 @@ Where the app already has a Go counterpart, `meta.code` links to it.
 
 - `titlebar.elyx`: `captionButton` with hover and Close hover variants,
   `captionControls`, `restoreButton`, `sidebarToggleButton` (placed in each
-  first pane header strip), and `titleBar` (window title and caption controls
-  only).
+  first pane header strip), `titleBar` (window title and caption controls
+  only) and its variant `titleBarNoButtons` for a desktop whose title bars have
+  no buttons.
 - `button.elyx`: `button` (secondary), `primaryButton`, `glassButton`
   (toolbar), `iconButton`, and `pillGroup`, the translucent glass capsule of
   up to three icon buttons split by hairlines.

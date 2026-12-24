@@ -37,6 +37,7 @@ func popoutTitleBar(id string, controls PopoutWindowControls) components.TitleBa
 	return components.TitleBarSpec{
 		ID:         id,
 		Maximized:  controls.IsMaximized,
+		Buttons:    controls.CaptionButtons,
 		OnMinimize: controls.Minimize,
 		OnMaximize: controls.ToggleMaximize,
 		OnRestore:  controls.ToggleMaximize,

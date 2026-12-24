@@ -61,6 +61,8 @@ type desktopPopoutHost struct {
 	main        func() *mygo.Window
 	appearance  func()
 	translucent func() bool
+	// desktop says which caption buttons the windows draw.
+	desktop desktopButtons
 	// rememberState lets the windows keep their position and size between runs.
 	// A preview with a fixed window size turns it off, as for the main window.
 	rememberState bool
@@ -73,9 +75,10 @@ type desktopPopoutHost struct {
 	quitting bool
 }
 
-func newDesktopPopoutHost(main func() *mygo.Window, appearance func(), translucent func() bool, rememberState bool) *desktopPopoutHost {
+func newDesktopPopoutHost(main func() *mygo.Window, appearance func(), translucent func() bool, desktop desktopButtons, rememberState bool) *desktopPopoutHost {
 	return &desktopPopoutHost{
 		main:          main,
+		desktop:       desktop,
 		appearance:    appearance,
 		translucent:   translucent,
 		rememberState: rememberState,
@@ -92,18 +95,24 @@ type desktopPopout struct {
 	renderer popoutRenderer
 	// maximized is what the title bar shows, from before win exists.
 	maximized *maximizeState
+	// buttons are the caption buttons the title bar draws, and unfollow stops
+	// them following the desktop.
+	buttons  *windowButtonsState
+	unfollow func()
 	// programmatic is set when the view closes the window itself.
 	programmatic atomic.Bool
 }
 
 func (h *desktopPopoutHost) OpenWindow(opts uimail.PopoutWindowOptions) (uimail.PopoutWindow, uimail.HTMLRenderer, error) {
-	p := &desktopPopout{host: h, opts: opts, maximized: newMaximizeState()}
+	p := &desktopPopout{host: h, opts: opts, maximized: newMaximizeState(), buttons: newWindowButtonsState()}
+	p.buttons.sync(h.desktop)
 	p.renderer = h.newRenderer(func() *mygo.Window {
 		win, _ := p.win.(*mygo.Window)
 		return win
 	})
 	p.win = h.open(popoutWindowOptions(opts, h.translucent(), h.rememberState, ui.View(p.build)))
 	p.maximized.follow(p.win)
+	p.unfollow = p.buttons.follow(p.win, h.desktop)
 	p.win.OnClose(p.onClose)
 	p.win.OnClosed(p.onClosed)
 	h.mu.Lock()
@@ -135,6 +144,7 @@ func (p *desktopPopout) onClose(e *mygo.CloseEvent) {
 // onClosed returns the user to the main window after a close the view asked
 // for, such as Dock back.
 func (p *desktopPopout) onClosed() {
+	p.unfollow()
 	p.renderer.Close()
 	p.host.forget(p)
 	if p.opts.OnClosed != nil {
@@ -147,12 +157,13 @@ func (p *desktopPopout) onClosed() {
 	}
 }
 
-// Minimize, ToggleMaximize, IsMaximized and Close are the caption controls.
-// Close is a user close, which the view may veto.
-func (p *desktopPopout) Minimize()         { p.win.Minimize() }
-func (p *desktopPopout) ToggleMaximize()   { p.win.ToggleMaximize() }
-func (p *desktopPopout) IsMaximized() bool { return p.maximized.Get() }
-func (p *desktopPopout) Close()            { p.win.Close() }
+// CaptionButtons, Minimize, ToggleMaximize, IsMaximized and Close are the
+// caption controls. Close is a user close, which the view may veto.
+func (p *desktopPopout) CaptionButtons() components.CaptionButtons { return p.buttons.Get() }
+func (p *desktopPopout) Minimize()                                 { p.win.Minimize() }
+func (p *desktopPopout) ToggleMaximize()                           { p.win.ToggleMaximize() }
+func (p *desktopPopout) IsMaximized() bool                         { return p.maximized.Get() }
+func (p *desktopPopout) Close()                                    { p.win.Close() }
 
 // popoutHandle is the view's hold on a window. Unlike the caption Close, its
 // Close does not ask OnCloseRequest.

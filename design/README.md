@@ -3,8 +3,10 @@
 Elyx sources for the Einfach Mail desktop look (Hybrid): edge-to-edge
 neutral charcoal or crisp light panes split by hairlines, a leftmost icon
 rail, color-coded folder icons, and translucent glass pills grouping the
-icon-only toolbar actions. The app draws its own title bar with Minimize,
-Maximize and Close, so the window looks the same on Linux, macOS and Windows.
+icon-only toolbar actions. The app draws its own title bar with the Minimize,
+Maximize and Close buttons the desktop's own title bars have, so the window
+looks the same on Linux, macOS and Windows. A tiling desktop such as Hyprland
+or Sway has none, and the bar then keeps its title and still drags the window.
 
 [CRITIQUE.md](CRITIQUE.md) records what Phase 1 got wrong, what Phase 1.5
 changed, what the Hybrid restyle changed and why, and the context menu

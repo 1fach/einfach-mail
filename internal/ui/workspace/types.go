@@ -129,9 +129,11 @@ type PrimaryActionOwner interface {
 }
 
 // WindowControls are wired to the window by the app, so the workspace never
-// touches it. A nil action does nothing. The title bar follows IsMaximized, so
-// it reads a signal that changes with the window.
+// touches it. A nil action does nothing. The title bar follows IsMaximized and
+// Buttons, so they read a signal that changes with the window. A nil Buttons
+// draws all three.
 type WindowControls struct {
+	Buttons        func() components.CaptionButtons
 	Minimize       func()
 	ToggleMaximize func()
 	IsMaximized    func() bool

@@ -1,12 +1,14 @@
 package mail
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/richtext"
 
 	domainmail "einfach-mail/internal/domain/mail"
+	"einfach-mail/internal/ui/components"
 )
 
 func poppedComposer(t *testing.T, h *popoutHarness) (*composerState, *fakePopoutWindow) {
@@ -66,6 +68,54 @@ func TestPopOutWindowTitleBarCarriesTheCaptionControlsOnly(t *testing.T) {
 	if count != 1 {
 		t.Errorf("the window title shows %d times, want once", count)
 	}
+}
+
+var allCaptionButtons = components.CaptionButtons{Minimize: true, Maximize: true, Close: true}
+
+// captionButtonsOf names the caption buttons the pop-out window's title bar
+// draws.
+func captionButtonsOf(tt *ui.Tester) []string {
+	var names []string
+	for _, name := range []string{"Minimize", "Maximize", "Close"} {
+		if roleOf(tt, ui.RoleButton, name) {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
+// requireFollowsDesktopButtons changes the buttons the desktop has under an open
+// pop-out window and checks that its title bar draws only those.
+func requireFollowsDesktopButtons(t *testing.T, w *fakePopoutWindow) {
+	t.Helper()
+	wt := w.tester()
+	steps := []struct {
+		buttons components.CaptionButtons
+		want    []string
+	}{
+		{allCaptionButtons, []string{"Minimize", "Maximize", "Close"}},
+		{components.CaptionButtons{}, nil},
+		{components.CaptionButtons{Minimize: true, Close: true}, []string{"Minimize", "Close"}},
+		{allCaptionButtons, []string{"Minimize", "Maximize", "Close"}},
+	}
+	for _, step := range steps {
+		w.buttons.Set(step.buttons)
+		wt.Frame()
+		if got := captionButtonsOf(wt); !slices.Equal(got, step.want) {
+			t.Fatalf("with %+v the title bar draws %v, want %v", step.buttons, got, step.want)
+		}
+	}
+}
+
+func TestComposerWindowTitleBarFollowsTheDesktopsButtons(t *testing.T) {
+	h := newPopoutHarness(t)
+	_, w := poppedComposer(t, h)
+	requireFollowsDesktopButtons(t, w)
+}
+
+func TestReaderWindowTitleBarFollowsTheDesktopsButtons(t *testing.T) {
+	h := newPopoutHarness(t)
+	requireFollowsDesktopButtons(t, popoutAB(t, h))
 }
 
 func buttonNames(tt *ui.Tester) []string {

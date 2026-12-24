@@ -615,6 +615,7 @@ func (w *Workspace) buildTitleBar(toggle func()) {
 		Leading:     toggle,
 		HideLeading: live(w, func() bool { return !w.titleBarHasToggle() }),
 		Maximized:   w.controls.IsMaximized,
+		Buttons:     w.controls.Buttons,
 		OnMinimize:  w.controls.Minimize,
 		OnMaximize:  w.controls.ToggleMaximize,
 		OnRestore:   w.controls.ToggleMaximize,

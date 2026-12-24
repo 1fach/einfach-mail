@@ -20,13 +20,16 @@ type shellFixture struct {
 	mailPanes []*testFeaturePane
 	actions   []string
 	maximized *ui.Signal[bool]
+	buttons   *ui.Signal[components.CaptionButtons]
 	folder    string
 }
+
+var allCaptionButtons = components.CaptionButtons{Minimize: true, Maximize: true, Close: true}
 
 func newShellFixture(t *testing.T, width, height float32) *shellFixture {
 	t.Helper()
 	w, opener, _, _ := newConnectedTestWorkspace(t, false)
-	f := &shellFixture{w: w, opener: opener, folder: "Inbox", maximized: ui.NewSignal(false)}
+	f := &shellFixture{w: w, opener: opener, folder: "Inbox", maximized: ui.NewSignal(false), buttons: ui.NewSignal(allCaptionButtons)}
 	w.mailFactory = func(args FeatureViewArgs) FeaturePane {
 		p := &testFeaturePane{name: "Mail", args: args, folder: f.folder}
 		f.mailPanes = append(f.mailPanes, p)
@@ -36,6 +39,7 @@ func newShellFixture(t *testing.T, width, height float32) *shellFixture {
 		return &testFeaturePane{name: "Calendar", args: args}
 	}
 	w.controls = WindowControls{
+		Buttons:        f.buttons.Get,
 		Minimize:       func() { f.actions = append(f.actions, "minimize") },
 		ToggleMaximize: func() { f.actions = append(f.actions, "toggle-maximize"); f.maximized.Set(!f.maximized.Peek()) },
 		IsMaximized:    f.maximized.Get,
@@ -135,6 +139,45 @@ func TestTitleBarCaptionButtonsRunTheWindowControls(t *testing.T) {
 	f.tt.Frame()
 	if _, ok := f.tt.AccessByRole(ui.RoleButton, "Maximize"); !ok {
 		t.Fatal("a restored window must offer Maximize")
+	}
+}
+
+// offeredCaptionButtons names the caption buttons the window's title bar shows.
+func offeredCaptionButtons(tt *ui.Tester) []string {
+	var offered []string
+	for _, name := range []string{"Minimize", "Maximize", "Close"} {
+		if _, ok := tt.AccessByRole(ui.RoleButton, name); ok {
+			offered = append(offered, name)
+		}
+	}
+	return offered
+}
+
+func TestTitleBarDrawsOnlyTheButtonsTheDesktopHasAndFollowsIt(t *testing.T) {
+	f := newShellFixture(t, 1280, 800)
+	f.openMail(t)
+	steps := []struct {
+		name    string
+		buttons components.CaptionButtons
+		want    []string
+	}{
+		{"all three", allCaptionButtons, []string{"Minimize", "Maximize", "Close"}},
+		{"none", components.CaptionButtons{}, nil},
+		{"close alone", components.CaptionButtons{Close: true}, []string{"Close"}},
+		{"all three again", allCaptionButtons, []string{"Minimize", "Maximize", "Close"}},
+	}
+	for _, step := range steps {
+		f.buttons.Set(step.buttons)
+		f.tt.Frame()
+		if got := offeredCaptionButtons(f.tt); !slices.Equal(got, step.want) {
+			t.Fatalf("%s: the title bar offers %v, want %v", step.name, got, step.want)
+		}
+	}
+	if err := f.tt.Click("Close"); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"close"}; !slices.Equal(f.actions, want) {
+		t.Fatalf("window actions = %v, want %v", f.actions, want)
 	}
 }
 

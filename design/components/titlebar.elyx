@@ -105,7 +105,10 @@ export sidebarToggleButton = frame : buttons.iconButton {
 // Integrated title bar: replaces the OS frame with a slim strip in the same
 // charcoal as the app rail, so the two read as one frame around the panes.
 // Left, the window title; right, the caption controls. Empty bar space drags
-// the window; double-click maximizes.
+// the window; double-click maximizes. The app draws only the caption buttons
+// the desktop's own title bars have, so a tiling desktop such as Hyprland or
+// Sway shows the bar without any (titleBarNoButtons).
+@variants(titleBarNoButtons)
 export titleBar = frame {
   meta: {code: "internal/ui/components/shell.go#Shell"},
   left: 0px,
@@ -137,5 +140,19 @@ export titleBar = frame {
     children: windowControls,
 
     windowControls = frame : captionControls {}
+  }
+}
+
+// The bar on a desktop whose title bars have no buttons. It keeps the title,
+// the sidebar toggle, dragging and double-click to maximize. The right edge
+// gets the same 20 px the title has on the left.
+export titleBarNoButtons = frame : titleBar {
+  doc: "No caption buttons: the desktop closes, minimizes and maximizes windows itself. The bar still drags the window and maximizes on double-click.",
+  left: 0px,
+  top: 300px,
+  padding-right: 20px,
+
+  trailing {
+    display: .none
   }
 }

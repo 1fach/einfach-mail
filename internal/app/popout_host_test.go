@@ -88,9 +88,11 @@ type popoutRig struct {
 	translucent bool
 }
 
-func newPopoutRig() *popoutRig {
+func newPopoutRig() *popoutRig { return newPopoutRigOn(newFakeDesktop(desktopWithAll)) }
+
+func newPopoutRigOn(desktop desktopButtons) *popoutRig {
 	r := &popoutRig{}
-	r.host = newDesktopPopoutHost(func() *mygo.Window { return nil }, nil, func() bool { return r.translucent }, true)
+	r.host = newDesktopPopoutHost(func() *mygo.Window { return nil }, nil, func() bool { return r.translucent }, desktop, true)
 	r.host.open = func(opts mygo.WindowOptions) popoutNative {
 		n := &fakeNative{}
 		r.natives = append(r.natives, n)
@@ -243,6 +245,26 @@ func TestPopoutCaptionCloseAsksTheViewAndHonoursTheVeto(t *testing.T) {
 	controlsOf().Close()
 	if asked != 2 || closed != 1 || rig.renderers[0].closed != 1 || len(rig.host.snapshot()) != 0 {
 		t.Fatalf("an allowed close left asked=%d closed=%d renderer=%d open=%d", asked, closed, rig.renderers[0].closed, len(rig.host.snapshot()))
+	}
+}
+
+// With no buttons, the desktop closes a window with its own close request, which
+// the view may still veto, as it may the caption Close.
+func TestPopoutOnADesktopWithoutButtonsClosesThroughTheViewsVeto(t *testing.T) {
+	rig := newPopoutRigOn(newFakeDesktop(desktopWithNone))
+	allow := false
+	opts := popoutOptions()
+	opts.OnCloseRequest = func() bool { return allow }
+	rig.openWindow(t, opts)
+
+	rig.natives[0].Close()
+	if len(rig.host.snapshot()) != 1 {
+		t.Fatal("a vetoed close from the desktop ended the window")
+	}
+	allow = true
+	rig.natives[0].Close()
+	if len(rig.host.snapshot()) != 0 {
+		t.Fatal("an allowed close from the desktop left the window open")
 	}
 }
 

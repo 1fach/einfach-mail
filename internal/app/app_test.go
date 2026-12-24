@@ -483,7 +483,7 @@ func TestMainWindowDrawsItsOwnTitleBar(t *testing.T) {
 }
 
 func TestWindowControlsDoNothingBeforeTheWindowExists(t *testing.T) {
-	controls := windowControls(func() *mygo.Window { return nil }, newMaximizeState())
+	controls := windowControls(func() *mygo.Window { return nil }, newMaximizeState(), newWindowButtonsState())
 	controls.Minimize()
 	controls.ToggleMaximize()
 	controls.Close()

@@ -6,6 +6,7 @@ import "design/components/message-row.elyx" as rows
 import "design/blocks/reading-pane.elyx" as readers
 import "design/blocks/composer.elyx" as composers
 import "design/components/context-menu.elyx" as menus
+import "design/components/titlebar.elyx" as chrome
 import "design/components/link-preview.elyx" as links
 import "design/assets/icons/sidebar-expand.svg" as expandGlyph
 import "design/assets/icons/dock-in.svg" as dockGlyph
@@ -219,6 +220,15 @@ export composeWindow = frame : shell.windowShell {
   }
 }
 
+export mailWorkspaceNoButtons = frame : mailWorkspace {
+  doc: "Mail on a tiling desktop such as Hyprland or Sway, whose title bars have no buttons. The bar keeps its title and still drags the window.",
+  left: 3680px,
+  top: 0px,
+
+  @with-variant(chrome.titleBarNoButtons)
+  titleBar {}
+}
+
 export mailLinkHover = frame : mailWorkspace {
   doc: "Pointer on the planning doc link in a text-only message.",
   left: 0px,
@@ -367,6 +377,15 @@ export readerWindow = frame : shell.windowShell {
       }
     }
   }
+}
+
+export readerWindowNoButtons = frame : readerWindow {
+  doc: "The same pop-out on a desktop without title bar buttons. The bar stays as an empty strip that drags the window.",
+  left: 1840px,
+  top: 3900px,
+
+  @with-variant(chrome.titleBarNoButtons)
+  titleBar {}
 }
 
 export mailReaderPoppedOut = frame : mailWorkspace {

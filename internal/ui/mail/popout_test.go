@@ -38,7 +38,7 @@ func (h *fakePopoutHost) OpenWindow(opts PopoutWindowOptions) (PopoutWindow, HTM
 	if h.err != nil {
 		return nil, nil, h.err
 	}
-	w := &fakePopoutWindow{host: h, opts: opts, maximized: ui.NewSignal(false), renderer: &windowRenderer{fakeHTMLRenderer: &fakeHTMLRenderer{}}}
+	w := &fakePopoutWindow{host: h, opts: opts, maximized: ui.NewSignal(false), buttons: ui.NewSignal(allCaptionButtons), renderer: &windowRenderer{fakeHTMLRenderer: &fakeHTMLRenderer{}}}
 	h.windows = append(h.windows, w)
 	return w, w.renderer, nil
 }
@@ -69,7 +69,9 @@ type fakePopoutWindow struct {
 	tt        *ui.Tester
 	closed    bool
 	maximized *ui.Signal[bool]
-	focused   int
+	// buttons are the caption buttons the desktop has.
+	buttons *ui.Signal[components.CaptionButtons]
+	focused int
 }
 
 func (w *fakePopoutWindow) Focus() { w.focused++ }
@@ -99,10 +101,11 @@ func (w *fakePopoutWindow) userClose() {
 
 type fakeControls struct{ w *fakePopoutWindow }
 
-func (c fakeControls) Minimize()         {}
-func (c fakeControls) ToggleMaximize()   { c.w.maximized.Set(!c.w.maximized.Peek()) }
-func (c fakeControls) IsMaximized() bool { return c.w.maximized.Get() }
-func (c fakeControls) Close()            { c.w.userClose() }
+func (c fakeControls) CaptionButtons() components.CaptionButtons { return c.w.buttons.Get() }
+func (c fakeControls) Minimize()                                 {}
+func (c fakeControls) ToggleMaximize()                           { c.w.maximized.Set(!c.w.maximized.Peek()) }
+func (c fakeControls) IsMaximized() bool                         { return c.w.maximized.Get() }
+func (c fakeControls) Close()                                    { c.w.userClose() }
 
 func (w *fakePopoutWindow) tester() *ui.Tester {
 	if w.tt == nil {
