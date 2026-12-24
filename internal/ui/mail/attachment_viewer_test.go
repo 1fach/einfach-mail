@@ -866,3 +866,43 @@ func TestViewerUnsupportedCardNamesTheFileAndItsSize(t *testing.T) {
 		t.Fatalf("the card does not name the file and give its type and size; texts=%q", tt.Texts())
 	}
 }
+
+func TestViewerCsvHeaderFollowsTheDesign(t *testing.T) {
+	t.Parallel()
+	ui.TakeTurn(t)
+	csv := "Department,Owner,Q3 actual,Delta\n" +
+		"Platform,Ada Example,\"182,400\",+13600\n" +
+		"Payments,Marcus Example,148250,-4400\n"
+	h, tt, _ := viewerHarness(t, viewerFile{"budget.csv", "text/csv", []byte(csv)})
+	openViewerOn(t, tt, "budget.csv")
+	waitViewerPhase(t, h, tt, viewerReady)
+
+	widths := map[string]float32{}
+	for _, name := range []string{"Department", "Owner", "Q3 actual", "Delta"} {
+		info, ok := tt.AccessByRole(ui.RoleColumnHeader, name)
+		if !ok {
+			t.Fatalf("no column header named %q; texts=%q", name, tt.Texts())
+		}
+		if info.Bounds.H != viewerTableRowHeight {
+			t.Errorf("%s header height = %v, want %v", name, info.Bounds.H, viewerTableRowHeight)
+		}
+		widths[name] = info.Bounds.W
+	}
+	// A cell's text starts 16 in from its column, as the header's title does.
+	column, _ := tt.AccessByRole(ui.RoleColumnHeader, "Department")
+	cell, _ := tt.Find("Platform")
+	if got := cell.X + viewerTableCellInset - column.Bounds.X; got != viewerTablePadding {
+		t.Errorf("cell text starts %v from its column, want %v", got, viewerTablePadding)
+	}
+	// Number columns keep a fixed width and the text columns share the rest.
+	for _, name := range []string{"Q3 actual", "Delta"} {
+		if widths[name] != viewerTableNumberWidth {
+			t.Errorf("%s width = %v, want %v", name, widths[name], viewerTableNumberWidth)
+		}
+	}
+	for _, name := range []string{"Department", "Owner"} {
+		if widths[name] <= viewerTableNumberWidth {
+			t.Errorf("%s width = %v, want wider than a number column", name, widths[name])
+		}
+	}
+}

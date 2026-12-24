@@ -23,10 +23,14 @@ const (
 	// viewerProseWidth is the width of the page a Markdown document is drawn on.
 	viewerProseWidth float32 = 680
 	viewerProseSize  float32 = 15
-	// viewerTableHeadHeight is the height MyGo gives a table's header row.
-	viewerTableHeadHeight float32 = 32
 	// viewerTableRowHeight is the height of the header and of each row of a table.
 	viewerTableRowHeight float32 = 36
+	// viewerTableNumberWidth is the width of a numeric column, and
+	// viewerTableTextMinWidth the least of a text column, which shares the rest.
+	viewerTableNumberWidth  float32 = 180
+	viewerTableTextMinWidth float32 = 120
+	// viewerTablePadding is the space at each side of a header title and a cell.
+	viewerTablePadding float32 = 16
 )
 
 // previewTint colors an attachment's tile by its type, the same on the row,
@@ -566,41 +570,71 @@ func (v *View) buildMarkdownPreview(pane *readerPane, sp *shownPreview) {
 	})
 }
 
-// buildTablePreview draws a table on the card. MyGo draws the header row at 32
-// high with a 14 px semibold title, a grip between its columns and a strong
-// line under it, and it gives the header no fill. The sunken fill and the
-// hairline are drawn behind and over the table, at the header's height.
+// buildTablePreview draws a table on the card. MyGo gives the header no fill
+// and draws the line under it in the strong border color (ui/table.go,
+// tableLineStyle, which reads the global palette), so the sunken fill goes
+// behind the table and a hairline over that line, at the header's height.
 func buildTablePreview(table *previewTable) {
+	c := ui.Current()
+	tableTheme := func() *ui.Theme {
+		scoped := *c.Theme()
+		scoped.Spacing = viewerTableRowHeight / 8
+		return &scoped
+	}
 	p := theme.Of()
 	ui.Column().Style(s.Grow(1), s.Basis(0), s.MinHeight(0), s.Width(s.Fill), s.Background(p.Card)).Children(func() {
 		ui.Box().Key("attachment-viewer-table-head").Style(
-			s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Height(viewerTableHeadHeight), s.Background(p.Muted),
+			s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Height(viewerTableRowHeight), s.Background(p.Muted),
 		)
-		buildTable(table)
+		// The header is 8 units of the theme's Spacing high (ui/table_layout.go,
+		// ContentSize), so the table sits in the window's theme with the unit that
+		// makes it 36. A function gives it, so it follows the appearance. The scope
+		// paints the theme's background unless told otherwise, which would hide the
+		// header's fill.
+		ui.Themed(tableTheme).Style(s.Grow(1), s.Basis(0), s.MinHeight(0), s.Width(s.Fill), s.Background(s.Transparent)).Children(func() {
+			buildTable(table)
+		})
 		// The hairline is translucent, so the card goes under it to hide MyGo's line.
 		for _, fill := range []s.Color{p.Card, p.Divider} {
 			ui.Box().Style(
-				s.Position(s.Absolute), s.Top(viewerTableHeadHeight), s.Left(0), s.Right(0), s.Height(1), s.Background(fill),
+				s.Position(s.Absolute), s.Top(viewerTableRowHeight), s.Left(0), s.Right(0), s.Height(1), s.Background(fill),
 			)
 		}
 	})
 }
 
+// viewerTableCellInset is what the cell's text adds to MyGo's cell padding to
+// make the design's 16 px. The table's theme scales that padding of 10 by the
+// row height over MyGo's 32.
+const viewerTableCellInset float32 = viewerTablePadding - 10*viewerTableRowHeight/32
+
 func buildTable(table *previewTable) {
 	p := theme.Of()
 	columns := make([]ui.TableColumn, len(table.header))
-	for i, title := range table.header {
-		columns[i] = ui.TableColumn{Title: title, ID: strconv.Itoa(i), MinWidth: 80}
+	for i := range table.header {
+		// The title is drawn below, as MyGo's is 14 px. Fixed columns have no
+		// resize grip, which the design does not draw.
+		columns[i] = ui.TableColumn{ID: strconv.Itoa(i), Fixed: true, MinWidth: viewerTableTextMinWidth}
 		if table.numeric[i] {
-			columns[i].Align = s.End
+			columns[i].Width, columns[i].MinWidth, columns[i].Align = viewerTableNumberWidth, 0, s.End
 		}
 	}
 	tb := ui.Table(table.rows, func(row previewTableRow) int { return row.index }, columns, func(row previewTableRow, col int) {
-		cell := ui.Text(row.cells[col]).Style(s.NoWrap(true), s.FontSize(theme.Label))
+		cell := ui.Text(row.cells[col]).Style(
+			s.SingleLine(true), s.FontSize(theme.Label), s.Padding(0, viewerTableCellInset), s.TextColor(p.Text),
+		).TooltipTruncated()
 		if table.numeric[col] {
 			cell.Style(s.Font("monospace"))
 		}
 	}).
+		HeaderCell(func(cell ui.Element, col int) {
+			title := table.header[col]
+			// MyGo's own, empty title sits before this one, so there is no gap.
+			cell.Label(title).Style(s.Padding(0, viewerTablePadding), s.Gap(0))
+			ui.Text(title).Style(
+				s.SingleLine(true), s.FontSize(theme.Caption), s.FontWeight(s.Semibold), s.TextColor(p.TextMuted),
+			).AccessHidden(true).TooltipTruncated()
+		}).
 		RowHeight(viewerTableRowHeight).
 		RowLabel(func(row previewTableRow) string { return "Row " + strconv.Itoa(row.index+1) }).
 		Label("Attachment table")
