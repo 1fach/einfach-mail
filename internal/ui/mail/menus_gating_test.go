@@ -13,7 +13,7 @@ func TestAttachmentMenuSaveIsDisabledWithoutAFileService(t *testing.T) {
 	h, tt, _, _, _ := attachmentReaderHarness(t, "report.txt", "text/plain", []byte("harmless notes"))
 	h.view.opts.AttachmentFiles = nil
 	tt.Frame()
-	rect, ok := tt.Find("report.txt")
+	rect, ok := attachmentRect(tt, "report.txt")
 	if !ok {
 		t.Fatalf("the attachment row is not shown; texts=%q", tt.Texts())
 	}
@@ -28,7 +28,7 @@ func TestAttachmentMenuSaveIsDisabledWithoutAFileService(t *testing.T) {
 func TestAnAttachmentTooLargeToDownloadHasNoMenu(t *testing.T) {
 	_, tt, _, _, _ := attachmentReaderHarness(t, "huge.bin", "application/octet-stream",
 		make([]byte, domainmail.MaxAttachmentDownloadBytes+1))
-	rect, ok := tt.Find("huge.bin")
+	rect, ok := attachmentRect(tt, "huge.bin")
 	if !ok {
 		t.Fatalf("the attachment row is not shown; texts=%q", tt.Texts())
 	}

@@ -742,8 +742,19 @@ func (w *Workspace) buildDrawerOverlay() {
 			Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0), s.Background(theme.Of().Overlay)).
 			Modal().
 			OverlayShortcut(0, ui.KeyEscape, w.closeDrawer).
-			Children(func() { w.buildDrawerPanel().OnPressOutside(w.closeDrawer) })
+			Children(func() { w.buildDrawerPanel().OnPressOutside(w.closeDrawerFromOutside) })
 	})
+}
+
+// closeDrawerFromOutside closes the drawer for a press outside its panel. A
+// context menu opened from a row has no anchor, so a press on one of its items
+// reads as outside the panel. The menu closes by itself on a press elsewhere,
+// and the item it chooses leaves the drawer.
+func (w *Workspace) closeDrawerFromOutside() {
+	if ui.Current().PopoverMenuOpen() {
+		return
+	}
+	w.closeDrawer()
 }
 
 func (w *Workspace) buildDrawerPanel() ui.Element {

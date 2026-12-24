@@ -22,6 +22,9 @@ import (
 
 const (
 	maxRowCategoryChips = 2
+	// categoryOverflowHeight is the height of the "+N" pill of a row, as tall as
+	// a chip.
+	categoryOverflowHeight float32 = 20
 
 	categoriesDeniedNotice = "Category names and colors could not be read because mailbox settings access was not granted. " +
 		"Messages still show their categories."
@@ -180,20 +183,32 @@ func (v *View) chips(names []domainmail.CategoryName, limit int) chipSet {
 func (v *View) buildCategoryChips(chips func() chipSet, row func() ui.Element) {
 	shown := ui.NewMemoFunc(live(v, chips), chipSet.equal)
 	ui.Show(func() bool { return len(shown.Get().chips) > 0 }, func() {
-		row().Children(func() {
-			ui.Dynamic(func() {
-				set := shown.Get()
-				for _, spec := range set.chips {
-					components.CategoryChip(spec)
-				}
-				if set.more > 0 {
-					p := theme.Of()
-					ui.Badge(fmt.Sprintf("+%d", set.more)).
-						Label(fmt.Sprintf("%d more categories", set.more)).
-						Style(s.Background(p.Muted), s.TextColor(p.Text))
-				}
-			})
-		})
+		row().Children(func() { buildChipSet(shown.Get) })
+	})
+}
+
+// buildChipSet draws the chips of a set, and a borderless "+N" pill for the
+// categories left out.
+func buildChipSet(chips func() chipSet) {
+	ui.Dynamic(func() {
+		set := chips()
+		for _, spec := range set.chips {
+			components.CategoryChip(spec)
+		}
+		if set.more > 0 {
+			p := theme.Of()
+			ui.Row().Key("message-categories-more").
+				Role(ui.RoleStatus).
+				Label(fmt.Sprintf("%d more categories", set.more)).
+				Style(
+					s.Height(theme.Length(categoryOverflowHeight)), s.Align(s.Center), s.Padding(0, theme.SpaceS),
+					s.Radius(theme.RadiusPill), s.Background(p.Muted),
+				).
+				Children(func() {
+					ui.Text(fmt.Sprintf("+%d", set.more)).
+						Style(s.FontSize(theme.Caption), s.FontWeight(s.Medium), s.TextColor(p.TextSubtle))
+				})
+		}
 	})
 }
 

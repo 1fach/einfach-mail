@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -133,13 +134,26 @@ func openDrawerAt(t *testing.T, tt *ui.Tester, clicks ...string) {
 	clickEach(t, tt, append([]string{"Open navigation"}, clicks...)...)
 }
 
+// rightClickPrefix makes a step of clickEach a right-click, which opens the
+// control's context menu.
+const rightClickPrefix = "right-click "
+
 // clickEach waits for a control the pane is still loading.
 func clickEach(t *testing.T, tt *ui.Tester, labels ...string) {
 	t.Helper()
-	for _, label := range labels {
+	for _, step := range labels {
+		label, secondary := strings.CutPrefix(step, rightClickPrefix)
 		var err error
 		waitWorkspaceUntil(t, tt, func() bool {
-			err = tt.Click(label)
+			// A menu item stays disabled while the folder it picked loads.
+			if item, ok := tt.AccessByRole(ui.RoleMenuItem, label); ok && item.Disabled {
+				return false
+			}
+			if secondary {
+				err = tt.RightClick(label)
+			} else {
+				err = tt.Click(label)
+			}
 			return err == nil
 		}, "click "+label)
 	}
@@ -194,8 +208,8 @@ func TestDialogFromTheDrawerKeepsTheKeyboardWhenPressed(t *testing.T) {
 		clicks []string
 		field  string
 	}{
-		{"new folder", DestinationMail, []string{"New folder…"}, "Folder name"},
-		{"rename folder", DestinationMail, []string{"Options for Projects", "Rename…"}, "Folder name"},
+		{"new folder", DestinationMail, []string{rightClickPrefix + "Projects", "New folder…"}, "Folder name"},
+		{"rename folder", DestinationMail, []string{rightClickPrefix + "Projects", "Rename…"}, "Folder name"},
 		{"new event", DestinationCalendar, []string{"New event…"}, "Title"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

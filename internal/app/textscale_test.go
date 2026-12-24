@@ -30,6 +30,10 @@ var textScaleWindows = []windowSize{
 	{"compact", 640, 720},
 }
 
+// rightClickPrefix makes a click of a textScreen a right-click, which opens the
+// context menu of the control.
+const rightClickPrefix = "right-click "
+
 type textScreen struct {
 	name     string
 	scenario workspace.PreviewScenario
@@ -101,7 +105,7 @@ var textScreens = []textScreen{
 		clicks: []string{"Q4 release checklist", "More"}, ready: "Mark all as read", layer: true,
 		pageReady: "Load HTML"},
 	{name: "mail-folder-menu", scenario: workspace.PreviewFullAccess, dest: workspace.DestinationMail,
-		clicks: []string{"Options for Inbox"}, ready: "Mark all as read", layer: true,
+		clicks: []string{rightClickPrefix + "Inbox"}, ready: "Mark all as read", layer: true,
 		pageReady: "Q4 release checklist"},
 	{name: "mail-reader-other", scenario: workspace.PreviewFullAccess, dest: workspace.DestinationMail,
 		clicks: []string{"Other", "Monthly product newsletter"}, ready: "In Other"},
@@ -181,7 +185,8 @@ func ruleLabels(t *testing.T, s textScreen) map[string]bool {
 func driveTextScreen(t *testing.T, tt *ui.Tester, s textScreen) map[string]bool {
 	t.Helper()
 	var under map[string]bool
-	for i, click := range s.clicks {
+	for i, step := range s.clicks {
+		click, secondary := strings.CutPrefix(step, rightClickPrefix)
 		// Until the destination has loaded, "not found" means still loading, not
 		// that the control is in the drawer. A later click follows one that already
 		// changed the page.
@@ -205,7 +210,7 @@ func driveTextScreen(t *testing.T, tt *ui.Tester, s textScreen) map[string]bool 
 				under[text] = true
 			}
 		}
-		clickRevealing(t, tt, click)
+		clickRevealing(t, tt, click, secondary)
 	}
 	waitUntil(t, tt, func() bool { return tt.HasText(s.ready) }, s.name+" ready: "+s.ready)
 	if s.focused != "" {
@@ -221,7 +226,7 @@ func driveTextScreen(t *testing.T, tt *ui.Tester, s textScreen) map[string]bool 
 
 // clickRevealing scrolls when a large text size pushed the control below the
 // window.
-func clickRevealing(t *testing.T, tt *ui.Tester, text string) {
+func clickRevealing(t *testing.T, tt *ui.Tester, text string, secondary bool) {
 	t.Helper()
 	for range 8 {
 		tt.Frame()
@@ -229,7 +234,11 @@ func clickRevealing(t *testing.T, tt *ui.Tester, text string) {
 		if !ok {
 			break
 		}
-		err := tt.Click(text)
+		click := tt.Click
+		if secondary {
+			click = tt.RightClick
+		}
+		err := click(text)
 		if err == nil {
 			return
 		}
@@ -238,6 +247,12 @@ func clickRevealing(t *testing.T, tt *ui.Tester, text string) {
 			break
 		}
 		tt.Scroll(ui.Point{X: max(r.X, 0), Y: 500}, 0, 300)
+	}
+	if secondary {
+		if err := tt.RightClick(text); err != nil {
+			t.Fatalf("right-click %q: %v", text, err)
+		}
+		return
 	}
 	clickWhenReady(t, tt, text)
 }

@@ -212,12 +212,15 @@ func (v *View) buildMoreMenu(pane *readerPane, m *ui.Menu) {
 
 // addMarkAllReadItem takes the folder on screen and asks before marking.
 func (v *View) addMarkAllReadItem(m *ui.Menu, folder domainmail.FolderReference, allowed bool) {
-	item := m.Item(markAllReadLabel).Disabled(!allowed).OnClick(v.act(func() {
-		if v.selectedFolder != nil && *v.selectedFolder == folder &&
-			v.mailWriteAllowed(domainaccount.MailActionMarkFolderRead) && !v.folderReadPending() {
-			v.confirmFolderRead = true
-		}
-	}))
+	item := components.MenuItem(m, components.MenuItemSpec{
+		Label: markAllReadLabel, Icon: icons.CheckCircle, Disabled: !allowed,
+		OnClick: v.act(func() {
+			if v.selectedFolder != nil && *v.selectedFolder == folder &&
+				v.mailWriteAllowed(domainaccount.MailActionMarkFolderRead) && !v.folderReadPending() {
+				v.confirmFolderRead = true
+			}
+		}),
+	})
 	if !allowed {
 		item.Tooltip(v.folderReadUnavailableReason())
 	}

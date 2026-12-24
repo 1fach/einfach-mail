@@ -16,7 +16,7 @@ func importanceOf(level domainmail.Importance) domainshared.Option[domainmail.Im
 	return domainshared.Some(level)
 }
 
-func TestMessageRowShowsAnIconOnlyForHighImportance(t *testing.T) {
+func TestMessageRowDescribesHighImportanceAndDrawsNoMarkForIt(t *testing.T) {
 	shaped := func(level domainshared.Option[domainmail.Importance]) func(domainmail.MessageMetadata) domainmail.MessageMetadata {
 		return func(m domainmail.MessageMetadata) domainmail.MessageMetadata { return m.WithImportance(level) }
 	}
@@ -33,11 +33,9 @@ func TestMessageRowShowsAnIconOnlyForHighImportance(t *testing.T) {
 			t.Errorf("%s: row describes itself as %q, want no importance text", name, desc)
 		}
 	}
-	if samePixels(highPixels, normalPixels) {
-		t.Error("the high importance row paints the same pixels as the normal row, want an icon")
-	}
-	if !samePixels(normalPixels, lowPixels) || !samePixels(normalPixels, unknownPixels) {
-		t.Error("normal, low and unknown rows differ, want none of them to show an icon")
+	// The design has no mark for high importance, so only the description says it.
+	if !samePixels(highPixels, normalPixels) || !samePixels(normalPixels, lowPixels) || !samePixels(normalPixels, unknownPixels) {
+		t.Error("rows of different importance paint differently, want none of them to draw a mark")
 	}
 }
 

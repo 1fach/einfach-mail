@@ -23,6 +23,7 @@ import (
 // workspace.
 type featurePaneContract interface {
 	BuildContent(mode func() components.NavigationMode)
+	BuildPrimaryAction()
 	BuildNavigation()
 	CanNavigateAway() bool
 	Close()
@@ -225,7 +226,10 @@ func (h *mailTestHarness) renderShell() {
 	mode := func() components.NavigationMode { return components.NavigationModeFor(size.Get().Width) }
 	ui.Row().Key("test-shell").Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 		ui.Show(func() bool { return mode() == components.NavExpanded }, func() {
-			ui.Column().Key("test-nav").Style(s.Width(components.ExpandedPaneWidth), s.NoShrink(true)).Children(h.view.BuildNavigation)
+			ui.Column().Key("test-nav").Style(s.Width(components.ExpandedPaneWidth), s.NoShrink(true)).Children(func() {
+				h.view.BuildPrimaryAction()
+				h.view.BuildNavigation()
+			})
 		})
 		ui.Column().Key("test-content").Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill)).Children(func() {
 			h.view.BuildContent(mode)
