@@ -36,6 +36,7 @@ type PreviewOptions struct {
 	SettingsStore       uisettings.SettingsStore
 	MailViewFactory     MailViewFactory
 	CalendarViewFactory CalendarViewFactory
+	ContactsViewFactory ContactsViewFactory
 	OnVibrancyChange    func(enabled bool)
 	PostUI              func(func())
 	// PopoutHost opens the Mail pane's pop-out windows. Nil leaves Pop out out.
@@ -83,6 +84,7 @@ func NewPreviewWorkspace(opts PreviewOptions) *Workspace {
 		SettingsStore:       store,
 		MailViewFactory:     opts.MailViewFactory,
 		CalendarViewFactory: opts.CalendarViewFactory,
+		ContactsViewFactory: opts.ContactsViewFactory,
 		OnVibrancyChange:    opts.OnVibrancyChange,
 		PostUI:              opts.PostUI,
 		SkipInitialRestore:  true,
@@ -91,7 +93,7 @@ func NewPreviewWorkspace(opts PreviewOptions) *Workspace {
 	})
 	if restores {
 		w.accountView.SetConnectedAccountForPreview(account)
-		if opts.InitialDestination == DestinationMail || opts.InitialDestination == DestinationCalendar {
+		if slices.Contains(previewDestinations, opts.InitialDestination) {
 			if session, err := sessionFactory.OpenSession(context.Background(), account.Profile.ID()); err == nil {
 				w.session = session
 			}
@@ -104,6 +106,10 @@ func NewPreviewWorkspace(opts PreviewOptions) *Workspace {
 	}
 	return w
 }
+
+// previewDestinations are those a preview opens on a mounted pane, with the
+// session already open.
+var previewDestinations = []Destination{DestinationMail, DestinationCalendar, DestinationAddressBook}
 
 func previewAccount(scenario PreviewScenario) appaccount.ConnectedAccount {
 	id, err := domainshared.NewAccountID("preview-account")

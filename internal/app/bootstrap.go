@@ -19,6 +19,7 @@ import (
 	uiaccount "einfach-mail/internal/ui/account"
 	uicalendar "einfach-mail/internal/ui/calendar"
 	"einfach-mail/internal/ui/components"
+	uicontacts "einfach-mail/internal/ui/contacts"
 	uimail "einfach-mail/internal/ui/mail"
 	"einfach-mail/internal/ui/workspace"
 )
@@ -157,6 +158,7 @@ func buildProductionWorkspace(opts productionOptions) (*workspace.Workspace, fun
 		SettingsStore:          settingsStore,
 		MailViewFactory:        newMailViewFactory(opts.HTMLRenderer, opts.Notifier, opts.AttachmentFiles),
 		CalendarViewFactory:    newCalendarViewFactory(nil),
+		ContactsViewFactory:    newContactsViewFactory(),
 		OnVibrancyChange:       opts.OnVibrancyChange,
 		SkipInitialRestore:     opts.SkipInitialRestore,
 		OnClearNotifications:   clearNotificationsOf(opts.Notifier),
@@ -186,6 +188,7 @@ func buildPreviewWorkspace(
 		Now:                 cfg.Now,
 		MailViewFactory:     newMailViewFactory(htmlRenderer, nil, nil),
 		CalendarViewFactory: newCalendarViewFactory(previewClock(cfg.Now)),
+		ContactsViewFactory: newContactsViewFactory(),
 		OnVibrancyChange:    onVibrancyChange,
 	})
 }
@@ -205,6 +208,7 @@ func newMailViewFactory(
 			Notifier:          notifier,
 			NotificationMode:  args.NotificationMode,
 			AttachmentFiles:   attachmentFiles,
+			InitialComposeTo:  args.InitialComposeTo,
 
 			BuildSidebarToggle: args.BuildSidebarToggle,
 			CloseDrawer:        args.CloseDrawer,
@@ -232,6 +236,22 @@ func previewClock(now time.Time) *components.LocalClock {
 	}
 	clock := components.ClockAt(time.Local, now)
 	return &clock
+}
+
+// newContactsViewFactory builds the read-only Address Book on the session's mail
+// workflow, whose cache holds the contacts.
+func newContactsViewFactory() workspace.ContactsViewFactory {
+	return func(args workspace.FeatureViewArgs) workspace.FeaturePane {
+		return uicontacts.NewView(uicontacts.Options{
+			Account:  args.Account,
+			Workflow: args.Session.Mail(),
+			PostUI:   args.PostUI,
+
+			BuildSidebarToggle: args.BuildSidebarToggle,
+			CloseDrawer:        args.CloseDrawer,
+			OnComposeTo:        args.ComposeTo,
+		})
+	}
 }
 
 // newCalendarViewFactory uses the system clock when clock is nil.

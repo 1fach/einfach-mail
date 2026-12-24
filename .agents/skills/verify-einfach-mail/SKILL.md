@@ -12,10 +12,10 @@ Use this skill to build, launch in isolation, drive, capture proof for, and tear
 - **Primary surface:** the native window `Einfach Mail` (pure-Go, `CGO_ENABLED=0`, MyGo on GTK 4).
   - **Drive** a preview instance with `ui`, which runs `mygo-automation` against that instance's private socket.
   - **Read** the AT-SPI tree with `state` (`orca computer`). It proves what assistive technology sees.
-- **Secondary surface:** headless `ui.NewTester` and `go tool mygo vet` over [internal/app/app_test.go](../../../../internal/app/app_test.go) and `internal/ui/{theme,icons,components,settings,account,workspace,mail,calendar}`.
+- **Secondary surface:** headless `ui.NewTester` and `go tool mygo vet` over [internal/app/app_test.go](../../../../internal/app/app_test.go) and `internal/ui/{theme,icons,components,settings,account,workspace,mail,calendar,contacts}`.
 - **Per-run isolation:** `launch` builds into `/tmp/einfach-mail-verify-<run-id>/` and points `XDG_CONFIG_HOME`, `XDG_DATA_HOME` and `XDG_CACHE_HOME` under its `xdg/`. Never reuse a `--run-id` that owns a live PID.
 - **Modes:**
-  - `--preview <scenario>` (`standard`, `full-access`, `disconnected`, `exchange-form`, `mail-sync-recovery`), with optional `--destination <settings|mail|calendar>`: synthetic `@example.test` fixtures, no single-instance lock, keychain or network. Only these instances can be driven.
+  - `--preview <scenario>` (`standard`, `full-access`, `disconnected`, `exchange-form`, `mail-sync-recovery`), with optional `--destination <settings|mail|calendar|address-book>`: synthetic `@example.test` fixtures, no single-instance lock, keychain or network. Only these instances can be driven.
   - Without `--preview`: production wiring (real providers, encrypted SQLite, the OS credential store, the single-instance lock). Read and capture only. It exits at once if another production instance is running.
 - **Desktop safety:** all input goes through the app's own socket, so it cannot reach another window. Send no desktop input (compositor, `ydotool`, `wtype`, Orca pointer or keyboard): the owner may be using the desktop. The new window is visible and can take focus when it opens.
 

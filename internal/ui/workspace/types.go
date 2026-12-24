@@ -21,6 +21,7 @@ type Destination int
 const (
 	DestinationMail Destination = iota + 1
 	DestinationCalendar
+	DestinationAddressBook
 	DestinationSettings
 )
 
@@ -30,6 +31,8 @@ func (d Destination) String() string {
 		return "Mail"
 	case DestinationCalendar:
 		return "Calendar"
+	case DestinationAddressBook:
+		return "Address Book"
 	case DestinationSettings:
 		return "Settings"
 	default:
@@ -43,6 +46,8 @@ func (d Destination) navID() string {
 		return "nav-mail"
 	case DestinationCalendar:
 		return "nav-calendar"
+	case DestinationAddressBook:
+		return "nav-address-book"
 	case DestinationSettings:
 		return "nav-settings"
 	default:
@@ -94,6 +99,10 @@ type FeatureViewArgs struct {
 	// ModalShortcuts are the window's shortcuts, which a modal passes on while
 	// it keeps the keyboard.
 	ModalShortcuts []components.ModalShortcut
+	// ComposeTo asks the workspace to open Mail with a new message addressed
+	// to address. Mail is built with InitialComposeTo set to it.
+	ComposeTo        func(address string)
+	InitialComposeTo string
 }
 
 // FolderTitler is optional. The window title adds its name, such as the open
@@ -123,6 +132,8 @@ type MailViewFactory func(args FeatureViewArgs) FeaturePane
 
 type CalendarViewFactory func(args FeatureViewArgs) FeaturePane
 
+type ContactsViewFactory func(args FeatureViewArgs) FeaturePane
+
 // SessionOpener opens per-account sessions and removes unowned caches.
 // *appaccount.AccountSessionFactory implements this interface.
 type SessionOpener interface {
@@ -137,6 +148,7 @@ type Options struct {
 	SettingsStore          uisettings.SettingsStore
 	MailViewFactory        MailViewFactory
 	CalendarViewFactory    CalendarViewFactory
+	ContactsViewFactory    ContactsViewFactory
 	OnVibrancyChange       func(enabled bool)
 	// OnClearNotifications removes the desktop notifications already shown, when
 	// the account signs out or reconnects and when the app quits.

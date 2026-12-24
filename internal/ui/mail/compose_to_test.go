@@ -1,0 +1,144 @@
+package mail
+
+import (
+	"errors"
+	"testing"
+	"time"
+
+	"einfach-mail/internal/ui/components"
+
+	appmail "einfach-mail/internal/application/mail"
+	domainaccount "einfach-mail/internal/domain/account"
+)
+
+const composeToAddress = "claire@example.test"
+
+// viewComposingTo starts a view for the harness's account that was asked to
+// open a message to composeToAddress.
+func (h *mailTestHarness) viewComposingTo(skipInitialLoad bool) *View {
+	h.view.Close()
+	clock := components.ClockAt(time.UTC, h.now)
+	h.view = NewView(Options{
+		Account:          h.account,
+		Workflow:         h.workflow,
+		Clock:            &clock,
+		SkipInitialLoad:  skipInitialLoad,
+		InitialComposeTo: composeToAddress,
+	})
+	return h.view
+}
+
+func sendlessCapabilities() domainaccount.Capabilities {
+	return domainaccount.NewCapabilities(
+		domainaccount.NewMailCapabilities(domainaccount.MailActionSetReadState),
+		domainaccount.ViewOnlyCalendarCapabilities(),
+	)
+}
+
+func TestInitialComposeToOpensAtOnceWithoutALoad(t *testing.T) {
+	h := newMailTestHarness(t, allMailCapabilities())
+	view := h.viewComposingTo(true)
+	t.Cleanup(view.Close)
+
+	if view.composer == nil || !view.composer.open {
+		t.Fatal("no composer opened for InitialComposeTo")
+	}
+	if got := view.composer.to.Peek(); got != composeToAddress {
+		t.Errorf("To = %q, want %q", got, composeToAddress)
+	}
+	if view.composer.mode != composerNewMessage {
+		t.Errorf("composer mode = %v, want a new message", view.composer.mode)
+	}
+	if view.pendingComposeTo != "" {
+		t.Errorf("pendingComposeTo = %q after it opened", view.pendingComposeTo)
+	}
+}
+
+func TestInitialComposeToWaitsForTheFirstSyncToSettle(t *testing.T) {
+	h := newMailTestHarness(t, allMailCapabilities())
+	view := h.viewComposingTo(false)
+	t.Cleanup(view.Close)
+
+	if view.composer != nil {
+		t.Fatal("the composer opened while the first load was still running")
+	}
+	if view.pendingComposeTo != composeToAddress {
+		t.Fatalf("pendingComposeTo = %q while loading, want the address", view.pendingComposeTo)
+	}
+
+	tt := newTester(t, h.renderShell, 1280, 800)
+	waitMailUntil(t, tt, func() bool { return view.syncStatus == syncUpToDate && !view.syncTaskActive }, "first sync")
+	waitMailUntil(t, tt, func() bool { return view.composer != nil }, "composer for InitialComposeTo")
+	if got := view.composer.to.Peek(); got != composeToAddress {
+		t.Errorf("To = %q, want %q", got, composeToAddress)
+	}
+	if view.pendingComposeTo != "" {
+		t.Errorf("pendingComposeTo = %q after it opened", view.pendingComposeTo)
+	}
+	if !tt.HasText("New message") {
+		t.Errorf("the inline composer is not shown; texts=%q", tt.Texts())
+	}
+}
+
+func TestInitialComposeToOpensOnceAFailedSyncSettles(t *testing.T) {
+	h := newMailTestHarness(t, allMailCapabilities())
+	h.provider.Hierarchy = func() (appmail.FolderHierarchySnapshot, error) {
+		return appmail.FolderHierarchySnapshot{}, errors.New("provider unreachable")
+	}
+	view := h.viewComposingTo(false)
+	t.Cleanup(view.Close)
+
+	tt := newTester(t, h.renderShell, 1280, 800)
+	waitMailUntil(t, tt, func() bool { return !view.syncStatus.isActive() && !view.syncTaskActive }, "settled sync")
+	if view.pendingComposeTo != "" {
+		t.Errorf("pendingComposeTo = %q after the sync settled", view.pendingComposeTo)
+	}
+}
+
+func TestInitialComposeToOpensWhenTheCacheReadFails(t *testing.T) {
+	h := newMailTestHarness(t, allMailCapabilities())
+	h.cache.Fail("ListFolders", errors.New("cache unreadable"))
+	view := h.viewComposingTo(false)
+	t.Cleanup(view.Close)
+
+	tt := newTester(t, h.renderShell, 1280, 800)
+	waitMailUntil(t, tt, func() bool { return view.listState == listFailed && !view.syncTaskActive }, "failed cache read")
+	if view.composer == nil || !view.composer.open {
+		t.Fatal("no composer opened once the cache read failed")
+	}
+	if got := view.composer.to.Peek(); got != composeToAddress {
+		t.Errorf("To = %q, want %q", got, composeToAddress)
+	}
+	if view.pendingComposeTo != "" {
+		t.Errorf("pendingComposeTo = %q after it opened", view.pendingComposeTo)
+	}
+}
+
+func TestInitialComposeToDoesNothingWithoutSendAccess(t *testing.T) {
+	for name, skipLoad := range map[string]bool{"at once": true, "after the sync": false} {
+		t.Run(name, func(t *testing.T) {
+			h := newMailTestHarness(t, sendlessCapabilities())
+			view := h.viewComposingTo(skipLoad)
+			t.Cleanup(view.Close)
+			tt := newTester(t, h.renderShell, 1280, 800)
+			if !skipLoad {
+				waitMailUntil(t, tt, func() bool { return view.syncStatus == syncUpToDate && !view.syncTaskActive }, "first sync")
+			}
+			if view.composer != nil {
+				t.Error("a composer opened for an account that cannot send")
+			}
+			if view.pendingComposeTo != "" {
+				t.Errorf("pendingComposeTo = %q, want it dropped once settled", view.pendingComposeTo)
+			}
+		})
+	}
+}
+
+func TestCloseDropsAPendingComposeTo(t *testing.T) {
+	h := newMailTestHarness(t, allMailCapabilities())
+	view := h.viewComposingTo(false)
+	view.Close()
+	if view.pendingComposeTo != "" {
+		t.Errorf("pendingComposeTo = %q after Close", view.pendingComposeTo)
+	}
+}

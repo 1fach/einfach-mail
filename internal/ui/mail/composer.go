@@ -160,14 +160,31 @@ func newComposerState(mode composerMode, session uint64) *composerState {
 	}
 }
 
-func (v *View) openNewComposer() {
+func (v *View) openNewComposer() { v.openNewComposerTo("") }
+
+// openNewComposerTo opens a new message addressed to address, or a blank one.
+func (v *View) openNewComposerTo(address string) {
 	if v.focusOpenComposer() {
 		return
 	}
 	if !v.mailCaps().Supports(domainaccount.MailActionSend) || v.syncStatus.isActive() {
 		return
 	}
-	v.openComposerState(newComposerState(composerNewMessage, v.nextComposerSession()))
+	cs := newComposerState(composerNewMessage, v.nextComposerSession())
+	cs.to.Set(address)
+	v.openComposerState(cs)
+}
+
+// openPendingComposeTo opens the message InitialComposeTo asked for once the
+// load and sync have settled, and drops the request whether or not it opens, so
+// a later settle never opens it again.
+func (v *View) openPendingComposeTo() {
+	if v.pendingComposeTo == "" || v.syncStatus.isActive() {
+		return
+	}
+	address := v.pendingComposeTo
+	v.pendingComposeTo = ""
+	v.openNewComposerTo(address)
 }
 
 func (v *View) openReplyComposer(pane *readerPane) {
