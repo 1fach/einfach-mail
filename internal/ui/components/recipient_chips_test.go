@@ -116,3 +116,141 @@ func TestRecipientChipsLeaveRoomForTheTailInputOnTheirLine(t *testing.T) {
 		t.Fatalf("the input is at y=%v, under the chips that end at y=%v", input.Y, chip.Bounds.Y+chip.Bounds.H)
 	}
 }
+
+// withAtSign makes an address of what has an @ and no space, as a prefix such
+// as "bob@e" is, the way the composer's parser takes one-label domains.
+func withAtSign(address string) bool {
+	return strings.Contains(address, "@") && !strings.ContainsAny(address, " \t")
+}
+
+func TestRecipientChipsEditsInsideTheTailLeaveTheTextAndTheCaretAsTheUserLeftThem(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		initial   string
+		caret     int
+		act       func(tt *ui.Tester)
+		wantValue string
+		wantCaret int
+		afterLeft string
+	}{
+		{
+			name: "typing", initial: "bob, carol@example.test,", caret: 3,
+			act:       func(tt *ui.Tester) { typeEach(tt, "@x.test") },
+			wantValue: "bob@x.test, carol@example.test,", wantCaret: 10,
+			afterLeft: "bob@x.test, carol@example.test",
+		},
+		{
+			name: "backspace", initial: "bob@example x, carol@example.test,", caret: 13,
+			act:       func(tt *ui.Tester) { tt.Key(0, ui.KeyBackspace); tt.Key(0, ui.KeyBackspace) },
+			wantValue: "bob@example, carol@example.test,", wantCaret: 11,
+			afterLeft: "bob@example, carol@example.test",
+		},
+		{
+			name: "delete", initial: "bob@ example.test, carol@example.test,", caret: 4,
+			act:       func(tt *ui.Tester) { tt.Key(0, ui.KeyDelete) },
+			wantValue: "bob@example.test, carol@example.test,", wantCaret: 4,
+			afterLeft: "bob@example.test, carol@example.test",
+		},
+		{
+			name: "a delimiter in the middle", initial: "bob@example.test carol@example.test", caret: 16,
+			act:       func(tt *ui.Tester) { typeEach(tt, ",") },
+			wantValue: "bob@example.test, carol@example.test", wantCaret: 17,
+			afterLeft: "bob@example.test, carol@example.test",
+		},
+		{
+			name: "a paste", initial: "bob, carol@example.test,", caret: 3,
+			act: func(tt *ui.Tester) {
+				tt.SetClipboard("@example.test, dave@example.test,")
+				tt.Key(ui.Cmd, ui.KeyV)
+			},
+			wantValue: "bob@example.test, dave@example.test,, carol@example.test,", wantCaret: 3 + len("@example.test, dave@example.test,"),
+			afterLeft: "bob@example.test, dave@example.test, carol@example.test",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			app := newChipApp(tc.initial)
+			app.valid = withAtSign
+			tt := newTester(t, app.view, 700, 500)
+			if err := tt.Click("To"); err != nil {
+				t.Fatal(err)
+			}
+			app.input.SetTextSelection(tc.caret, tc.caret)
+			tt.Frame()
+			tc.act(tt)
+			tt.Frame()
+			if app.to != tc.wantValue {
+				t.Fatalf("value = %q, want %q", app.to, tc.wantValue)
+			}
+			if !app.caretAt(tc.wantCaret) {
+				t.Fatalf("selection = %s, want the caret at %d", app.selected(), tc.wantCaret)
+			}
+			if chips := removeButtons(tt); len(chips) != 0 {
+				t.Fatalf("chips %v appeared while the text was edited", chips)
+			}
+			tt.Key(0, ui.KeyTab)
+			tt.Frame()
+			if app.to != tc.afterLeft {
+				t.Fatalf("value after leaving = %q, want %q", app.to, tc.afterLeft)
+			}
+		})
+	}
+}
+
+func TestRecipientChipsAPasteAtTheEndOfTheTailBecomesChips(t *testing.T) {
+	app := newChipApp("")
+	app.valid = withAtSign
+	tt := newTester(t, app.view, 700, 500)
+	if err := tt.Click("To"); err != nil {
+		t.Fatal(err)
+	}
+	tt.SetClipboard("a@example.test, b@example.test, c@x")
+	tt.Key(ui.Cmd, ui.KeyV)
+	tt.Frame()
+	for _, address := range []string{"a@example.test", "b@example.test"} {
+		if _, ok := tt.Find("Remove " + address); !ok {
+			t.Fatalf("no chip for %s", address)
+		}
+	}
+	if want := "a@example.test, b@example.test, c@x"; app.to != want {
+		t.Fatalf("value = %q, want %q", app.to, want)
+	}
+}
+
+func typeEach(tt *ui.Tester, text string) {
+	for _, r := range text {
+		tt.Type(string(r))
+	}
+}
+
+// removeButtons are the labels of the chips shown.
+func removeButtons(tt *ui.Tester) []string {
+	var chips []string
+	for _, info := range tt.AccessAll() {
+		if info.Role == ui.RoleButton && strings.HasPrefix(info.Name, "Remove ") {
+			chips = append(chips, info.Name)
+		}
+	}
+	return chips
+}
+
+func TestRecipientChipsAChosenSuggestionLeavesTheCaretAfterIt(t *testing.T) {
+	app := newChipApp("bob, da")
+	app.valid = withAtSign
+	tt := newTester(t, app.view, 700, 500)
+	if err := tt.Click("To"); err != nil {
+		t.Fatal(err)
+	}
+	app.input.SetTextSelection(2, 2)
+	tt.Frame()
+	tt.Type("o")
+	if err := tt.Click("David Example"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if want := "boob, david@example.test,"; app.to != want {
+		t.Fatalf("value = %q, want %q", app.to, want)
+	}
+	if !app.caretAt(len(app.to)) {
+		t.Fatalf("selection = %s, want the caret after the address", app.selected())
+	}
+}

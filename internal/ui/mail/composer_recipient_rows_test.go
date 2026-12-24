@@ -179,3 +179,122 @@ func TestComposerSuggestsContactsInCcAndBcc(t *testing.T) {
 		t.Fatalf("Cc = %q, Bcc = %q after choosing", cs.cc.Peek(), cs.bcc.Peek())
 	}
 }
+
+// The composer's parser takes a prefix such as "bob@e" for an address, so a key
+// typed inside an earlier address must not turn that prefix into a chip.
+func TestComposerEditsInsideTheTypedTextOfEachRecipientRowAreKeptAsTyped(t *testing.T) {
+	rows := []struct {
+		label string
+		value func(cs *composerState) *ui.Signal[string]
+	}{
+		{"To", func(cs *composerState) *ui.Signal[string] { return cs.to }},
+		{"Cc", func(cs *composerState) *ui.Signal[string] { return cs.cc }},
+		{"Bcc", func(cs *composerState) *ui.Signal[string] { return cs.bcc }},
+	}
+	edits := []struct {
+		name      string
+		initial   string
+		caret     int
+		act       func(tt *ui.Tester)
+		wantValue string
+		afterLeft string
+	}{
+		{
+			name: "typing", initial: "bob, carol@example.test,", caret: 3,
+			act: func(tt *ui.Tester) {
+				for _, r := range "@example.test" {
+					tt.Type(string(r))
+				}
+			},
+			wantValue: "bob@example.test, carol@example.test,",
+			afterLeft: "bob@example.test, carol@example.test",
+		},
+		{
+			name: "backspace", initial: "bob@example.test x, carol@example.test,", caret: 18,
+			act:       func(tt *ui.Tester) { tt.Key(0, ui.KeyBackspace); tt.Key(0, ui.KeyBackspace) },
+			wantValue: "bob@example.test, carol@example.test,",
+			afterLeft: "bob@example.test, carol@example.test",
+		},
+		{
+			name: "delete", initial: "bob@ example.test, carol@example.test,", caret: 4,
+			act:       func(tt *ui.Tester) { tt.Key(0, ui.KeyDelete) },
+			wantValue: "bob@example.test, carol@example.test,",
+			afterLeft: "bob@example.test, carol@example.test",
+		},
+		{
+			name: "a delimiter in the middle", initial: "bob@example.test carol@example.test,", caret: 16,
+			act:       func(tt *ui.Tester) { tt.Type(",") },
+			wantValue: "bob@example.test, carol@example.test,",
+			afterLeft: "bob@example.test, carol@example.test",
+		},
+	}
+	for _, row := range rows {
+		for _, edit := range edits {
+			t.Run(row.label+" "+edit.name, func(t *testing.T) {
+				t.Parallel()
+				ui.TakeTurn(t)
+				h, tt := newComposerFormHarness(t)
+				cs := h.view.composer
+				value := row.value(cs)
+				h.view.commit(func() { cs.bccShown = true })
+				value.Set(edit.initial)
+				tt.Frame()
+				if err := tt.Click(row.label); err != nil {
+					t.Fatal(err)
+				}
+				tt.Key(0, ui.KeyHome)
+				for range edit.caret {
+					tt.Key(0, ui.KeyRight)
+				}
+				edit.act(tt)
+				tt.Frame()
+				if got := value.Peek(); got != edit.wantValue {
+					t.Fatalf("%s = %q, want %q", row.label, got, edit.wantValue)
+				}
+				if chips := recipientChipButtons(tt); slices.ContainsFunc(chips, func(name string) bool {
+					return strings.HasPrefix(name, "Remove bob") || strings.HasPrefix(name, "Remove carol")
+				}) {
+					t.Fatalf("chips %v appeared while the text was edited", chips)
+				}
+				tt.Key(0, ui.KeyTab)
+				tt.Frame()
+				if got := value.Peek(); got != edit.afterLeft {
+					t.Fatalf("%s after leaving = %q, want %q", row.label, got, edit.afterLeft)
+				}
+				for _, address := range []string{"bob@example.test", "carol@example.test"} {
+					if _, ok := tt.Find("Remove " + address); !ok {
+						t.Fatalf("no chip for %s after leaving", address)
+					}
+				}
+			})
+		}
+	}
+}
+
+func recipientChipButtons(tt *ui.Tester) []string {
+	var names []string
+	for _, info := range tt.AccessAll() {
+		if info.Role == ui.RoleButton && strings.HasPrefix(info.Name, "Remove ") {
+			names = append(names, info.Name)
+		}
+	}
+	return names
+}
+
+func TestComposerToShowsNoChipsWhenTheAccountTakesOneRecipient(t *testing.T) {
+	t.Parallel()
+	ui.TakeTurn(t)
+	h := newMailTestHarness(t, mailCapabilitiesWithout(domainaccount.MailActionSaveDraft))
+	tt := newTester(t, h.renderShell, 1280, 900)
+	t.Cleanup(h.view.Close)
+	h.view.commit(h.view.openNewComposer)
+	tt.Frame()
+	h.view.composer.to.Set("claire@example.test")
+	tt.Frame()
+	if _, ok := tt.Find("Remove claire@example.test"); ok {
+		t.Fatal("To shows a chip where only one recipient can be sent to")
+	}
+	if got := h.view.composer.to.Peek(); got != "claire@example.test" {
+		t.Fatalf("To = %q", got)
+	}
+}

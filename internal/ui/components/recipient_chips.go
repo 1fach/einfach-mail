@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
 
@@ -34,6 +35,9 @@ type recipientChips struct {
 	spec  RecipientInputSpec
 	chips *ui.Signal[[]string]
 	tail  *ui.Signal[string]
+	// input is the tail's input, whose caret says where the user is editing.
+	// It is nil until the row is built.
+	input *ui.TextInputElement
 }
 
 func (r *recipientChips) valid(token string) bool {
@@ -99,27 +103,53 @@ func (r *recipientChips) follow(text string) {
 	r.tail.Set(tail)
 }
 
-// typed moves the addresses the user completed from the tail into chips.
-func (r *recipientChips) typed(tail string) {
-	chips, rest := splitRecipients(tail, r.valid)
-	if len(chips) > 0 {
-		r.chips.Set(append(slices.Clone(r.chips.Peek()), chips...))
+// editingInside tells whether the user has the caret inside the tail, or part
+// of it selected, rather than after its last character. Typing a delimiter,
+// pasting and choosing a suggestion at the end of the tail leave the caret
+// there, and an edit of an earlier address leaves it inside, so the caret tells
+// them apart without MyGo saying which keys made the change. A paste inside the
+// tail is text like any other edit there, and stays text with the caret after
+// it, since chipping part of it would leave the caret inside another address.
+func (r *recipientChips) editingInside(tail string) bool {
+	if r.input == nil {
+		return false
 	}
-	if rest != tail {
-		r.tail.Set(rest)
+	if r.input.Composing() {
+		return true
+	}
+	start, end := r.input.TextSelection()
+	return start != end || end < utf8.RuneCountInString(tail)
+}
+
+// typed moves the addresses the user completed from the tail into chips, unless
+// the caret is inside the tail. Chipping then would shorten the text before the
+// caret, and the keys that follow would land inside the next address. Those
+// addresses wait for Enter, for the focus to leave, or for the caret to get to
+// the end and a delimiter to be typed there.
+func (r *recipientChips) typed(tail string) {
+	if !r.editingInside(tail) {
+		chips, rest := splitRecipients(tail, r.valid)
+		if len(chips) > 0 {
+			r.chips.Set(append(slices.Clone(r.chips.Peek()), chips...))
+		}
+		if rest != tail {
+			r.tail.Set(rest)
+		}
 	}
 	r.writeValue()
 }
 
-// commit makes the tail a chip when it is a valid address, as Enter and leaving
-// the field do.
+// commit makes the addresses of the tail chips, as Enter and leaving the field
+// do: every leading address that is valid, the last one with no delimiter after
+// it too.
 func (r *recipientChips) commit() {
-	tail := strings.TrimSpace(r.tail.Peek())
-	if tail == "" || strings.ContainsAny(tail, recipientDelimiters) || !r.valid(tail) {
+	tail := r.tail.Peek()
+	chips, rest := r.loadText(tail)
+	if len(chips) == 0 {
 		return
 	}
-	r.chips.Set(append(slices.Clone(r.chips.Peek()), tail))
-	r.tail.Set("")
+	r.chips.Set(append(slices.Clone(r.chips.Peek()), chips...))
+	r.tail.Set(rest)
 	r.writeValue()
 }
 
@@ -184,6 +214,7 @@ func chipRecipientInput(spec RecipientInputSpec) *ui.TextInputElement {
 				s.Grow(1), s.MinWidth(theme.Length(recipientInputMinWidth)), s.Padding(0), s.BorderWidth(0), s.Background(s.Transparent),
 			))
 		})
+	r.input = input
 	input.OnFocusLeave(r.commit)
 	input.OnSubmit(r.commit)
 	input.OnTextKey(func(key ui.TextKey) bool {
