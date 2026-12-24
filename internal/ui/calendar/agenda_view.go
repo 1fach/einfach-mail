@@ -9,13 +9,17 @@ import (
 
 	domainaccount "einfach-mail/internal/domain/account"
 	domaincalendar "einfach-mail/internal/domain/calendar"
+	domainshared "einfach-mail/internal/domain/shared"
 	"einfach-mail/internal/ui/components"
+	"einfach-mail/internal/ui/icons"
 	"einfach-mail/internal/ui/theme"
 )
 
 const (
 	detailsWidth    float32 = 296
-	agendaTimeWidth float32 = 120
+	agendaTimeWidth float32 = 164
+	// factIconSize is the icon of a fact row of the details.
+	factIconSize float32 = 18
 )
 
 type agendaDay struct {
@@ -93,7 +97,7 @@ func (v *View) buildAgendaOption(agenda *ui.Memo[periodAgenda], item *ui.Store[d
 		buildCalendarDot(func() s.Color { return look.colors().Dot })
 		ui.Text(func() string { return item.Get().timeLabel }).Style(s.Width(theme.Length(agendaTimeWidth)), s.NoShrink(true), s.TextColor(p.TextMuted), s.SingleLine(true))
 		ui.Column().Style(s.Grow(1)).Children(func() {
-			ui.Text(func() string { return eventSubject(item.Get().event) }).Style(s.FontWeight(s.Bold), s.SingleLine(true))
+			ui.Text(func() string { return eventSubject(item.Get().event) }).Style(s.FontWeight(s.Semibold), s.SingleLine(true))
 			location := func() string {
 				location, _ := item.Get().event.Location().Get()
 				return location
@@ -143,13 +147,15 @@ func (v *View) activateEvent(key agendaKey) {
 }
 
 type eventFacts struct {
-	shown           displayEvent
-	calendarName    string // empty when calendars are not named
-	when, zoneNamed string
+	shown        displayEvent
+	calendarName string // empty when calendars are not named
+	date, clock  string
+	zoneNamed    string
 }
 
 func (v *View) factsOf(shown displayEvent) eventFacts {
-	facts := eventFacts{shown: shown, when: v.eventTimeRange(shown), zoneNamed: "Times in " + v.period.ZoneLabel()}
+	date, clock := v.eventWhen(shown)
+	facts := eventFacts{shown: shown, date: date, clock: clock, zoneNamed: "Times in " + v.period.ZoneLabel()}
 	if v.showsCalendarNames() {
 		facts.calendarName = v.styles[shown.key.calendarID].name
 	}
@@ -170,7 +176,9 @@ func actionsFor(shown displayEvent) detailActions {
 	}
 }
 
-// buildEventDetails shows every value as plain text.
+// buildEventDetails is the panel at the window's right edge, beside the header
+// strip. The facts scroll and the actions are pinned under them, so Accept, Edit
+// and Delete stay reachable at large text sizes and in short windows.
 func (v *View) buildEventDetails(agenda *ui.Memo[periodAgenda]) {
 	p := theme.Of()
 	current := func() (displayEvent, bool) {
@@ -181,12 +189,10 @@ func (v *View) buildEventDetails(agenda *ui.Memo[periodAgenda]) {
 		_, ok := current()
 		return ok
 	})
-	// The facts scroll and the actions are pinned under them, so Accept, Edit and
-	// Delete stay reachable at large text sizes and in short windows.
 	ui.Show(isShown, func() {
-		ui.Column().Key("event-details-panel").Style(s.Width(detailsWidth), s.NoShrink(true), s.MinHeight(0), s.Background(p.Card), s.BorderColor(p.Divider), s.BorderWidth(0, 0, 0, 1)).Children(func() {
+		ui.Column().Key("event-details-panel").Style(s.Width(detailsWidth), s.NoShrink(true), s.MinHeight(0), s.Background(p.List), s.BorderColor(p.Divider), s.BorderWidth(0, 0, 0, 1)).Children(func() {
 			ui.ScrollView().Key("event-details-scroll").Style(s.Grow(1), s.Basis(0), s.MinHeight(0)).Children(func() {
-				ui.Column().Key("event-details").Style(s.Padding(theme.SpaceL), s.Gap(theme.SpaceS)).
+				ui.Column().Key("event-details").Style(s.Padding(theme.Space5, theme.Space5, 0, theme.Space5), s.Gap(theme.SpaceL)).
 					Role(ui.RoleRegion).Label("Event details").
 					Children(func() {
 						facts := func() []eventFacts {
@@ -207,7 +213,7 @@ func (v *View) buildEventDetails(agenda *ui.Memo[periodAgenda]) {
 				return nil
 			}
 			ui.For(actions, func(a detailActions) detailActions { return a }, func(a detailActions) {
-				ui.Row().Key("event-detail-actions").Style(s.NoShrink(true), s.Wrap(true), s.Gap(theme.SpaceS), s.Padding(theme.SpaceM, theme.SpaceL), s.BorderColor(p.Divider), s.BorderWidth(1, 0, 0, 0)).
+				ui.Row().Key("event-detail-actions").Style(s.NoShrink(true), s.Wrap(true), s.Gap(theme.SpaceS), s.Padding(theme.SpaceL, theme.Space5, theme.Space5, theme.Space5)).
 					Children(func() {
 						v.buildDetailActions(a, current)
 					})
@@ -216,24 +222,63 @@ func (v *View) buildEventDetails(agenda *ui.Memo[periodAgenda]) {
 	})
 }
 
+// closeDetails clears the selection and puts the focus back on the event, since
+// the close button that had it goes with the panel.
+func (v *View) closeDetails() {
+	v.commit(func() {
+		key, ok := v.selected.Get()
+		if !ok {
+			return
+		}
+		v.selected = domainshared.None[agendaKey]()
+		v.eventFocus.Focus(v.drawnOf(key))
+	})
+}
+
+func (v *View) buildDetailsHeader(facts eventFacts) {
+	ui.Row().Key("event-details-header").Style(s.Align(s.Center), s.MinHeight(theme.Length(theme.ControlHeightSmall))).Children(func() {
+		if facts.calendarName != "" {
+			buildEventCalendar(facts.calendarName, live(v, func() theme.CalendarColors { return v.colorsOf(facts.shown, theme.Of()) }))
+		}
+		ui.Spacer()
+		components.GhostIconButton(func() components.GlassPillAction {
+			return components.GlassPillAction{ID: "event-details-close", Label: "Close details", Icon: icons.Close, OnClick: v.closeDetails}
+		}, theme.ControlHeightSmall, theme.IconS)
+	})
+}
+
 func (v *View) buildEventFacts(facts eventFacts, p theme.Palette) {
 	event := facts.shown.event
-	if facts.calendarName != "" {
-		buildEventCalendar(facts.calendarName, live(v, func() theme.CalendarColors { return v.colorsOf(facts.shown, p) }))
-	}
-	ui.Text(eventSubject(event)).Style(s.FontSize(theme.Subtitle), s.FontWeight(s.Bold)).Role(ui.RoleHeading).Level(2)
-	ui.Text(facts.when).Tooltip(facts.zoneNamed)
+	v.buildDetailsHeader(facts)
+	ui.Text(eventSubject(event)).Style(s.FontSize(theme.Subtitle), s.FontWeight(s.Semibold)).Role(ui.RoleHeading).Level(2)
+	buildFactRow("event-when", icons.Calendar, p, func() {
+		ui.Text(facts.date).Style(s.FontWeight(s.Medium))
+		ui.Text(facts.clock).Style(s.FontSize(theme.Label), s.TextColor(p.TextSubtle)).Tooltip(facts.zoneNamed)
+	})
 	if location, ok := event.Location().Get(); ok && location != "" {
-		ui.Text("Location: " + location)
+		buildFactLine("event-location", "Location: "+location, p)
 	}
 	if reminder, ok := event.Reminder().Get(); ok {
-		ui.Text("Reminder: " + reminderLeadLabel(reminder.Minutes())).Key("event-reminder")
+		buildFactLine("event-reminder", "Reminder: "+reminderLeadLabel(reminder.Minutes()), p)
 	}
 	if event.IsOnlineMeeting() {
-		ui.Text(onlineMeetingDetail(event)).Key("event-online-meeting")
+		buildFactLine("event-online-meeting", onlineMeetingDetail(event), p)
 	}
-	v.buildRecurrenceDetail(event)
+	v.buildRecurrenceDetail(event, p)
 	v.buildMeetingDetails(event)
+}
+
+// buildFactRow is a fact with its icon, as the date and the organizer are.
+func buildFactRow(key string, icon *ui.SVG, p theme.Palette, lines func()) {
+	ui.Row().Key(key).Style(s.Gap(theme.SpaceM)).Children(func() {
+		ui.Icon(icon).Style(s.FontSize(theme.Length(factIconSize)), s.NoShrink(true), s.TextColor(p.TextMuted))
+		ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Gap(theme.SpaceXXS)).Children(lines)
+	})
+}
+
+// buildFactLine is a fact that has no icon in the design.
+func buildFactLine(key, text string, p theme.Palette) {
+	ui.Text(text).Key(key).Style(s.FontSize(theme.Label), s.TextColor(p.TextMuted))
 }
 
 // hasDetailActions reports whether buildDetailActions draws anything for event.
@@ -248,7 +293,7 @@ func (v *View) hasDetailActions(event domaincalendar.Occurrence) bool {
 		v.supports(domainaccount.CalendarActionUpdateEvent) || v.supports(domainaccount.CalendarActionDeleteEvent)
 }
 
-func (v *View) buildRecurrenceDetail(event domaincalendar.Occurrence) {
+func (v *View) buildRecurrenceDetail(event domaincalendar.Occurrence, p theme.Palette) {
 	if !event.IsRecurring() {
 		return
 	}
@@ -256,9 +301,9 @@ func (v *View) buildRecurrenceDetail(event domaincalendar.Occurrence) {
 	if event.Kind() == domaincalendar.OccurrenceSeriesException {
 		label = editedOccurrenceLabel
 	}
-	ui.Text(label).Key("event-recurrence")
+	buildFactLine("event-recurrence", label, p)
 	if !v.supports(domainaccount.CalendarActionWriteRecurringEvents) {
-		buildFieldNote("event-recurrence-unsupported", repeatingUnsupportedNote)
+		buildDetailNote("event-recurrence-unsupported", repeatingUnsupportedNote)
 	}
 }
 
@@ -266,7 +311,7 @@ func (v *View) buildRecurrenceDetail(event domaincalendar.Occurrence) {
 // it is then.
 func (v *View) buildDetailActions(actions detailActions, current func() (displayEvent, bool)) {
 	if actions.secondary {
-		buildFieldNote("event-calendar-readonly", secondaryReadOnlyNote)
+		buildDetailNote("event-calendar-readonly", secondaryReadOnlyNote)
 		return
 	}
 	if actions.invitation {
@@ -285,14 +330,14 @@ func (v *View) buildDetailActions(actions detailActions, current func() (display
 		}
 	}
 	if actions.hasAttendees && !v.supports(domainaccount.CalendarActionWriteMeetingInvites) {
-		buildFieldNote("event-meeting-unsupported", meetingEventUnsupported)
+		buildDetailNote("event-meeting-unsupported", meetingEventUnsupported)
 	}
 	if v.supports(domainaccount.CalendarActionUpdateEvent) {
-		ui.Button("Edit…").Key("event-edit").Disabled(disabled).
+		ui.Button("Edit…").Style(components.CommandButton(false)...).Key("event-edit").Disabled(disabled).
 			OnClick(withSelected(func(shown displayEvent) { v.OpenEventComposer(shown.event) }))
 	}
 	if v.supports(domainaccount.CalendarActionDeleteEvent) {
-		ui.Button("Delete…").Key("event-delete").Disabled(disabled).
+		ui.Button("Delete…").Style(components.CommandButton(false)...).Key("event-delete").Disabled(disabled).
 			OnClick(withSelected(v.openEventForDeletion))
 	}
 }
@@ -311,8 +356,23 @@ func (v *View) openEventForDeletion(selected displayEvent) {
 	})
 }
 
-func (v *View) eventTimeRange(selected displayEvent) string {
-	return v.timeRange(selected.event.Time())
+// eventWhen is the date line and the clock line of the details. A range over
+// several days names its first and last day.
+func (v *View) eventWhen(shown displayEvent) (date, clock string) {
+	if startDate, endDate, ok := shown.event.Time().AllDay(); ok {
+		return dayRangeLabel(fromDomainDate(startDate), fromDomainDate(endDate).AddDays(-1)), "All day"
+	}
+	start, end, _ := shown.event.Time().Timed()
+	zone, layout := v.period.Zone(), components.ClockLayout(v.hourCycle)
+	start, end = start.In(zone), end.In(zone)
+	return dayRangeLabel(components.DateOf(start), components.DateOf(end)), start.Format(layout) + " – " + end.Format(layout)
+}
+
+func dayRangeLabel(first, last components.Date) string {
+	if first == last {
+		return dateLabel(first)
+	}
+	return dateLabel(first) + " – " + dateLabel(last)
 }
 
 func (v *View) timeRange(occurrenceTime domaincalendar.OccurrenceTime) string {
@@ -330,7 +390,13 @@ func (v *View) timeRange(occurrenceTime domaincalendar.OccurrenceTime) string {
 func formatLocalRange(start, end time.Time, hourCycle int) string {
 	day, clock := "Mon, Jan 2", components.ClockLayout(hourCycle)
 	if components.DateOf(start) == components.DateOf(end) {
-		return fmt.Sprintf("%s · %s–%s", start.Format(day), start.Format(clock), end.Format(clock))
+		return fmt.Sprintf("%s · %s – %s", start.Format(day), start.Format(clock), end.Format(clock))
 	}
 	return fmt.Sprintf("%s · %s – %s · %s", start.Format(day), start.Format(clock), end.Format(day), end.Format(clock))
+}
+
+// buildDetailNote is a caption in the details panel. It wraps inside the
+// panel where the editor's one-line field note would run past its edge.
+func buildDetailNote(key, text string) {
+	ui.Text(text).Key(key).Style(s.FontSize(theme.Caption), s.TextColor(theme.Of().TextMuted), s.MinWidth(0), s.Shrink(1))
 }

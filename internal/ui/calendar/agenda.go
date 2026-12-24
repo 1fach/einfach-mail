@@ -3,6 +3,7 @@ package calendar
 import (
 	"cmp"
 	"slices"
+	"strings"
 	"time"
 
 	domaincalendar "einfach-mail/internal/domain/calendar"
@@ -39,7 +40,9 @@ type displayEvent struct {
 	event domaincalendar.Occurrence
 	// timeLabel has no zone because the view names it once. spokenTimeLabel adds
 	// it for the accessible name.
-	timeLabel       string
+	timeLabel string
+	// startLabel is the start alone, for a block too short to hold the range.
+	startLabel      string
 	spokenTimeLabel string
 	// calendarName is set only when more than one calendar is shown, so a spoken
 	// label tells them apart.
@@ -162,7 +165,7 @@ func (d dayRange) displayEvent(event domaincalendar.Occurrence, index int) (disp
 		if compareDates(fromDomainDate(startDate), date) > 0 || compareDates(date, fromDomainDate(endDate)) >= 0 {
 			return displayEvent{}, false
 		}
-		display.timeLabel, display.spokenTimeLabel = "All day", "All day"
+		display.timeLabel, display.startLabel, display.spokenTimeLabel = "All day", "All day", "All day"
 		display.span = eventSpan{allDay: true}
 		display.sortKey = eventSortKey{originalIndex: index}
 		return display, true
@@ -173,8 +176,12 @@ func (d dayRange) displayEvent(event domaincalendar.Occurrence, index int) (disp
 	}
 	startsBefore, endsAfter := start.Before(dayStart), end.After(dayEnd)
 	layout := components.ClockLayout(d.hourCycle)
-	display.timeLabel = timedLabel(start.In(zone), end.In(zone), startsBefore, endsAfter, layout)
-	display.spokenTimeLabel = timedLabel(start.In(zone), end.In(zone), startsBefore, endsAfter, layout+" MST")
+	display.timeLabel = timedLabel(start.In(zone), end.In(zone), startsBefore, endsAfter, layout, clockRange)
+	display.startLabel = display.timeLabel
+	if !startsBefore && !endsAfter {
+		display.startLabel = start.In(zone).Format(layout)
+	}
+	display.spokenTimeLabel = timedLabel(start.In(zone), end.In(zone), startsBefore, endsAfter, layout+" MST", spokenClockRange)
 	if lastsADayOrMore(start, end, zone) {
 		// The grid draws a multi-day event as an all-day chip on each day, so it
 		// names its whole range. It sorts between all-day and timed events.
@@ -204,7 +211,7 @@ func lastsADayOrMore(start, end time.Time, zone *time.Location) bool {
 	return !end.Before(start.In(zone).AddDate(0, 0, 1))
 }
 
-func timedLabel(start, end time.Time, startsBefore, endsAfter bool, layout string) string {
+func timedLabel(start, end time.Time, startsBefore, endsAfter bool, layout string, within func(start, end time.Time, layout string) string) string {
 	switch {
 	case startsBefore && endsAfter:
 		return "Continues"
@@ -213,8 +220,22 @@ func timedLabel(start, end time.Time, startsBefore, endsAfter bool, layout strin
 	case endsAfter:
 		return start.Format(layout) + " · continues"
 	default:
-		return start.Format(layout) + "–" + end.Format(layout)
+		return within(start, end, layout)
 	}
+}
+
+// clockRange names the half of the day of a 12-hour range once, at its end,
+// when both times are in the same half.
+func clockRange(start, end time.Time, layout string) string {
+	if layout, ok := strings.CutSuffix(layout, " PM"); ok && start.Hour()/12 == end.Hour()/12 {
+		return start.Format(layout) + " – " + end.Format(layout+" PM")
+	}
+	return start.Format(layout) + " – " + end.Format(layout)
+}
+
+// spokenClockRange keeps the zone beside each time, as it is read out.
+func spokenClockRange(start, end time.Time, layout string) string {
+	return start.Format(layout) + "–" + end.Format(layout)
 }
 
 func minuteOfDay(t time.Time) int { return t.Hour()*60 + t.Minute() }

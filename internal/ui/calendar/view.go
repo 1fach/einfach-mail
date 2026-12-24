@@ -13,7 +13,16 @@ import (
 	"einfach-mail/internal/ui/theme"
 )
 
-const miniMonthDayHeight float32 = 28
+const (
+	miniMonthDayHeight float32 = 28
+	// miniMonthRadius rounds a day and the ends of a run of shown days.
+	miniMonthRadius float32 = 14
+	// besideMainMinWidth is the room the header strip needs beside the details
+	// panel, before text scaling.
+	besideMainMinWidth float32 = 320
+	// miniMonthWeekdayHeight is the row of weekday names.
+	miniMonthWeekdayHeight float32 = 22
+)
 
 const calendarNavigationLabel = "Calendar navigation"
 
@@ -26,30 +35,36 @@ func (v *View) prepare() {
 	})
 }
 
-// BuildNavigation leaves Today, the layout and Sync to the header strip, so
-// each appears once.
+// HasPrimaryAction is always true: New event stays in its place and is disabled
+// where the account cannot create events.
+func (v *View) HasPrimaryAction() bool { return true }
+
+// BuildPrimaryAction is New event, which the workspace puts above the account
+// badge.
+func (v *View) BuildPrimaryAction() {
+	components.PaneAction(components.PaneActionSpec{
+		ID: "calendar-nav-new-event",
+		Label: live(v, func() string {
+			return creationButtonLabel(v.pendingCreation.Get())
+		}),
+		Icon:     icons.Plus,
+		Disabled: live(v, func() bool { return !v.canCreate() }),
+		OnClick:  v.createFromNavigation,
+	})
+}
+
+// BuildNavigation leaves New event to the primary action and Today, the layout
+// and Sync to the header strip, so each appears once.
 func (v *View) BuildNavigation() {
 	v.prepare()
 	clock := components.ClockOf(v.period.Zone())
-	ui.Column().Key("calendar-nav").Style(s.Grow(1), s.Padding(theme.SpaceM), s.Gap(theme.SpaceM)).Children(func() {
-		components.PaneAction(components.PaneActionSpec{
-			ID: "calendar-nav-new-event",
-			Label: live(v, func() string {
-				label, _ := creationAction(v.pendingCreation.Get())
-				return label
-			}),
-			Icon:     icons.Plus,
-			Disabled: live(v, func() bool { return !v.canCreate() }),
-			OnClick:  v.createFromNavigation,
-		})
-		// The month and the calendar list scroll together, so a long list of
-		// calendars never pushes the month out of reach.
-		ui.ScrollView().Key("calendar-nav-scroll").Style(s.Grow(1), s.Basis(0), s.MinHeight(0)).
-			Role(ui.RoleRegion).Label(calendarNavigationLabel).Children(func() {
-			ui.Column().Key("calendar-nav-body").Style(s.Gap(theme.SpaceL)).Children(func() {
-				v.buildMiniMonth(clock)
-				v.buildCalendarList()
-			})
+	// The month and the calendar list scroll together, so a long list of
+	// calendars never pushes the month out of reach.
+	ui.ScrollView().Key("calendar-nav-scroll").Style(s.Grow(1), s.Basis(0), s.MinHeight(0)).
+		Role(ui.RoleRegion).Label(calendarNavigationLabel).Children(func() {
+		ui.Column().Key("calendar-nav-body").Style(s.Padding(theme.SpaceL, theme.SpaceM), s.Gap(theme.SpaceL)).Children(func() {
+			v.buildMiniMonth(clock)
+			v.buildCalendarList()
 		})
 	})
 }
@@ -72,17 +87,17 @@ func (v *View) miniMonthGrid() monthGrid {
 func (v *View) buildMiniMonth(clock func() components.LocalClock) {
 	p := theme.Of()
 	ui.Column().Key("calendar-mini-month").Style(s.Gap(theme.SpaceXXS)).Role(ui.RoleGroup).Label("Mini calendar").Children(func() {
-		ui.Row().Key("month-header").Style(s.Align(s.Center)).Children(func() {
-			iconButton("previous-month", "Previous month", icons.ChevronLeft, func() { v.turnMiniMonth(-1) })
+		ui.Row().Key("month-header").Style(s.Align(s.Center), s.Padding(0, 0, theme.SpaceXS, theme.SpaceS)).Children(func() {
 			ui.Text(live(v, func() string { return monthTitle(v.miniMonthGrid().monthStart) })).
-				Style(s.FontWeight(s.Bold), s.Grow(1), s.Basis(0), s.TextAlign(s.Center))
-			iconButton("next-month", "Next month", icons.ChevronRight, func() { v.turnMiniMonth(1) })
+				Style(s.FontSize(theme.Label), s.FontWeight(s.Semibold), s.Grow(1), s.Basis(0))
+			v.buildMonthStep("previous-month", "Previous month", icons.ChevronLeft, -1)
+			v.buildMonthStep("next-month", "Next month", icons.ChevronRight, 1)
 		})
-		ui.Row().Key("month-weekdays").Children(func() {
+		ui.Row().Key("month-weekdays").Style(s.MinHeight(theme.Length(miniMonthWeekdayHeight)), s.Align(s.Center)).Children(func() {
 			ui.DynamicOn(components.Derive(&v.rev, func() time.Weekday { return v.period.FirstWeekday() }).Get, func(time.Weekday) {
 				for _, day := range v.miniMonthGrid().weeks[0] {
 					ui.Text(weekdayAbbreviation(day)[:2]).Key("weekday-"+weekdayAbbreviation(day)).
-						Style(s.FontSize(theme.Caption), s.TextColor(p.TextMuted), s.TextAlign(s.Center), s.Grow(1), s.Basis(0))
+						Style(s.FontSize(theme.Micro), s.FontWeight(s.Medium), s.TextColor(p.TextSubtle), s.TextAlign(s.Center), s.Grow(1), s.Basis(0))
 				}
 			})
 		})
@@ -96,20 +111,31 @@ func (v *View) buildMiniMonth(clock func() components.LocalClock) {
 		ui.For(weeks, func(start components.Date) components.Date { return start }, func(start components.Date) {
 			ui.Row().Key("month-week-" + dateKey(start)).Children(func() {
 				for offset := range 7 {
-					v.buildMiniMonthDay(start.AddDays(offset), clock)
+					v.buildMiniMonthDay(start.AddDays(offset), offset, clock)
 				}
 			})
 		})
 	})
 }
 
+// buildMonthStep is a 28 px ghost button, which turns the mini month.
+func (v *View) buildMonthStep(id, label string, icon *ui.SVG, months int) {
+	components.GhostIconButton(func() components.GlassPillAction {
+		return components.GlassPillAction{ID: id, Label: label, Icon: icon, OnClick: func() { v.turnMiniMonth(months) }}
+	}, theme.ControlHeightSmall, theme.IconS)
+}
+
 func (v *View) turnMiniMonth(months int) {
 	v.commit(func() { v.miniMonth = addMonths(v.miniMonth, months) })
 }
 
-func (v *View) buildMiniMonthDay(day components.Date, clock func() components.LocalClock) {
+// buildMiniMonthDay shows the days of the period as one strip, rounded at the
+// ends of a run in the row, and today as an accent disc.
+func (v *View) buildMiniMonthDay(day components.Date, offset int, clock func() components.LocalClock) {
 	p := theme.Of()
 	inPeriod := components.Derive(&v.rev, func() bool { return v.period.Contains(day) })
+	startsRun := components.Derive(&v.rev, func() bool { return offset == 0 || !v.period.Contains(day.AddDays(-1)) })
+	endsRun := components.Derive(&v.rev, func() bool { return offset == 6 || !v.period.Contains(day.AddDays(1)) })
 	isToday := components.Derive(&v.rev, func() bool {
 		clock()
 		return day == v.today()
@@ -130,24 +156,31 @@ func (v *View) buildMiniMonthDay(day components.Date, clock func() components.Lo
 		Label(label).
 		AccessSelected(inPeriod).
 		Style(
-			s.Grow(1), s.Basis(0), s.Height(theme.Length(miniMonthDayHeight)), s.Radius(theme.RadiusControl), s.Align(s.Center), s.Justify(s.Center),
-			s.When(inPeriod, s.Background(p.ListActive)),
+			s.Grow(1), s.Basis(0), s.Height(theme.Length(miniMonthDayHeight)), s.Radius(miniMonthRadius), s.Align(s.Center), s.Justify(s.Center),
 			s.When(func() bool { return !inPeriod.Get() }, s.Hover(s.Background(p.ListHover))),
-			s.When(isToday, s.BorderWidth(1), s.BorderColor(p.Primary)),
+			s.Dynamic(func() s.Attr {
+				if !inPeriod.Get() {
+					return s.Of()
+				}
+				left, right := float32(0), float32(0)
+				if startsRun.Get() {
+					left = miniMonthRadius
+				}
+				if endsRun.Get() {
+					right = miniMonthRadius
+				}
+				return s.Of(s.Background(p.ListActive), s.Radius(left, right, right, left))
+			}),
+			s.When(isToday, s.Background(p.Primary), s.Radius(miniMonthRadius)),
 		).
 		OnClick(func() { v.ShowDate(day) }).
 		Children(func() {
 			ui.Text(strconv.Itoa(day.Day)).Style(
 				s.FontSize(theme.Caption),
-				s.When(outside, s.TextColor(p.TextMuted)),
-				s.When(isToday, s.FontWeight(s.Bold), s.TextColor(p.TextAccent)),
+				s.When(outside, s.TextColor(outsideMonthDay(p))),
+				s.When(isToday, s.FontWeight(s.Semibold), s.TextColor(p.OnPrimary)),
 			)
 		})
-}
-
-func iconButton(key, label string, svg *ui.SVG, onClick func()) ui.Element {
-	return ui.Button("").Key(key).Label(label).Tooltip(label).OnClick(onClick).
-		Children(func() { ui.Icon(svg).Style(s.FontSize(func() float32 { return theme.Body() + 2 })) })
 }
 
 // bodyShape says which view of the period is made. The month grid is made anew
@@ -171,7 +204,7 @@ func (v *View) bodyShape() bodyShape {
 	}
 }
 
-func (v *View) BuildContent(_ func() components.NavigationMode) {
+func (v *View) BuildContent(mode func() components.NavigationMode) {
 	v.prepare()
 	v.showToasts()
 	p := theme.Of()
@@ -181,23 +214,39 @@ func (v *View) BuildContent(_ func() components.NavigationMode) {
 		clock()
 		return v.periodAgenda()
 	}, nil)
-	ui.Column().Key("calendar-content").Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-		v.buildHeader(p, clock)
-		v.buildNotices()
-		ui.Row().Key("calendar-body").Style(s.Grow(1), s.Basis(0), s.MinHeight(0), s.Align(s.Stretch)).Children(func() {
-			ui.DynamicOn(v.bodyShape, func(shape bodyShape) {
-				switch {
-				case shape.agenda:
-					v.buildAgenda(agenda)
-				case shape.month:
-					v.buildMonthGrid(agenda)
-				default:
-					v.buildGrid(agenda)
-				}
+	size := ui.Current().Size()
+	// The panel stands beside the header strip where the strip keeps the room it
+	// needs. In a narrow window it sits under the strip, beside the grid. Two
+	// slots hold it, so a change of width remounts only the panel, never the
+	// grid.
+	beside := func() bool {
+		return size.Get().Width-mode().Width() >= detailsWidth+theme.Scaled(besideMainMinWidth)
+	}
+	ui.Row().Key("calendar-content").Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch)).Children(func() {
+		ui.Column().Key("calendar-main").Style(s.Grow(1), s.Basis(0), s.MinWidth(0)).Children(func() {
+			v.buildHeader(p)
+			v.buildNotices()
+			ui.Row().Key("calendar-body").Style(s.Grow(1), s.Basis(0), s.MinHeight(0), s.Align(s.Stretch)).Children(func() {
+				ui.DynamicOn(v.bodyShape, func(shape bodyShape) {
+					switch {
+					case shape.agenda:
+						v.buildAgenda(agenda)
+					case shape.month:
+						v.buildMonthGrid(agenda)
+					default:
+						v.buildGrid(agenda)
+					}
+				})
+				ui.Show(func() bool { return !beside() }, func() { v.buildEventDetails(agenda) })
 			})
-			v.buildEventDetails(agenda)
 		})
+		ui.Show(beside, func() { v.buildEventDetails(agenda) })
 	})
 	v.buildComposer()
 	v.buildResponder()
 }
+
+// outsideMonthDay is the digits of a day of another month in the mini month.
+// The day can be clicked, so it is not drawn as a disabled control: it is the
+// most muted text that still reads at 4.5:1 on the sidebar and on the strip.
+func outsideMonthDay(p theme.Palette) s.Color { return p.TextSubtle }

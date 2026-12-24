@@ -107,7 +107,7 @@ func (v *View) buildMoreControl(more moreControl, p theme.Palette) {
 		}
 		control.Children(func() {
 			ui.Text(func() string { return "+" + strconv.Itoa(more.hidden.Get()) + " more" }).Style(
-				s.FontSize(theme.Caption), s.FontWeight(s.Bold), s.SingleLine(true),
+				s.FontSize(theme.Caption), s.FontWeight(s.Semibold), s.SingleLine(true),
 				s.TextColor(func() s.Color {
 					if more.selected() {
 						return p.OnPrimary
@@ -146,7 +146,7 @@ func (v *View) buildAllDayListRow(item *ui.Store[displayEvent], open *ui.Signal[
 			s.When(func() bool { return !look.selected() }, s.Hover(s.Background(p.ListHover))),
 			s.Dynamic(func() s.Attr {
 				if look.selected() {
-					return s.Background(look.colors().SelectedFill)
+					return look.surface()
 				}
 				return s.Of()
 			}),

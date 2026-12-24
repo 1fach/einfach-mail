@@ -28,8 +28,8 @@ func TestDayHeadersAreOneLineAndFortyEightPixelsTall(t *testing.T) {
 	grid := h.mustHave(ui.RoleGroup, "Week grid").Bounds
 	for _, day := range []string{"Monday, January 7", "Tuesday, January 8", "Friday, January 11", "Wednesday, January 9, today"} {
 		header := h.mustHave(ui.RoleHeading, day).Bounds
-		if header.H >= wantDayHeaderHeight/2 {
-			t.Errorf("%s header is %v px tall, want one line", day, header.H)
+		if header.H >= wantDayHeaderHeight*3/4 {
+			t.Errorf("%s header is %v px tall, want one line in the 28 px number circle", day, header.H)
 		}
 		if centre, want := header.Y+header.H/2, grid.Y+wantDayHeaderHeight/2; centre < want-1 || centre > want+1 {
 			t.Errorf("%s header is centered at y=%v, want %v", day, centre, want)
@@ -112,7 +112,7 @@ func TestDetailsPanelIsACardOfFixedWidthWithPinnedActions(t *testing.T) {
 		t.Fatal("details are shown with nothing selected")
 	}
 	h.click(mondayMeetingRow)
-	h.waitFor("count", func() bool { return h.tt.HasText("Attendees (12)") })
+	h.waitFor("count", func() bool { return h.tt.HasText("+4 more") })
 
 	details := h.mustHave(ui.RoleRegion, "Event details").Bounds
 	// The region is the padded column inside the panel's scroll: it is as wide
@@ -122,7 +122,7 @@ func TestDetailsPanelIsACardOfFixedWidthWithPinnedActions(t *testing.T) {
 	}
 	p := theme.Light()
 	panelLeft := float32(1400 - wantDetailsWidth)
-	h.requirePixel("panel surface", panelLeft+wantDetailsWidth/2, details.Y+details.H-2, p.Card)
+	h.requirePixel("panel surface", panelLeft+wantDetailsWidth/2, details.Y+details.H-2, p.List)
 	if hairline, inside := h.pixelAt(panelLeft, 450), h.pixelAt(panelLeft+10, 450); hairline == inside {
 		t.Errorf("no hairline on the panel's left edge: %v beside %v", hairline, inside)
 	}

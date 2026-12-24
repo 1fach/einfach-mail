@@ -40,7 +40,7 @@ var regionCases = []regionCase{
 
 		weekStart:         date(2030, time.January, 6),
 		februaryWeekStart: date(2030, time.February, 17),
-		weekRange:         "Jan 6 – 12, 2030",
+		weekRange:         "January 6 – 12, 2030",
 		firstDay:          "Sunday, January 6",
 		lastDay:           "Saturday, January 12",
 
@@ -50,9 +50,9 @@ var regionCases = []regionCase{
 
 		hourLabel:          "1 PM",
 		otherHourLabel:     "13:00",
-		standupTime:        "9:00 AM–10:00 AM",
+		standupTime:        "9:00 – 10:00 AM",
 		standupSpoken:      "Monday, January 7, 9:00 AM UTC–10:00 AM UTC, Synthetic standup",
-		detailsRange:       "Mon, Jan 7 · 9:00 AM–10:00 AM",
+		detailsRange:       "9:00 AM – 10:00 AM",
 		nowLabel:           "Current time 10:00 AM",
 		timeInputHasPeriod: true,
 	},
@@ -62,7 +62,7 @@ var regionCases = []regionCase{
 
 		weekStart:         date(2030, time.January, 7),
 		februaryWeekStart: date(2030, time.February, 18),
-		weekRange:         "Jan 7 – 13, 2030",
+		weekRange:         "January 7 – 13, 2030",
 		firstDay:          "Monday, January 7",
 		lastDay:           "Sunday, January 13",
 
@@ -72,9 +72,9 @@ var regionCases = []regionCase{
 
 		hourLabel:          "13:00",
 		otherHourLabel:     "1 PM",
-		standupTime:        "09:00–10:00",
+		standupTime:        "09:00 – 10:00",
 		standupSpoken:      "Monday, January 7, 09:00 UTC–10:00 UTC, Synthetic standup",
-		detailsRange:       "Mon, Jan 7 · 09:00–10:00",
+		detailsRange:       "09:00 – 10:00",
 		nowLabel:           "Current time 10:00",
 		timeInputHasPeriod: false,
 	},
@@ -225,7 +225,7 @@ func TestComposerPickersAgreeWithTheGrid(t *testing.T) {
 	for _, tc := range regionCases {
 		t.Run(tc.name, func(t *testing.T) {
 			h := regionHarness(t, tc)
-			h.click("New event…")
+			h.click("New event")
 			if got := h.hasLabel("AM/PM"); got != tc.timeInputHasPeriod {
 				t.Errorf("time input shows AM/PM = %v, but the grid writes %q", got, tc.hourLabel)
 			}

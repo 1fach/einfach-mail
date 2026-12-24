@@ -91,8 +91,8 @@ func TestDetailsShowOrganizerResponseAndAttendees(t *testing.T) {
 	h.waitFor("events", func() bool { return h.tt.HasText("Synthetic invitation") })
 
 	h.click(invitationRow)
-	h.waitFor("organizer", func() bool { return h.tt.HasText("Organizer: Synthetic Organizer (organizer@example.test)") })
-	for _, want := range []string{"Your response: Not answered", "Attendees (1)", "Synthetic ada (ada@example.test) · Required · Accepted"} {
+	h.waitFor("organizer", func() bool { return h.tt.HasText("Invitation from Synthetic Organizer") })
+	for _, want := range []string{"organizer@example.test", "Your response: Not answered yet", "Synthetic ada (ada@example.test) · Required · Accepted"} {
 		if !h.tt.HasText(want) {
 			t.Errorf("details lack %q", want)
 		}
@@ -133,7 +133,7 @@ func TestDetailsCountAttendeesBeyondTheShownEight(t *testing.T) {
 	h.waitSynced()
 	h.waitFor("event", func() bool { return h.tt.HasText("Synthetic meeting") })
 	h.click(mondayMeetingRow)
-	h.waitFor("count", func() bool { return h.tt.HasText("Attendees (12)") })
+	h.waitFor("count", func() bool { return h.tt.HasText("+4 more") })
 	if !h.tt.HasText("+4 more") || h.tt.HasText("user8@example.test") && strings.Contains(strings.Join(h.tt.Texts(), "|"), "user8@example.test · ") {
 		t.Fatalf("attendees are not capped at 8: %q", h.tt.Texts())
 	}
@@ -170,7 +170,7 @@ func TestAccountWithoutMeetingCapabilityCannotAnswerOrEditMeetings(t *testing.T)
 		t.Fatal("an account without the capability offers an answer")
 	}
 	h.click(meetingRow)
-	h.waitFor("own meeting", func() bool { return h.tt.HasText("Attendees (2)") })
+	h.waitFor("own meeting", func() bool { return h.tt.HasText("Synthetic grace") })
 	if !h.tt.HasText(meetingEventUnsupported) {
 		t.Error("the pane does not say why the meeting cannot be changed")
 	}
@@ -386,7 +386,7 @@ func TestResponseAndComposerAreMutuallyExclusive(t *testing.T) {
 		t.Fatal("the composer opened over the response dialog")
 	}
 	h.click("Cancel")
-	h.click("New event…")
+	h.click("New event")
 	if h.cal.composer == nil {
 		t.Fatal("the composer did not open after the response dialog closed")
 	}
@@ -399,7 +399,7 @@ func TestResponseAndComposerAreMutuallyExclusive(t *testing.T) {
 func TestComposerValidatesAttendees(t *testing.T) {
 	h := newHarness(t, domainaccount.FullCalendarCapabilities(), nil)
 	h.waitSynced()
-	h.click("New event…")
+	h.click("New event")
 	form := &h.cal.composer.attendees
 	for _, tc := range []struct {
 		input string
@@ -435,7 +435,7 @@ func TestComposerValidatesAttendees(t *testing.T) {
 func TestComposerRefusesATooLongListAndUnaddedText(t *testing.T) {
 	h := newHarness(t, domainaccount.FullCalendarCapabilities(), nil)
 	h.waitSynced()
-	h.click("New event…")
+	h.click("New event")
 	comp := h.cal.composer
 	for i := range domaincalendar.MaxEventAttendees {
 		comp.attendees.input = fmt.Sprintf("user%d@example.test", i)
@@ -466,7 +466,7 @@ func TestCreatingWithAttendeesAsksBeforeSendingInvitations(t *testing.T) {
 		}
 	})
 	h.waitSynced()
-	h.click("New event…")
+	h.click("New event")
 	comp := h.cal.composer
 	comp.subject = "Synthetic planning"
 	comp.attendees.input = "ada@example.test"
@@ -504,7 +504,7 @@ func TestConfirmationIsAskedAgainAfterACreationThatWasNotDispatched(t *testing.T
 		}
 	})
 	h.waitSynced()
-	h.click("New event…")
+	h.click("New event")
 	h.cal.composer.subject = "Synthetic planning"
 	h.cal.composer.attendees.input = "ada@example.test"
 	h.clickButton("Add attendee")
@@ -538,7 +538,7 @@ func TestRemovingEveryAttendeeAsksBeforeCancelling(t *testing.T) {
 func TestCreatingWithoutAttendeesDoesNotAsk(t *testing.T) {
 	h := newHarness(t, domainaccount.FullCalendarCapabilities(), nil)
 	h.waitSynced()
-	h.click("New event…")
+	h.click("New event")
 	h.cal.composer.subject = "Synthetic planning"
 	h.click("Create event")
 	h.waitFor("created", func() bool { return h.tt.HasText("Event created and saved to the calendar.") })
@@ -593,7 +593,7 @@ func TestDeletingAMeetingWarnsAboutCancellationEmails(t *testing.T) {
 func TestComposerOfAnAccountWithoutMeetingsOffersNoAttendees(t *testing.T) {
 	h := newHarness(t, domainaccount.TimedCalendarCapabilities(), nil)
 	h.waitSynced()
-	h.click("New event…")
+	h.click("New event")
 	if !h.tt.HasText(attendeesUnavailableNote) {
 		t.Fatal("the account is not told it cannot invite")
 	}

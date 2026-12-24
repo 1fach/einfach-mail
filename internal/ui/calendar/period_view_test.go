@@ -349,3 +349,9 @@ func TestSetPeriodThatCannotBeShownKeepsTheSwitcherOnTheShownPeriod(t *testing.T
 		t.Fatalf("the switcher shows %d, the period is %v", v.periodChoice.Peek(), shown.Kind())
 	}
 }
+
+// showsToday is true on a weekend for the work week just ended.
+func (v *View) showsToday() bool {
+	current, ok := v.period.Containing(v.today(), v.period.FirstWeekday())
+	return ok && current.Start() == v.period.Start()
+}

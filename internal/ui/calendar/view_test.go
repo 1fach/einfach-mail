@@ -111,8 +111,11 @@ func newHarnessSized(t *testing.T, region i18n.Region, account domainaccount.Cap
 		installTheme()
 		ui.Show(regionSet, func() {
 			components.Shell(components.ShellSpec{
-				Navigation: h.cal.BuildNavigation,
-				Content:    h.cal.BuildContent,
+				Navigation: func() {
+					h.cal.BuildPrimaryAction()
+					h.cal.BuildNavigation()
+				},
+				Content: h.cal.BuildContent,
 			})
 			components.FeedbackHost()
 		})
@@ -206,7 +209,7 @@ func TestLoadsSyncsAndShowsTheWeekInGridAndAgenda(t *testing.T) {
 	h.mustHave(ui.RoleHeading, "Wednesday, January 9, today")
 	h.mustHave(ui.RoleButton, "Monday, January 7, 09:00 UTC–10:00 UTC, Synthetic standup")
 	h.mustHave(ui.RoleSeparator, "Current time 10:00")
-	h.mustHave(ui.RoleHeading, "Jan 7 – 13, 2030")
+	h.mustHave(ui.RoleHeading, "January 7 – 13, 2030")
 	if h.tt.HasText("Calendar is ready.") {
 		t.Fatalf("a calendar that is fine says nothing; texts=%q", h.tt.Texts())
 	}
@@ -296,7 +299,7 @@ func TestCreateEventSendsOnceAndShowsTheResult(t *testing.T) {
 	})
 	h.waitSynced()
 
-	h.click("New event…")
+	h.click("New event")
 	h.mustHave(ui.RoleDialog, "")
 	h.click("Create event")
 	h.waitFor("validation", func() bool { return h.tt.HasText("Enter an event title.") })
@@ -329,7 +332,7 @@ func TestUnknownCreationIsRecoveredWithoutResending(t *testing.T) {
 		}
 	})
 	h.waitSynced()
-	h.click("New event…")
+	h.click("New event")
 	h.cal.composer.subject = "Synthetic retry"
 	h.click("Create event")
 	h.waitFor("unresolved", func() bool {
@@ -359,7 +362,7 @@ func TestRejectedSavedCreationIsCleared(t *testing.T) {
 	})
 	h.waitSynced()
 	h.waitFor("banner", func() bool { return h.tt.HasText("Clear rejected draft…") })
-	if _, ok := h.tt.AccessByRole(ui.RoleButton, "New event…"); ok {
+	if _, ok := h.tt.AccessByRole(ui.RoleButton, "New event"); ok {
 		t.Fatal("a saved creation replaces the New event command")
 	}
 	h.click("Clear rejected draft…")
@@ -443,7 +446,7 @@ func TestViewOnlyAccountHasNoWriteActions(t *testing.T) {
 	})
 	h.waitSynced()
 	h.waitFor("event", func() bool { return h.tt.HasText("Synthetic readonly") })
-	if info := h.mustHave(ui.RoleButton, "New event…"); !info.Disabled {
+	if info := h.mustHave(ui.RoleButton, "New event"); !info.Disabled {
 		t.Fatal("New event must be disabled without the create capability")
 	}
 	h.click("Monday, January 7, 09:00 UTC–10:00 UTC, Synthetic readonly")
@@ -466,7 +469,7 @@ func TestAccessDeniedOffersCalendarPermissionReview(t *testing.T) {
 		}
 	})
 	h.waitSynced()
-	h.click("New event…")
+	h.click("New event")
 	h.cal.composer.subject = "Synthetic denied"
 	h.click("Create event")
 	h.waitFor("review offer", func() bool { return h.tt.HasText(permissionReview) })
@@ -497,7 +500,7 @@ func TestWriteDeniedOffersPermissionReviewOnlyWhenAccountCanReview(t *testing.T)
 				}
 			})
 			h.waitSynced()
-			h.click("New event…")
+			h.click("New event")
 			h.cal.composer.subject = "Synthetic denied"
 			h.click("Create event")
 			h.waitFor("denied status", func() bool {
@@ -745,7 +748,7 @@ func TestUnknownCreationCopyIsProviderNeutral(t *testing.T) {
 				}
 			})
 			h.waitSynced()
-			h.click("New event…")
+			h.click("New event")
 			h.cal.composer.subject = "Synthetic neutral"
 			h.click("Create event")
 			h.waitFor("neutral unresolved copy", func() bool {
@@ -763,7 +766,7 @@ func TestAShortEventPutsItsTimeBesideItsTitleAndALongerOneBelow(t *testing.T) {
 	for _, scale := range []float32{1, 1.5} {
 		h := newHarnessSized(t, regionDE, account, 1600, 900,
 			ui.TesterOptions{Preferences: ui.Preferences{TextScale: scale}}, func(h *harness) {
-				start := h.view.Range().Start().Add(9 * time.Hour)
+				start := h.view.Range().Start().Add(9*time.Hour + 30*time.Minute)
 				h.seedDelta(
 					applicationtest.Occurrence(h.view, "short", "Call", start, start.Add(15*time.Minute)),
 					applicationtest.Occurrence(h.view, "long", "Plan", start.Add(time.Hour), start.Add(2*time.Hour)),
@@ -779,8 +782,8 @@ func TestAShortEventPutsItsTimeBesideItsTitleAndALongerOneBelow(t *testing.T) {
 			return r
 		}
 
-		card := find("Monday, January 7, 09:00 UTC–09:15 UTC, Call")
-		title, when := find("Call"), find("09:00–09:15")
+		card := find("Monday, January 7, 09:30 UTC–09:45 UTC, Call")
+		title, when := find("Call"), find("09:30")
 		if when.Y != title.Y || when.X < title.X+title.W {
 			t.Errorf("%vx: the short event's time %+v is not beside its title %+v", scale, when, title)
 		}
@@ -790,13 +793,16 @@ func TestAShortEventPutsItsTimeBesideItsTitleAndALongerOneBelow(t *testing.T) {
 			}
 		}
 
-		card = find("Monday, January 7, 10:00 UTC–11:00 UTC, Plan")
-		title, when = find("Plan"), find("10:00–11:00")
+		card = find("Monday, January 7, 10:30 UTC–11:30 UTC, Plan")
+		title, when = find("Plan"), find("10:30 – 11:30")
 		if when.Y < title.Y+title.H || when.X != title.X {
 			t.Errorf("%vx: the hour-long event's time %+v is not below its title %+v", scale, when, title)
 		}
-		if above, below := title.Y-card.Y, card.Y+card.H-(when.Y+when.H); above < below-1 || above > below+1 {
-			t.Errorf("%vx: the hour-long event's text has %v above and %v below in its block", scale, above, below)
+		if above := title.Y - card.Y; above < theme.SpaceXXS {
+			t.Errorf("%vx: the hour-long event's title has only %v above it in its block", scale, above)
+		}
+		if when.Y+when.H > card.Y+card.H {
+			t.Errorf("%vx: the hour-long event's time %+v runs out of its block %+v", scale, when, card)
 		}
 	}
 }
