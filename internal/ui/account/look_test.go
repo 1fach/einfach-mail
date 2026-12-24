@@ -93,15 +93,6 @@ func TestAnAccountThatCannotReviewItsPermissionsShowsNoPermissionsCard(t *testin
 	}
 }
 
-func TestTheSignOutWarningIsShownBeforeSigningOut(t *testing.T) {
-	t.Parallel()
-	ui.TakeTurn(t)
-	tt, _ := connectedTester(t, domainaccount.FullAccessCapabilities(), false)
-	if !tt.HasText("Signing out removes the saved sign-in and encrypted account cache from this device.") {
-		t.Errorf("no warning that signing out removes local data: %q", tt.Texts())
-	}
-}
-
 func TestSignOutIsAQuietButtonNotADangerOne(t *testing.T) {
 	t.Parallel()
 	ui.TakeTurn(t)
@@ -141,7 +132,9 @@ func TestMicrosoft365SignInButtonNameStartsWithItsVisibleText(t *testing.T) {
 	}
 }
 
-func TestWhatSigningInAsksForSitsUnderTheMicrosoft365CardAboveExchange(t *testing.T) {
+// Microsoft shows what signing in asks for on its own consent page, so no card
+// of ours says it a second time.
+func TestThereIsNoRequestedAccessCardAndMicrosoft365SitsAboveExchange(t *testing.T) {
 	t.Parallel()
 	ui.TakeTurn(t)
 	newView := func(issue SetupIssue) *View {
@@ -153,46 +146,52 @@ func TestWhatSigningInAsksForSitsUnderTheMicrosoft365CardAboveExchange(t *testin
 			SkipInitialRestore: true,
 		})
 	}
-	// order is the vertical place of the first text with each name.
-	order := func(t *testing.T, tt *ui.Tester, names ...string) []float32 {
-		ys := make([]float32, len(names))
-		for i, name := range names {
-			r, ok := tt.Find(name)
-			if !ok {
-				t.Fatalf("no %q on the page: %q", name, tt.Texts())
+	for _, openForm := range []bool{false, true} {
+		tt := newTester(t, renderAccount(newView(SetupIssueNone)), 1000, 2000)
+		if openForm {
+			if err := tt.Click("Connect Exchange Server…"); err != nil {
+				t.Fatal(err)
 			}
-			ys[i] = r.Y
 		}
-		return ys
+		for _, gone := range []string{"Requested access", "Lets the app read, send and manage your mail and calendar, and suggest contacts."} {
+			if tt.HasText(gone) {
+				t.Errorf("form=%v: %q is still shown: %q", openForm, gone, tt.Texts())
+			}
+		}
+		microsoft, ok := tt.Find("Work, school or Outlook.com")
+		if !ok {
+			t.Fatalf("no Microsoft 365 card: %q", tt.Texts())
+		}
+		exchange := "Your organization's own server"
+		if openForm {
+			exchange = "Mailbox address"
+		}
+		below, ok := tt.Find(exchange)
+		if !ok || microsoft.Y >= below.Y {
+			t.Errorf("form=%v: Microsoft 365 is at y=%v and Exchange at y=%v, want Microsoft 365 first", openForm, microsoft.Y, below.Y)
+		}
 	}
-	t.Run("providers and form", func(t *testing.T) {
-		for _, openForm := range []bool{false, true} {
-			tt := newTester(t, renderAccount(newView(SetupIssueNone)), 1000, 2000)
-			if openForm {
-				if err := tt.Click("Connect Exchange Server…"); err != nil {
-					t.Fatal(err)
-				}
-			}
-			ys := order(t, tt, "Work, school or Outlook.com", "Lets the app read, send and manage your mail and calendar, and suggest contacts.")
-			exchange := "Your organization's own server"
-			if openForm {
-				exchange = "Mailbox address"
-			}
-			ys = append(ys, order(t, tt, exchange)...)
-			if !(ys[0] < ys[1] && ys[1] < ys[2]) {
-				t.Errorf("form=%v: Microsoft 365, requested access and Exchange are at y=%v, want that order", openForm, ys)
-			}
-		}
+}
+
+func TestASetupIssueIsSaidInTheMicrosoft365CardWithNoSignInButton(t *testing.T) {
+	t.Parallel()
+	ui.TakeTurn(t)
+	view := NewView(Options{
+		Services: Services{
+			Workflow: appaccount.NewAccountWorkflow(&fakeProvider{}), SessionFactory: &fakeRemover{},
+			Microsoft365SetupIssue: SetupIssueMissingClientID,
+		},
+		SkipInitialRestore: true,
 	})
-	t.Run("a setup issue replaces it", func(t *testing.T) {
-		tt := newTester(t, renderAccount(newView(SetupIssueMissingClientID)), 1000, 900)
-		if tt.HasText("Requested access") {
-			t.Error("Requested access shows although Microsoft 365 cannot sign in")
-		}
-		if !tt.HasText(SetupIssueMissingClientID.Message()) {
-			t.Errorf("the setup issue is not shown: %q", tt.Texts())
-		}
-	})
+	tt := newTester(t, renderAccount(view), 1000, 900)
+	card, ok := tt.AccessByRole(ui.RoleGroup, "Microsoft 365")
+	at, found := tt.Find(SetupIssueMissingClientID.Message())
+	if !ok || !found || at.Y < card.Bounds.Y || at.Y+at.H > card.Bounds.Y+card.Bounds.H {
+		t.Errorf("the setup issue is not in the Microsoft 365 card: %+v in %+v", at, card.Bounds)
+	}
+	if _, ok := tt.AccessByRole(ui.RoleButton, "Sign in to Microsoft 365"); ok {
+		t.Error("Sign in shows although Microsoft 365 cannot sign in")
+	}
 }
 
 func disabledButton(t *testing.T, tt *ui.Tester, name string) bool {

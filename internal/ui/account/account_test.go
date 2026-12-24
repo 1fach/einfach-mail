@@ -264,6 +264,20 @@ func waitUntil(t *testing.T, tt *ui.Tester, cond func() bool, desc string) {
 	t.Fatalf("timed out waiting for %s; texts=%q", desc, tt.Texts())
 }
 
+// confirmRemoval presses button, waits for the confirmation it opens, and presses
+// its action. The button behind the dialog cannot be reached, so the second
+// press is the dialog's.
+func confirmRemoval(t *testing.T, tt *ui.Tester, button, action string) {
+	t.Helper()
+	if err := tt.Click(button); err != nil {
+		t.Fatalf("click %s: %v", button, err)
+	}
+	waitUntil(t, tt, func() bool { return tt.HasText(removalBody) }, "removal confirmation")
+	if err := tt.Click(action); err != nil {
+		t.Fatalf("confirm %s: %v", action, err)
+	}
+}
+
 func TestMicrosoft365ConnectCancelAndPermissionReview(t *testing.T) {
 	provider := &fakeProvider{
 		connectGate:    make(chan struct{}),
@@ -550,9 +564,7 @@ func TestRestoreRetryAndSignOutPendingWriteErrors(t *testing.T) {
 	}
 	waitUntil(t, tt, func() bool { return view.Status().Kind == StatusConnected }, "restored account")
 
-	if err := tt.Click("Sign out"); err != nil {
-		t.Fatalf("click sign out (pending send): %v", err)
-	}
+	confirmRemoval(t, tt, "Sign out", "Sign out")
 	waitUntil(t, tt, func() bool {
 		return tt.HasText(CacheRemovalErrorMessage(appaccount.ErrPendingMailSend))
 	}, "pending mail send error feedback")
@@ -563,9 +575,7 @@ func TestRestoreRetryAndSignOutPendingWriteErrors(t *testing.T) {
 	remover.mu.Lock()
 	remover.err = appaccount.ErrPendingCalendarEventCreation
 	remover.mu.Unlock()
-	if err := tt.Click("Sign out"); err != nil {
-		t.Fatalf("click sign out (pending creation): %v", err)
-	}
+	confirmRemoval(t, tt, "Sign out", "Sign out")
 	waitUntil(t, tt, func() bool {
 		return tt.HasText(CacheRemovalErrorMessage(appaccount.ErrPendingCalendarEventCreation))
 	}, "pending calendar creation error feedback")
@@ -577,9 +587,7 @@ func TestRestoreRetryAndSignOutPendingWriteErrors(t *testing.T) {
 	provider.signOutErr = appshared.ErrCredentialStoreUnavailable
 	provider.mu.Unlock()
 
-	if err := tt.Click("Sign out"); err != nil {
-		t.Fatalf("click sign out (cred failure): %v", err)
-	}
+	confirmRemoval(t, tt, "Sign out", "Sign out")
 	waitUntil(t, tt, func() bool {
 		return view.Status().Kind == StatusSignOutFailed && tt.HasText("Retry sign out")
 	}, "retry sign out state")
@@ -587,9 +595,7 @@ func TestRestoreRetryAndSignOutPendingWriteErrors(t *testing.T) {
 	provider.mu.Lock()
 	provider.signOutErr = nil
 	provider.mu.Unlock()
-	if err := tt.Click("Retry sign out"); err != nil {
-		t.Fatalf("click retry sign out: %v", err)
-	}
+	confirmRemoval(t, tt, "Retry sign out", "Sign out")
 	waitUntil(t, tt, func() bool { return view.Status().Kind == StatusDisconnected }, "signed out")
 
 	if len(dispositions) != 4 ||

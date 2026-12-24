@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	appaccount "einfach-mail/internal/application/account"
+	"einfach-mail/internal/ui/theme"
 )
 
 const (
@@ -174,21 +175,71 @@ func TestEwsDiscoveryWithoutMailServerSendsNoSeedURL(t *testing.T) {
 	}
 }
 
-func TestEwsInvalidMailServerShowsNoticeWithoutDiscovery(t *testing.T) {
+func TestEwsInvalidMailServerIsSaidOnceInRedUnderItsFieldInPlaceOfTheHint(t *testing.T) {
 	provider := &fakeProvider{}
 	view, tt := openEwsForm(t, provider)
 	fillBearerIdentity(t, tt)
 	typeInto(t, tt, "Mail server (optional)", "http://mail.example.test")
+	field, ok := tt.AccessByRole(ui.RoleTextField, "Mail server (optional)")
+	if !ok {
+		t.Fatalf("no mail server field; texts %q", tt.Texts())
+	}
+	if hasDangerBorder(tt, field.Bounds) {
+		t.Fatal("the field is red before Connect was pressed")
+	}
 	if err := tt.Click("Connect"); err != nil {
 		t.Fatal(err)
 	}
-	waitUntil(t, tt, func() bool { return tt.HasText(seedInvalidNotice) }, "invalid mail server notice")
+	waitUntil(t, tt, func() bool { return tt.HasText(seedInvalidNotice) }, "invalid mail server message")
 	if n := len(provider.discoveryCalls); n != 0 {
 		t.Fatalf("an invalid mail server started %d discovery calls", n)
 	}
 	if view.ewsForm.AdvancedOpen {
 		t.Fatal("an invalid mail server is not fixed by a manual endpoint, so Advanced must stay closed")
 	}
+	if got := countText(tt, seedInvalidNotice); got != 1 {
+		t.Errorf("the message is said %d times, want once", got)
+	}
+	if tt.HasText(seedInvalidHint) {
+		t.Error("the hint stays beside the message")
+	}
+	if !hasDangerBorder(tt, field.Bounds) {
+		t.Error("the field has no red border")
+	}
+	at, _ := tt.Find(seedInvalidNotice)
+	if gap := at.Y - (field.Bounds.Y + field.Bounds.H); gap < 0 || gap > 12 {
+		t.Errorf("the message is %.0f px from the bottom of its field, want right under it", gap)
+	}
+	if _, alert := tt.AccessByRole(ui.RoleAlert, seedInvalidNotice); !alert {
+		t.Error("the message is not announced as an alert")
+	}
+
+	typeInto(t, tt, "Mail server (optional)", "http://mail.example.test/x")
+	tt.Frame()
+	if tt.HasText(seedInvalidNotice) || hasDangerBorder(tt, field.Bounds) || !tt.HasText(seedInvalidHint) {
+		t.Errorf("editing the server must bring back the hint and the normal border; texts %q", tt.Texts())
+	}
+}
+
+// hasDangerBorder is whether the edge of bounds is drawn in the danger color.
+func hasDangerBorder(tt *ui.Tester, bounds ui.Rect) bool {
+	want := theme.For(false).Danger.Base
+	img := tt.Image()
+	x := int(bounds.X + bounds.W/2)
+	for y := int(bounds.Y) - 1; y <= int(bounds.Y)+2; y++ {
+		got := img.RGBAAt(x, y)
+		if absDiff(got.R, want.R) < 24 && absDiff(got.G, want.G) < 24 && absDiff(got.B, want.B) < 24 {
+			return true
+		}
+	}
+	return false
+}
+
+func absDiff(a, b uint8) int {
+	if a > b {
+		return int(a - b)
+	}
+	return int(b - a)
 }
 
 func TestEwsSeededDiscoveryConfirmsRedirectAndConnectsToTheApprovedHost(t *testing.T) {

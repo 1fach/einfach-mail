@@ -25,8 +25,12 @@ func (v *View) commit(change func()) {
 			endpoint = f.PendingEndpoint
 		}
 	}
+	if v.removal != (removalPrompt{}) && v.signOutLabel() == "" {
+		v.removal = removalPrompt{}
+	}
 	v.destinationPrompt.Set(destination)
 	v.endpointPrompt.Set(endpoint)
+	v.removalPrompt.Set(v.removal)
 	v.rev.Bump()
 }
 
