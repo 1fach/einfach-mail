@@ -1,0 +1,369 @@
+import "design/tokens/colors.elyx" as palette
+import "design/tokens/lengths.elyx" as metrics
+import "design/screens/settings-accounts.elyx" as accounts
+import "design/blocks/account-settings.elyx" as accountCards
+import "internal/ui/icons/assets/x-circle.svg" as errorGlyph
+
+export settingsAccountsExchange = frame : accounts.settingsAccounts {
+  doc: "Settings › Accounts with an Exchange Server account that can only read, while the signature is being typed.",
+  left: 0px,
+  top: 0px,
+
+  overlay {
+    dialog {
+      pane {
+        content {
+          overrides: [
+            insert(accountGroup, after = .nil),
+            insert(signatureSection, after = accountGroup),
+            remove(accounts.settingsAccounts.exchangeGroup),
+            remove(accounts.settingsAccounts.microsoftGroup)
+          ]
+        }
+      }
+    }
+  }
+
+  accountGroup = frame : accountCards.accountCard {
+    doc: "The access note lists what this account can do. There is no Permissions card: only a Microsoft 365 account can review its permissions.",
+    width: 100%,
+
+    accountRow {
+      rowLead {
+        accountText {
+          accountNameLine {
+            providerBadge {
+              providerLabel {
+                contents: "Exchange Server"
+              }
+            }
+          }
+        }
+      }
+    }
+
+    accessDivider {
+      display: .visible
+    }
+
+    accessNote {
+      display: .visible
+    }
+  }
+
+  signatureSection = frame : accountCards.signatureEditor {
+    doc: "Edited: the text differs from what is saved, so Save is on. Far from the limit, the status line stays empty.",
+    width: 100%,
+
+    signatureField {
+      shadow[0].drop-shadow.color: palette.colors.accent-soft,
+      border[0].color: palette.colors.accent,
+
+      signatureText {
+        fill[0].color: palette.colors.text-primary,
+        contents: "Ada Lin\nPlatform team, Example Corp\n+1 555 0100"
+      }
+
+      shadow[0].drop-shadow.offset: [0px, 0px],
+      shadow[0].drop-shadow.blur-radius: 0px,
+      shadow[0].drop-shadow.spread: 3px,
+      border[0].width: 1.5px
+    }
+
+    signatureFooter {
+      saveSignatureButton {
+        opacity: 1
+      }
+    }
+  }
+}
+
+export settingsPermissionReview = frame : accounts.settingsAccountsConnected {
+  doc: "Review pressed: the card says what happens next before the browser opens. Sign out and Review hide until the person continues or cancels.",
+  left: 1840px,
+  top: 0px,
+
+  overlay {
+    dialog {
+      pane {
+        content {
+          accountGroup {
+            accountRow {
+              rowControl {
+                signOutButton {
+                  display: .none
+                }
+              }
+            }
+          }
+
+          permissionsGroup {
+            permissionsRow {
+              rowControl {
+                reviewButton {
+                  display: .none
+                }
+              }
+            }
+
+            stepDivider {
+              display: .visible
+            }
+
+            disclosure {
+              display: .visible
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+export permissionStepWaiting = frame {
+  doc: "Permissions card while Microsoft's review is open in the browser. Cancel stops waiting. Then \"Finishing permission review…\" shows with no button until it ends.",
+  left: 5960px,
+  top: 0px,
+  width: 640px,
+  layout: {stack: {direction: .column}},
+  fill: palette.colors.glass-modal,
+  corner-radius: metrics.lengths.radius-l,
+  padding: metrics.lengths.space-6,
+  children: waitingCard,
+
+  waitingCard = frame : accountCards.permissionsCard {
+    width: 100%,
+
+    permissionsRow {
+      rowControl {
+        reviewButton {
+          display: .none
+        }
+      }
+    }
+
+    stepDivider {
+      display: .visible
+    }
+
+    waitingRow {
+      display: .visible
+    }
+  }
+}
+
+export permissionStepFailed = frame {
+  doc: "Permissions card after the review was cancelled or failed. The saved sign-in is unchanged, and the person can continue again or cancel.",
+  left: 5960px,
+  top: 400px,
+  width: 640px,
+  layout: {stack: {direction: .column}},
+  fill: palette.colors.glass-modal,
+  corner-radius: metrics.lengths.radius-l,
+  padding: metrics.lengths.space-6,
+  children: failedCard,
+
+  failedCard = frame : accountCards.permissionsCard {
+    doc: "Other messages here: \"Microsoft returned a different account. Your saved sign-in was not changed.\" and the general sign-in errors.",
+    width: 100%,
+
+    permissionsRow {
+      rowControl {
+        reviewButton {
+          display: .none
+        }
+      }
+    }
+
+    stepDivider {
+      display: .visible
+    }
+
+    failedNotice {
+      display: .visible
+    }
+
+    disclosure {
+      display: .visible
+    }
+  }
+}
+
+export signatureNearLimit = frame {
+  doc: "Signature near the limit: the counter appears from 900 of the 1,000 characters.",
+  left: 5960px,
+  top: 850px,
+  width: 640px,
+  layout: {stack: {direction: .column}},
+  fill: palette.colors.glass-modal,
+  corner-radius: metrics.lengths.radius-l,
+  padding: metrics.lengths.space-6,
+  children: nearLimitEditor,
+
+  nearLimitEditor = frame : accountCards.signatureEditor {
+    width: 100%,
+
+    signatureField {
+      signatureText {
+        fill[0].color: palette.colors.text-primary,
+        contents: "Ada Lin\nPlatform team, Example Corp\n+1 555 0100\n\nThis message and any attachments are meant only for the people it is addressed to. If it reached you by mistake, tell the sender and delete it. Do not copy it, forward it or act on it. The views in it are the sender's own…"
+      }
+    }
+
+    signatureFooter {
+      signatureStatus {
+        signatureCounter {
+          display: .visible
+        }
+      }
+
+      saveSignatureButton {
+        opacity: 1
+      }
+    }
+  }
+}
+
+export signatureSaved = frame {
+  doc: "Signature after Save. The line clears on the next edit. Saving an empty field says \"Signature removed.\"",
+  left: 5960px,
+  top: 1300px,
+  width: 640px,
+  layout: {stack: {direction: .column}},
+  fill: palette.colors.glass-modal,
+  corner-radius: metrics.lengths.radius-l,
+  padding: metrics.lengths.space-6,
+  children: savedEditor,
+
+  savedEditor = frame : accountCards.signatureEditor {
+    width: 100%,
+
+    signatureField {
+      signatureText {
+        fill[0].color: palette.colors.text-primary,
+        contents: "Ada Lin\nPlatform team, Example Corp\n+1 555 0100"
+      }
+    }
+
+    signatureFooter {
+      signatureStatus {
+        statusGlyph {
+          display: .visible
+        }
+
+        statusText {
+          display: .visible
+        }
+      }
+    }
+  }
+}
+
+export signatureTooLong = frame {
+  doc: "Signature over 1,000 characters: the field and counter turn red and Save is off until it is shorter.",
+  left: 5960px,
+  top: 1750px,
+  width: 640px,
+  layout: {stack: {direction: .column}},
+  fill: palette.colors.glass-modal,
+  corner-radius: metrics.lengths.radius-l,
+  padding: metrics.lengths.space-6,
+  children: tooLongEditor,
+
+  tooLongEditor = frame : accountCards.signatureEditor {
+    doc: "The same line, in red, says \"The signature contains characters that cannot be used. Remove them to save.\", \"The signature could not be saved. Nothing was changed.\" and \"The saved signature could not be loaded, so it cannot be changed right now.\"",
+    width: 100%,
+
+    signatureField {
+      border[0].color: palette.colors.danger,
+
+      signatureText {
+        fill[0].color: palette.colors.text-primary,
+        contents: "Long line of signature text. Long line of signature text. Long line of signature text. Long line of signature text. Long line of signature text. Long line of signature text. Long line of signature text. Long line of signature text. Long line of signature text. Long line of signature text. Long line of signature text. Long line of signature text."
+      }
+
+      border[0].width: 1.5px,
+      overflow: .clip
+    }
+
+    signatureFooter {
+      signatureStatus {
+        statusGlyph {
+          fill[0].color: palette.colors.danger,
+          contents: errorGlyph,
+          display: .visible
+        }
+
+        signatureCounter {
+          fill[0].color: palette.colors.danger,
+          contents: "1160 / 1000",
+          display: .visible
+        }
+
+        statusText {
+          contents: "The signature is too long. Shorten it to save.",
+          display: .visible
+        }
+      }
+    }
+  }
+}
+
+export settingsSignOutConfirm = frame : accounts.settingsAccountsConnected {
+  doc: "Proposal, not in the app yet: Sign out asks first, and the warning moves from the card into the question.",
+  left: 3680px,
+  top: 0px,
+  overrides: [insert(signOutOverlay, after = accounts.settingsAccounts.overlay)],
+
+  overlay {
+    dialog {
+      pane {
+        content {
+          accountGroup {
+            doc: "With the confirmation, the card drops its permanent warning row.",
+
+            signOutDivider {
+              display: .none
+            }
+
+            signOutNote {
+              display: .none
+            }
+          }
+        }
+      }
+    }
+  }
+
+  signOutOverlay = frame : accountCards.confirmOverlay {
+    left: 0px,
+    top: 0px,
+    ignore-stack: .true,
+
+    confirm {
+      confirmButtons {
+        acceptButton {
+          fill[0].color: palette.colors.danger-soft,
+          border[0].color: palette.colors.danger,
+          border[0].opacity: 0.4,
+          shadow[1]: .nil,
+
+          label {
+            fill[0].color: palette.colors.danger,
+            contents: "Sign out"
+          }
+        }
+      }
+
+      doc: "Opens on Sign out. Cancel has focus, so Enter or Esc keeps the account. Remove saved sign-in could ask the same way.",
+
+      confirmHeading {
+        contents: "Sign out of Ada Lin?"
+      }
+
+      confirmBody {
+        contents: "The saved sign-in, the local mail and calendar, and your signature are removed from this device."
+      }
+    }
+  }
+}

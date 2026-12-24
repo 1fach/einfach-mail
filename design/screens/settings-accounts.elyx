@@ -10,6 +10,7 @@ import "design/components/controls.elyx" as controls
 import "design/screens/mail.elyx" as mail
 import "internal/ui/icons/assets/hard-drives.svg" as storageGlyph
 import "internal/ui/icons/assets/caret-right.svg" as disclosureGlyph
+import "design/blocks/account-settings.elyx" as accountCards
 
 export settingsAccounts = frame : mail.mailWorkspace {
   doc: "Settings › Accounts with no account connected, adding an Exchange Server account (#705).",
@@ -166,7 +167,7 @@ export settingsAccounts = frame : mail.mailWorkspace {
       }
 
       authField = frame {
-        doc: "Basic sits first and is the default; the app still defaults to NTLM (internal/ui/account/state.go) and lists NTLM first.",
+        doc: "Basic sits first and is the default, as in the app (internal/ui/account/state.go). Changing to or from Bearer clears the password, because Bearer takes a token.",
         layout: {stack: {direction: .column, item-gap: 6px}},
         children: [authLabel, authSwitch],
 
@@ -255,8 +256,9 @@ export settingsAccounts = frame : mail.mailWorkspace {
       }
 
       serverField = frame : controls.formField {
-        doc: "Autodiscover contacts this server first; empty lets Autodiscover find the server from the mailbox address.",
+        doc: "Empty lets Autodiscover find the server from the mailbox address.",
         width: 100%,
+        overrides: [insert(serverHint, after = controls.formField.input)],
 
         input {
           shadow[0].drop-shadow.color: palette.colors.accent-soft,
@@ -277,10 +279,17 @@ export settingsAccounts = frame : mail.mailWorkspace {
           subrange[0].font-style: "Regular",
           contents: "Mail server (optional)"
         }
+
+        serverHint = text {
+          doc: "Shown while the field holds a server, so the person sees where the mailbox address goes first.",
+          fill: palette.colors.text-subtle,
+          contents: "Autodiscover will contact mail.example.test first.",
+          font-size: typo.typeScale.caption
+        }
       }
 
       advancedDisclosure = frame {
-        doc: "Collapsed. Expands only to the manual EWS endpoint override (optional) and the read-only last discovered endpoint.",
+        doc: "Collapsed. Opens to the server Autodiscover found, when there is one, and Server URL (optional). See settingsExchangeAdvanced.",
         width: 100%,
         height: 36px,
         layout: {
@@ -339,7 +348,7 @@ export settingsAccounts = frame : mail.mailWorkspace {
 }
 
 export settingsAccountsConnected = frame : settingsAccounts {
-  doc: "Settings › Accounts while a Microsoft 365 account is signed in.",
+  doc: "Settings › Accounts while a Microsoft 365 account with full access is signed in. Nothing has gone wrong, so there is no status line.",
   left: 1840px,
   top: 0px,
 
@@ -349,6 +358,8 @@ export settingsAccountsConnected = frame : settingsAccounts {
         content {
           overrides: [
             insert(accountGroup, after = .nil),
+            insert(permissionsGroup, after = accountGroup),
+            insert(signatureSection, after = permissionsGroup),
             remove(settingsAccounts.exchangeGroup),
             remove(settingsAccounts.microsoftGroup)
           ]
@@ -357,88 +368,99 @@ export settingsAccountsConnected = frame : settingsAccounts {
     }
   }
 
-  accountGroup = frame : dialogs.insetGroup {
-    doc: "One account is active at a time: Sign out comes before adding another.",
+  accountGroup = frame : accountCards.accountCard {
+    doc: "One account is active at a time: Sign out comes before adding another. The note under it is the app's only warning before Sign out, so it stays until the confirmation in settingsSignOutConfirm exists.",
+    width: 100%
+  }
+
+  permissionsGroup = frame : accountCards.permissionsCard {
+    width: 100%
+  }
+
+  signatureSection = frame : accountCards.signatureEditor {
+    doc: "Shown once the account's encrypted cache is open. Empty: the placeholder shows and Save is off.",
+    width: 100%
+  }
+}
+
+export settingsRequestedAccess = frame : settingsAccounts {
+  doc: "No account yet, as the app opens on first launch: what Microsoft 365 sign-in asks for sits in its own card under it. For the owner to decide whether it stays.",
+  left: 0px,
+  top: 1300px,
+
+  overlay {
+    dialog {
+      pane {
+        content {
+          overrides: [
+            insert(signInGroup, after = .nil),
+            insert(requestedAccessGroup, after = signInGroup),
+            insert(exchangeClosedGroup, after = requestedAccessGroup),
+            remove(settingsAccounts.exchangeGroup),
+            remove(settingsAccounts.microsoftGroup)
+          ]
+        }
+      }
+    }
+  }
+
+  signInGroup = frame : accountCards.microsoftCard {
+    width: 100%
+  }
+
+  requestedAccessGroup = frame : accountCards.requestedAccessCard {
+    doc: "Read before the browser opens. Hidden when Microsoft 365 sign-in is not set up, where a warning about the setup takes its place.",
+    width: 100%
+  }
+
+  exchangeClosedGroup = frame : accountCards.exchangeCard {
+    width: 100%
+  }
+}
+
+export settingsRequestedAccessInline = frame : settingsAccounts {
+  doc: "Option: the same sentence as a second row of the Microsoft 365 card, so it reads as part of that choice and the extra card goes.",
+  left: 1840px,
+  top: 1300px,
+
+  overlay {
+    dialog {
+      pane {
+        content {
+          overrides: [
+            insert(signInGroup, after = .nil),
+            insert(exchangeClosedGroup, after = signInGroup),
+            remove(settingsAccounts.exchangeGroup),
+            remove(settingsAccounts.microsoftGroup)
+          ]
+        }
+      }
+    }
+  }
+
+  signInGroup = frame : accountCards.microsoftCard {
     width: 100%,
-    overrides: [insert(accountRow, after = .nil)],
+    overrides: [
+      insert(
+        requestedAccessNote,
+        after = accountCards.microsoftCard.microsoftDivider
+      )
+    ],
 
-    accountRow = frame : dialogs.preferenceRow {
+    microsoftDivider {
+      display: .visible
+    }
+
+    requestedAccessNote = frame : accountCards.cardNote {
       width: 100%,
-      padding-top: metrics.lengths.space-3,
-      padding-bottom: metrics.lengths.space-3,
 
-      rowControl {
-        overrides: [insert(signOutButton, after = .nil)]
-      }
-
-      rowLead {
-        overrides: [
-          insert(accountAvatar, after = .nil),
-          insert(accountText, after = accountAvatar),
-          remove(dialogs.preferenceRow.rowLead.rowLabel)
-        ]
+      noteText {
+        contents: "Sign-in lets the app read, send and manage your mail and calendar, and suggest contacts."
       }
     }
+  }
 
-    accountAvatar = frame : controls.tealAvatar {
-      width: metrics.lengths.avatar-l,
-      height: metrics.lengths.avatar-l,
-
-      initials {
-        font-size: typo.typeScale.body
-      }
-    }
-
-    accountText = frame {
-      layout: {stack: {direction: .column, item-gap: 2px}},
-      children: [accountNameLine, accountAddress],
-
-      accountNameLine = frame {
-        layout: {
-          stack: {align-items: .center, item-gap: metrics.lengths.space-2}
-        },
-        children: [accountName, providerBadge],
-
-        accountName = text {
-          fill: palette.colors.text-primary,
-          contents: "Ada Lin",
-          font-size: typo.typeScale.body,
-          font-style: "SemiBold"
-        }
-
-        providerBadge = frame {
-          height: 20px,
-          layout: {stack: {align-items: .center}},
-          fill: palette.colors.active,
-          corner-radius: metrics.lengths.radius-pill,
-          padding: [0px, metrics.lengths.space-2],
-          children: providerLabel,
-
-          providerLabel = text {
-            fill: palette.colors.text-muted,
-            contents: "Microsoft 365",
-            font-size: 11,
-            font-style: "Medium"
-          }
-        }
-      }
-
-      accountAddress = text {
-        fill: palette.colors.text-subtle,
-        contents: "ada.lin@example.test",
-        font-size: typo.typeScale.caption
-      }
-    }
-
-    signOutButton = frame : buttons.button {
-      corner-radius: metrics.lengths.radius-pill,
-      padding-left: metrics.lengths.space-4,
-      padding-right: metrics.lengths.space-4,
-      overrides: [remove(buttons.button.glyph)],
-
-      label {
-        contents: "Sign out"
-      }
-    }
+  exchangeClosedGroup = frame : accountCards.exchangeCard {
+    width: 100%
   }
 }
