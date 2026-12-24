@@ -142,3 +142,55 @@ func TestCloseDropsAPendingComposeTo(t *testing.T) {
 		t.Errorf("pendingComposeTo = %q after Close", view.pendingComposeTo)
 	}
 }
+
+// clearPendingSend stands in for the first load finding no send in doubt, which
+// enables the composer's fields.
+func clearPendingSend(v *View) {
+	v.commit(func() { v.pendingSendLoaded, v.pendingSend, v.pendingSendErr = true, nil, nil })
+}
+
+func TestInitialComposeToFocusesSubjectBecauseToIsFilled(t *testing.T) {
+	h := newMailTestHarness(t, allMailCapabilities())
+	view := h.viewComposingTo(true)
+	t.Cleanup(view.Close)
+
+	clearPendingSend(view)
+	tt := newTester(t, h.renderShell, 1280, 800)
+	tt.Frame()
+	if !tt.Focused("Subject") {
+		t.Error("Subject is not focused for a message opened with a recipient")
+	}
+	if tt.Focused("To") {
+		t.Error("To is focused though it was filled")
+	}
+}
+
+func TestBlankNewMessageStillFocusesTo(t *testing.T) {
+	h := newMailTestHarness(t, allMailCapabilities())
+	tt := newTester(t, h.renderShell, 1280, 800)
+	h.view.commit(h.view.openNewComposer)
+	clearPendingSend(h.view)
+	tt.Frame()
+	if !tt.Focused("To") {
+		t.Error("To is not focused for a blank new message")
+	}
+	if tt.Focused("Subject") {
+		t.Error("Subject is focused for a blank new message")
+	}
+}
+
+func TestInitialComposeToTakesNoFocusFromACoveringModal(t *testing.T) {
+	h := newMailTestHarness(t, allMailCapabilities())
+	view := h.viewComposingTo(true)
+	t.Cleanup(view.Close)
+	view.opts.Covered = func() bool { return true }
+
+	clearPendingSend(view)
+	tt := newTester(t, h.renderShell, 1280, 800)
+	tt.Frame()
+	for _, field := range []string{"To", "Subject"} {
+		if tt.Focused(field) {
+			t.Errorf("%s took the focus from the modal that covers the composer", field)
+		}
+	}
+}
