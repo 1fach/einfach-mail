@@ -347,10 +347,11 @@ func sendErrorMessage(err error) string {
 		return "The mail service rejected sending from that address. Nothing was sent. Choose another From address or send from your primary address."
 	case errors.Is(err, appmail.ErrSenderNotAllowed):
 		return "This account is not allowed to send from that address. Nothing was sent. Choose another From address."
-	case errors.Is(err, appmail.ErrSendRejected):
-		return "The mail service explicitly rejected this message. Check the recipient and subject before trying again."
+	// A size rejection is also a send rejection, so it is checked first.
 	case errors.Is(err, appmail.ErrAttachmentTooLarge):
 		return "One or more attachments exceed the mail service size limit. Nothing was sent."
+	case errors.Is(err, appmail.ErrSendRejected):
+		return "The mail service explicitly rejected this message. Check the recipient and subject before trying again."
 	case errors.Is(err, appmail.ErrAttachmentUploadCanceled):
 		return "Attachment upload was canceled before sending. Nothing was sent."
 	case errors.Is(err, appmail.ErrAttachmentUploadFailed):
