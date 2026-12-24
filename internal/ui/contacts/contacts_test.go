@@ -628,3 +628,21 @@ func TestJumpIndexHighlightsTheLetterOfTheSelectedContact(t *testing.T) {
 	f.tt.Frame()
 	highlighted("C")
 }
+
+func TestLetterHeaderSitsOnTheListBackgroundWithoutABand(t *testing.T) {
+	f := newFixture(t, fixtureOptions{contacts: sampleContacts(t)})
+	f.loaded(t)
+	first, ok := option(f.tt, "adam Example")
+	if !ok {
+		t.Fatalf("no row named adam Example; texts=%q", f.tt.Texts())
+	}
+	// The A header is the row above the first contact. Its right end is clear of
+	// the letter, and the empty list below the last contact shows the list itself.
+	x := int(first.Bounds.X + first.Bounds.W - 8)
+	header := f.tt.Image().RGBAAt(x, int(first.Bounds.Y)-16)
+	last, _ := option(f.tt, "1Password Team")
+	empty := f.tt.Image().RGBAAt(x, int(last.Bounds.Y+last.Bounds.H)+60)
+	if header != empty {
+		t.Errorf("letter header pixel = %v, want the list background %v", header, empty)
+	}
+}

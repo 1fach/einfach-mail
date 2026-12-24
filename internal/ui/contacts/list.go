@@ -127,7 +127,7 @@ func (v *View) buildContactList() {
 		list := ui.List(entries, func(e entry) entry { return e }, func(e entry, r ui.ListRow) {
 			r.Element().Role(ui.RoleGroup)
 			if e.kind == headerEntry {
-				components.GroupHeader("contacts-letter-header", components.Fixed(e.letter))
+				v.buildLetterHeader(e.letter)
 				return
 			}
 			v.buildContactRow(e.id)
@@ -145,7 +145,7 @@ func (v *View) buildLetterHeader(letter string) {
 	ui.Row().Key("contacts-letter-header").
 		Style(s.Width(s.Fill), s.Padding(theme.SpaceM, theme.SpaceM, theme.SpaceXS, theme.SpaceM)).
 		Children(func() {
-			ui.Text(letter).Style(s.FontSize(theme.Caption), s.FontWeight(s.Bold), s.TextColor(p.TextSubtle), s.SingleLine(true))
+			ui.Text(letter).Style(s.FontSize(theme.Caption), s.FontWeight(s.Semibold), s.TextColor(p.TextSubtle), s.SingleLine(true))
 		})
 }
 

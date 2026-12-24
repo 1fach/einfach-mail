@@ -90,7 +90,7 @@ func (v *View) buildJumpLetter(letter string) {
 				s.FontSize(theme.Caption), s.FontWeight(s.Medium), s.SingleLine(true),
 				s.TextColor(p.Text),
 				s.When(empty.Get, s.TextColor(p.TextDisabled), s.FontWeight(s.Regular)),
-				s.When(active.Get, s.TextColor(p.TextAccent), s.FontWeight(s.Bold)),
+				s.When(active.Get, s.TextColor(p.TextAccent), s.FontWeight(s.Semibold)),
 			)
 		})
 }
