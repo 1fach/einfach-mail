@@ -117,7 +117,11 @@ func (v *View) buildComposerFormFields(cs *composerState) {
 		recipients(recipientRow{id: "mail-cc-input", label: "Cc", value: cs.cc, multi: true, trailing: func() { v.buildBccReveal(cs, disabled) }})
 		v.show(func() bool { return cs.bccShown || strings.TrimSpace(cs.bcc.Get()) != "" }, func() {
 			v.keepBccRow(cs)
-			recipients(recipientRow{id: "mail-bcc-input", label: "Bcc", value: cs.bcc, multi: true})
+			focus := cs.bccFocus
+			recipients(recipientRow{id: "mail-bcc-input", label: "Bcc", value: cs.bcc, multi: true, focus: focus})
+			if focus {
+				v.settleBccFocus(cs)
+			}
 		})
 		field("mail-subject-input", "Subject", cs.subject, autoFocus && focusSubject)
 	case composerReply:
@@ -194,6 +198,19 @@ func (v *View) keepBccRow(cs *composerState) {
 	})
 }
 
+// settleBccFocus clears the request that the Bcc row took the focus once the
+// row is up, so that building it again, as a pop-out does, leaves the focus to
+// the form.
+func (v *View) settleBccFocus(cs *composerState) {
+	settled := false
+	ui.AfterFrame(func() {
+		if !settled {
+			settled = true
+			v.commit(func() { cs.bccFocus = false })
+		}
+	})
+}
+
 // buildBccReveal ends the Cc row with a quiet text button that shows the Bcc
 // row, which a message with no Bcc has no use for.
 func (v *View) buildBccReveal(cs *composerState, disabled func() bool) {
@@ -202,7 +219,7 @@ func (v *View) buildBccReveal(cs *composerState, disabled func() bool) {
 		ui.ButtonBase().Key(fmt.Sprintf("mail-bcc-reveal-%d", cs.session)).
 			Label("Show Bcc").
 			Disabled(disabled).
-			OnClick(v.act(func() { cs.bccShown = true })).
+			OnClick(v.act(func() { cs.bccShown, cs.bccFocus = true, true })).
 			Style(
 				s.Height(theme.Length(theme.ControlHeightSmall)), s.NoShrink(true), s.Padding(0, theme.SpaceS),
 				s.Radius(theme.RadiusS), s.TextColor(p.TextSubtle),

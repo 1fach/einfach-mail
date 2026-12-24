@@ -128,6 +128,9 @@ type composerState struct {
 	// bccShown is set once the user asks for the Bcc row. A Bcc with text shows
 	// its row whether or not it is set.
 	bccShown bool
+	// bccFocus asks the Bcc row to take the focus when it is built: the Bcc
+	// button was pressed, and it is gone with its row open.
+	bccFocus bool
 
 	// richMode means the message is in richDoc. body, the plain-text field's
 	// text, is then not kept up to date.

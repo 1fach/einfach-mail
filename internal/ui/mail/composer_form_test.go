@@ -15,7 +15,7 @@ func newComposerFormHarness(t *testing.T) (*mailTestHarness, *ui.Tester) {
 func TestComposerBccRowStaysHiddenUntilRevealed(t *testing.T) {
 	t.Parallel()
 	ui.TakeTurn(t)
-	h, tt := newComposerFormHarness(t)
+	_, tt := newComposerFormHarness(t)
 
 	if _, ok := tt.AccessByRole(ui.RoleComboBox, "Bcc"); ok {
 		t.Fatal("Bcc row shown on a fresh composer")
@@ -29,9 +29,6 @@ func TestComposerBccRowStaysHiddenUntilRevealed(t *testing.T) {
 	}
 	if _, ok := tt.Find("Show Bcc"); ok {
 		t.Fatal("Bcc button stays after the row opened")
-	}
-	if !h.view.composer.bccShown {
-		t.Fatal("the reveal is not remembered")
 	}
 }
 
@@ -116,7 +113,7 @@ func TestComposerAttachmentChipRemovesItsFile(t *testing.T) {
 	}
 }
 
-func TestComposerSaysSendingWithCcNeedsADraftOnlyWhenThereIsACc(t *testing.T) {
+func TestComposerSaysSendingWithCcOrBccNeedsADraftOnlyWhenThereIsOne(t *testing.T) {
 	t.Parallel()
 	ui.TakeTurn(t)
 	h, tt := newComposerFormHarness(t)
@@ -124,10 +121,24 @@ func TestComposerSaysSendingWithCcNeedsADraftOnlyWhenThereIsACc(t *testing.T) {
 	if tt.HasText(note) {
 		t.Fatal("the note shows with no Cc or Bcc")
 	}
-	h.view.composer.cc.Set("cc@example.test")
-	tt.Frame()
-	if !tt.HasText(note) {
-		t.Fatalf("no %q with a Cc; texts=%q", note, tt.Texts())
+	for _, row := range []struct {
+		name  string
+		value func(*composerState) *ui.Signal[string]
+	}{
+		{"Cc", func(cs *composerState) *ui.Signal[string] { return cs.cc }},
+		{"Bcc", func(cs *composerState) *ui.Signal[string] { return cs.bcc }},
+	} {
+		value := row.value(h.view.composer)
+		value.Set("someone@example.test")
+		tt.Frame()
+		if !tt.HasText(note) {
+			t.Fatalf("no %q with only a %s; texts=%q", note, row.name, tt.Texts())
+		}
+		value.Set("")
+		tt.Frame()
+		if tt.HasText(note) {
+			t.Fatalf("the note stays after the %s was cleared", row.name)
+		}
 	}
 }
 
@@ -141,5 +152,22 @@ func TestComposerEditorFillsTheRoomBelowTheForm(t *testing.T) {
 	}
 	if body.Bounds.H < 400 {
 		t.Fatalf("the message field is %v high in a 900 px window, want it to fill the room", body.Bounds.H)
+	}
+}
+
+func TestComposerShowBccByKeyboardMovesTheFocusToTheBccField(t *testing.T) {
+	t.Parallel()
+	ui.TakeTurn(t)
+	_, tt := newComposerFormHarness(t)
+	if err := tt.Focus("Show Bcc"); err != nil {
+		t.Fatalf("focus the button: %v", err)
+	}
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if !tt.Focused("Bcc") {
+		t.Fatal("the focus is not in the Bcc field after the button went")
+	}
+	if _, ok := tt.Find("Show Bcc"); ok {
+		t.Fatal("the button stays")
 	}
 }
