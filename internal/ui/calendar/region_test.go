@@ -50,7 +50,7 @@ var regionCases = []regionCase{
 
 		hourLabel:          "1 PM",
 		otherHourLabel:     "13:00",
-		standupTime:        "9:00 AM–10:00 AM",
+		standupTime:        "9:00 – 10:00 AM",
 		standupSpoken:      "Monday, January 7, 9:00 AM UTC–10:00 AM UTC, Synthetic standup",
 		detailsRange:       "9:00 AM – 10:00 AM",
 		nowLabel:           "Current time 10:00 AM",
@@ -72,7 +72,7 @@ var regionCases = []regionCase{
 
 		hourLabel:          "13:00",
 		otherHourLabel:     "1 PM",
-		standupTime:        "09:00–10:00",
+		standupTime:        "09:00 – 10:00",
 		standupSpoken:      "Monday, January 7, 09:00 UTC–10:00 UTC, Synthetic standup",
 		detailsRange:       "09:00 – 10:00",
 		nowLabel:           "Current time 10:00",

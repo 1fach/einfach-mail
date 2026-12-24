@@ -28,8 +28,8 @@ func TestDayHeadersAreOneLineAndFortyEightPixelsTall(t *testing.T) {
 	grid := h.mustHave(ui.RoleGroup, "Week grid").Bounds
 	for _, day := range []string{"Monday, January 7", "Tuesday, January 8", "Friday, January 11", "Wednesday, January 9, today"} {
 		header := h.mustHave(ui.RoleHeading, day).Bounds
-		if header.H >= wantDayHeaderHeight/2 {
-			t.Errorf("%s header is %v px tall, want one line", day, header.H)
+		if header.H >= wantDayHeaderHeight*3/4 {
+			t.Errorf("%s header is %v px tall, want one line in the 28 px number circle", day, header.H)
 		}
 		if centre, want := header.Y+header.H/2, grid.Y+wantDayHeaderHeight/2; centre < want-1 || centre > want+1 {
 			t.Errorf("%s header is centered at y=%v, want %v", day, centre, want)

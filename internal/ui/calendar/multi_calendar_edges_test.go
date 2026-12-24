@@ -311,8 +311,8 @@ func TestEventTextUsesTheCalendarsTextColors(t *testing.T) {
 			t.Errorf("unselected text = %v, want %v", got, colors.Text)
 		}
 		selected = true
-		if got := look.textColor(); got != colors.SelectedText {
-			t.Errorf("selected text = %v, want %v", got, colors.SelectedText)
+		if got := look.textColor(); got != colors.Text {
+			t.Errorf("selected text = %v, want the same %v as unselected", got, colors.Text)
 		}
 		return
 	}

@@ -47,10 +47,11 @@ func TestEventBarsPaintTheirCalendarsColors(t *testing.T) {
 	bars := []struct {
 		name  string
 		color domaincalendar.CalendarColor
+		today bool
 	}{
-		{"Monday, January 7, 09:00 UTC–10:00 UTC, Synthetic standup, Calendar", domaincalendar.CalendarColorLightBlue},
-		{"Tuesday, January 8, 09:00 UTC–10:00 UTC, Synthetic release, Team Releases", domaincalendar.CalendarColorLightGreen},
-		{"Wednesday, January 9, 09:00 UTC–10:00 UTC, Synthetic holiday, Company Holidays", domaincalendar.CalendarColorLightOrange},
+		{"Monday, January 7, 09:00 UTC–10:00 UTC, Synthetic standup, Calendar", domaincalendar.CalendarColorLightBlue, false},
+		{"Tuesday, January 8, 09:00 UTC–10:00 UTC, Synthetic release, Team Releases", domaincalendar.CalendarColorLightGreen, false},
+		{"Wednesday, January 9, 09:00 UTC–10:00 UTC, Synthetic holiday, Company Holidays", domaincalendar.CalendarColorLightOrange, true},
 	}
 	for _, bar := range bars {
 		colors := p.CalendarColors(bar.color.ThemeIndex())
@@ -58,15 +59,20 @@ func TestEventBarsPaintTheirCalendarsColors(t *testing.T) {
 		midY := b.Y + b.H/2
 		h.requirePixel(bar.name+" stripe", b.X+2, midY, colors.Accent)
 		// The wash lies over the column's own background, which is beside the bar.
-		h.requirePixel(bar.name+" fill", b.X+b.W-3, midY, colors.Fill.Over(p.Content))
+		column := p.Content
+		if bar.today {
+			column = p.Primary.Alpha(todayTint).Over(p.Content)
+		}
+		h.requirePixel(bar.name+" fill", b.X+b.W-4, midY, colors.Fill.Over(column))
 	}
 
 	h.click(bars[1].name)
 	colors := p.CalendarColors(domaincalendar.CalendarColorLightGreen.ThemeIndex())
 	b := h.mustHave(ui.RoleButton, bars[1].name).Bounds
 	midY := b.Y + b.H/2
-	h.requirePixel("selected fill", b.X+b.W-3, midY, colors.SelectedFill)
-	h.requirePixel("selected stripe", b.X+2, midY, colors.SelectedText)
+	h.requirePixel("selected keeps the soft fill", b.X+b.W-4, midY, colors.Fill.Over(p.Content))
+	h.requirePixel("selected stripe", b.X+2, midY, colors.Accent)
+	h.requirePixel("selected outline", b.X+b.W-1, midY, colors.Accent)
 }
 
 func TestCalendarSwatchesAreSolidWhenShownAndHollowWhenHidden(t *testing.T) {
@@ -109,7 +115,7 @@ func newTeamOverflowHarness(t *testing.T) *harness {
 	return h
 }
 
-func TestOverflowRowsUseTheirCalendarsSelectedColors(t *testing.T) {
+func TestOverflowRowsOutlineTheSelectedEventInItsCalendarsColor(t *testing.T) {
 	h := newTeamOverflowHarness(t)
 	p := theme.Light()
 	team := p.CalendarColors(domaincalendar.CalendarColorLightGreen.ThemeIndex())
@@ -121,13 +127,15 @@ func TestOverflowRowsUseTheirCalendarsSelectedColors(t *testing.T) {
 	h.clickButton(tuesdayMore + ", including the selected event")
 	b := h.mustHave(ui.RoleButton, row).Bounds
 	midY := b.Y + b.H/2
-	h.requirePixel("selected row", b.X+b.W-3, midY, team.SelectedFill)
-	// The dot of a selected row takes the selected text color, which contrasts with the fill.
-	if h.hasPixel(b, team.Dot) {
-		t.Error("the selected row keeps the calendar's dot color, which is not made to contrast with the selected fill")
+	h.requirePixel("selected row outline", b.X+b.W-1, midY, team.Accent)
+	if !h.hasPixel(b, team.Dot) {
+		t.Error("the selected row has no dot in its calendar's color")
 	}
 	other := h.mustHave(ui.RoleButton, tuesdayAll+tuesdayHidden[1]+", Team Releases").Bounds
 	if !h.hasPixel(other, team.Dot) {
 		t.Error("an unselected row has no dot in its calendar's color")
+	}
+	if near(h.pixelAt(other.X+other.W-1, other.Y+other.H/2), team.Accent) {
+		t.Error("an unselected row is outlined like the selected one")
 	}
 }

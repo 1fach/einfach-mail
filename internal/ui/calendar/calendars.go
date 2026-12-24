@@ -16,13 +16,15 @@ import (
 
 const calendarDotSize float32 = 8
 
-// The calendar chip of the details: 22 px high, with a 6 px dot 6 px from its
-// name.
+// The calendar chip of the details is 22 px high, with a 6 px dot.
 const (
 	eventCalendarHeight float32 = 22
 	chipDotSize         float32 = 6
-	chipGap             float32 = 6
 )
+
+// smallGap is the 6 px the design puts between a dot or a title and its
+// neighbor.
+const smallGap float32 = 6
 
 const (
 	calendarRowHeight  float32 = 28
@@ -231,7 +233,7 @@ func buildDot(color func() s.Color, side float32) {
 
 func buildEventCalendar(name string, colors func() theme.CalendarColors) {
 	fill := func() s.Color { return colors().Fill }
-	ui.Row().Key("event-calendar").Style(s.MinHeight(theme.Length(eventCalendarHeight)), s.Gap(chipGap), s.Align(s.Center), s.Padding(0, theme.SpaceS), s.Radius(theme.RadiusPill), s.Background(fill)).Children(func() {
+	ui.Row().Key("event-calendar").Style(s.MinHeight(theme.Length(eventCalendarHeight)), s.Gap(smallGap), s.Align(s.Center), s.Padding(0, theme.SpaceS), s.Radius(theme.RadiusPill), s.Background(fill)).Children(func() {
 		buildDot(func() s.Color { return colors().Dot }, chipDotSize)
 		ui.Text(name).Style(s.FontSize(theme.Caption), s.FontWeight(s.Medium), s.SingleLine(true))
 	})

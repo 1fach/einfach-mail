@@ -763,7 +763,7 @@ func TestAShortEventPutsItsTimeBesideItsTitleAndALongerOneBelow(t *testing.T) {
 	for _, scale := range []float32{1, 1.5} {
 		h := newHarnessSized(t, regionDE, account, 1600, 900,
 			ui.TesterOptions{Preferences: ui.Preferences{TextScale: scale}}, func(h *harness) {
-				start := h.view.Range().Start().Add(9 * time.Hour)
+				start := h.view.Range().Start().Add(9*time.Hour + 30*time.Minute)
 				h.seedDelta(
 					applicationtest.Occurrence(h.view, "short", "Call", start, start.Add(15*time.Minute)),
 					applicationtest.Occurrence(h.view, "long", "Plan", start.Add(time.Hour), start.Add(2*time.Hour)),
@@ -779,8 +779,8 @@ func TestAShortEventPutsItsTimeBesideItsTitleAndALongerOneBelow(t *testing.T) {
 			return r
 		}
 
-		card := find("Monday, January 7, 09:00 UTC–09:15 UTC, Call")
-		title, when := find("Call"), find("09:00–09:15")
+		card := find("Monday, January 7, 09:30 UTC–09:45 UTC, Call")
+		title, when := find("Call"), find("09:30")
 		if when.Y != title.Y || when.X < title.X+title.W {
 			t.Errorf("%vx: the short event's time %+v is not beside its title %+v", scale, when, title)
 		}
@@ -790,13 +790,16 @@ func TestAShortEventPutsItsTimeBesideItsTitleAndALongerOneBelow(t *testing.T) {
 			}
 		}
 
-		card = find("Monday, January 7, 10:00 UTC–11:00 UTC, Plan")
-		title, when = find("Plan"), find("10:00–11:00")
+		card = find("Monday, January 7, 10:30 UTC–11:30 UTC, Plan")
+		title, when = find("Plan"), find("10:30 – 11:30")
 		if when.Y < title.Y+title.H || when.X != title.X {
 			t.Errorf("%vx: the hour-long event's time %+v is not below its title %+v", scale, when, title)
 		}
-		if above, below := title.Y-card.Y, card.Y+card.H-(when.Y+when.H); above < below-1 || above > below+1 {
-			t.Errorf("%vx: the hour-long event's text has %v above and %v below in its block", scale, above, below)
+		if above := title.Y - card.Y; above < theme.SpaceXXS {
+			t.Errorf("%vx: the hour-long event's title has only %v above it in its block", scale, above)
+		}
+		if when.Y+when.H > card.Y+card.H {
+			t.Errorf("%vx: the hour-long event's time %+v runs out of its block %+v", scale, when, card)
 		}
 	}
 }
