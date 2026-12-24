@@ -10,6 +10,9 @@ import (
 
 const NoSelection = -1
 
+// selectedRimOpacity is the alpha of the accent rim of a selected option.
+const selectedRimOpacity float32 = 0.22
+
 type ListNavigation int
 
 const (
@@ -100,6 +103,45 @@ type ListOptionSpec struct {
 	Fill       *OptionFill
 	Focus      *FocusTarget
 	OnActivate func()
+
+	// Radius rounds the option, [theme.RadiusControl] when zero.
+	Radius float32
+	// Padding replaces the default padding of a row of one line.
+	Padding s.Attr
+	// SelectedRim keeps a transparent 1 px border on the option, so that
+	// selecting it never shifts its content, and tints it with the accent while
+	// the option is selected.
+	SelectedRim bool
+	// SelectedShadow lifts the option with a soft shadow while it is selected.
+	SelectedShadow bool
+}
+
+func (o ListOptionSpec) radius() float32 {
+	if o.Radius > 0 {
+		return o.Radius
+	}
+	return theme.RadiusControl
+}
+
+// restLook reserves the rim, so that selecting the option moves nothing.
+func (o ListOptionSpec) restLook() s.Attr {
+	if !o.SelectedRim {
+		return s.Of()
+	}
+	return s.Of(s.BorderWidth(1), s.BorderColor(s.Transparent))
+}
+
+// selectedLook is what the option wears while it is selected. A hovered or
+// pressed option keeps it.
+func (o ListOptionSpec) selectedLook(p theme.Palette) s.Attr {
+	look := s.Of(s.Background(p.ListActive))
+	if o.SelectedRim {
+		look = s.Of(look, s.BorderColor(p.Primary.Alpha(selectedRimOpacity)))
+	}
+	if o.SelectedShadow {
+		look = s.Of(look, s.Shadow(s.BoxShadow{Y: 1, Blur: 3, Color: p.ShadowAmbient}))
+	}
+	return steady(look)
 }
 
 func (o ListOptionSpec) fill(p theme.Palette) OptionFill {
@@ -119,9 +161,9 @@ func ListOption(spec ListOptionSpec, content func()) ui.Element {
 		AccessSelected(orZero(spec.Selected)).
 		FocusRingOffset(-theme.FocusRingWidth).
 		Style(
-			s.Radius(theme.RadiusControl), s.Padding(theme.SpaceS, theme.SpaceM), s.Gap(theme.SpaceM),
-			s.Background(fill.Rest), s.Hover(s.Background(fill.Hover)),
-			s.When(orZero(spec.Selected), steady(s.Background(p.ListActive))),
+			s.Radius(spec.radius()), s.Padding(theme.SpaceS, theme.SpaceM), spec.Padding, s.Gap(theme.SpaceM),
+			spec.restLook(), s.Background(fill.Rest), s.Hover(s.Background(fill.Hover)),
+			s.When(orZero(spec.Selected), spec.selectedLook(p)),
 		)
 	if spec.Label != nil {
 		row.Label(spec.Label)
