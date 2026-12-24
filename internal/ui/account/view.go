@@ -149,11 +149,21 @@ func noteRow(id, text string) components.InsetRow {
 	}}
 }
 
+// canReviewPermissions is for an account that can review its permissions and
+// needs to: one is missing, a review waits for the person, or the last one
+// failed. A full account shows no card.
 func (v *View) canReviewPermissions() bool {
 	profile, ok := v.status.connectedProfile()
-	return ok &&
-		(v.status.Kind == StatusConnected || v.status.Kind == StatusReauthorizationFailed) &&
-		profile.Capabilities().CanReviewWritePermission()
+	if !ok || !profile.Capabilities().CanReviewWritePermission() {
+		return false
+	}
+	switch v.status.Kind {
+	case StatusConnected:
+		return v.pendingPermissionReview != nil || writeAccessMissing(profile.Capabilities())
+	case StatusReauthorizationFailed:
+		return true
+	}
+	return false
 }
 
 func (v *View) signOutLabel() string {

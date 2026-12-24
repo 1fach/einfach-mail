@@ -1,6 +1,7 @@
 package account
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -49,22 +50,63 @@ func TestAWorkingAccountShowsNoAccessNoteButALimitedOneDoes(t *testing.T) {
 	})
 }
 
-func TestOnlyAnAccountThatCanReviewPermissionsOffersTheReview(t *testing.T) {
+func TestThePermissionsCardShowsOnlyWhereAPermissionIsMissingOrTheUserMustAct(t *testing.T) {
 	t.Parallel()
 	ui.TakeTurn(t)
-	working := domainaccount.NewCapabilities(domainaccount.FullMailCapabilities(), domainaccount.FullCalendarCapabilities())
+	review := func(mail domainaccount.MailCapabilities, calendar domainaccount.CalendarCapabilities) domainaccount.Capabilities {
+		return domainaccount.NewCapabilities(mail, calendar).WithWritePermissionReview()
+	}
+	noSend := domainaccount.NewMailCapabilities(
+		domainaccount.MailActionSetReadState, domainaccount.MailActionMove, domainaccount.MailActionDelete)
+	full, fullCalendar := domainaccount.FullMailCapabilities(), domainaccount.FullCalendarCapabilities()
 	for _, tc := range []struct {
 		name string
 		caps domainaccount.Capabilities
 		want bool
+		act  func(*View, *fakeProvider, *ui.Tester)
 	}{
-		{"without review", working, false},
-		{"with review", domainaccount.FullAccessCapabilities(), true},
+		{name: "full permissions", caps: review(full, fullCalendar), want: false},
+		{name: "no review to offer", caps: domainaccount.NewCapabilities(domainaccount.MailCapabilities{}, fullCalendar), want: false},
+		{name: "mail is read only", caps: review(domainaccount.MailCapabilities{}, fullCalendar), want: true},
+		{name: "mail cannot send", caps: review(noSend, fullCalendar), want: true},
+		{name: "calendar is view only", caps: review(full, domainaccount.ViewOnlyCalendarCapabilities()), want: true},
+		{
+			name: "a review waits for the user", caps: review(full, fullCalendar), want: true,
+			act: func(v *View, _ *fakeProvider, tt *ui.Tester) {
+				v.PreparePermissionReview(appaccount.PermissionCalendarReadWrite)
+				tt.Frame()
+			},
+		},
+		{
+			name: "a review failed", caps: review(full, fullCalendar), want: true,
+			act: func(v *View, p *fakeProvider, tt *ui.Tester) {
+				p.mu.Lock()
+				p.reauthErr = errors.New("synthetic failure")
+				p.mu.Unlock()
+				v.PreparePermissionReview(appaccount.PermissionCalendarReadWrite)
+				tt.Frame()
+				if err := tt.Click("Continue to Microsoft"); err != nil {
+					t.Fatal(err)
+				}
+				waitUntil(t, tt, func() bool { return v.Status().Kind == StatusReauthorizationFailed }, "the review failed")
+			},
+		},
 	} {
-		tt, _ := connectedTester(t, tc.caps, false)
-		if got := tt.HasText("Permissions"); got != tc.want {
-			t.Errorf("%s: Permissions card shown = %v, want %v", tc.name, got, tc.want)
-		}
+		t.Run(tc.name, func(t *testing.T) {
+			acc := syntheticAccount(appaccount.ProviderMicrosoftGraph, tc.caps)
+			provider := &fakeProvider{restoreAccount: &acc}
+			view := NewView(Options{Services: Services{
+				Workflow: appaccount.NewAccountWorkflow(provider), SessionFactory: &fakeRemover{},
+			}})
+			tt := newTester(t, renderAccount(view), 1000, 800)
+			waitUntil(t, tt, func() bool { return view.Status().Kind == StatusConnected }, "restored account")
+			if tc.act != nil {
+				tc.act(view, provider, tt)
+			}
+			if got := tt.HasExactText("Permissions"); got != tc.want {
+				t.Errorf("Permissions card shown = %v, want %v", got, tc.want)
+			}
+		})
 	}
 }
 
