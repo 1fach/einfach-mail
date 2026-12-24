@@ -44,14 +44,38 @@ section, so the dialog does not jump when a section changes; the user can
 move and resize it.
 
 The pane shows only settings the app has: Accounts (Microsoft 365 sign-in,
-the Exchange Server form, or the signed-in account with Sign out),
-Appearance (System, Light or Dark, drawn as window previews), New mail
-notifications (Private, Sender and subject, Off) and the experimental
-translucent navigation pane switch. The Exchange form puts Auth scheme on
-its own row, Basic first and selected as the default (the app still defaults
-to NTLM). Rules the user cannot act on, such as one active account at a time,
-the lock-screen privacy of Private, and the X11 compositor caveat, live in
-`doc:` callouts.
+the Exchange Server form, or the signed-in account with Sign out, the
+Permissions card and the email signature), Appearance (System, Light or
+Dark, drawn as window previews), New mail notifications (Private, Sender and
+subject, Off) and the experimental translucent navigation pane switch. The
+Exchange form puts Auth scheme on its own row, with Basic first and selected
+as the default, as in the app. Rules the user cannot act on, such as one
+active account at a time, the lock-screen privacy of Private, and the X11
+compositor caveat, live in `doc:` callouts.
+
+### Account states
+
+Accounts has more states than the first design drew: sign-in in progress,
+failures, a saved sign-in that cannot be restored, sign-out problems, the
+Autodiscover approvals and the signature
+(`screens/settings-signed-in.elyx`, `screens/settings-account-problems.elyx`,
+`screens/settings-exchange.elyx`, pieces in `blocks/account-settings.elyx`).
+
+| Area | Rule |
+| --- | --- |
+| Status | A message sits in the card it is about, as one line with a tone glyph: under the account, in the Microsoft 365 card, in the Permissions card, or above Cancel and Connect in the Exchange form. There is no banner above the cards. Text stays primary at 4.5:1. Only the glyph carries the tone. |
+| Work in progress | The control that started it shows a ring and its Cancel. Microsoft 365 sign-in keeps its card with "Connecting to account…" and Cancel. A permission review shows "Waiting for Microsoft in your browser…" and Cancel in the Permissions card. |
+| Saved sign-in | One card holds the reason, Remove saved sign-in in red text and Retry. When the app cannot tell whose sign-in it is, Remove stays hidden. |
+| Safety text | Every safety message the app has stays, including "Signing out removes the saved sign-in and encrypted account cache from this device." under the account and "Autodiscover will contact … first." under Mail server. Approval dialogs set the host in semibold so a lookalike stands out. |
+| Signature | A heading, one help line, the text field as the only box, and a normal-width Save at the right. One status line under the field says Saved, the error, or the count from 900 of 1,000 characters. The help text is shorter than the app's and keeps its facts. |
+| Short labels | Review, Retry, Cancel and Save, with the app's longer names kept as accessible names. |
+
+Two screens are for the owner to decide. `settingsSignOutConfirm` is a
+proposal the app does not have: Sign out asks first, the question names
+what is removed, and the warning row under the account goes.
+`settingsRequestedAccess` shows the "Requested access" card as the app
+draws it, and `settingsRequestedAccessInline` folds the same sentence into
+the Microsoft 365 card.
 
 ### Feedback tiers
 
@@ -94,8 +118,7 @@ Each fact appears once per screen. Constraints the user cannot act on go in
 title, the `All contacts` list title, the `Sync` label, `3 email addresses`,
 `4 attendees`, `Contacts are read-only here. They sync from your Microsoft 365
 account.`, `Einfach Mail keeps one account active at a time.`, `Add one to
-start syncing`, `Autodiscover will contact mail.example.test first.`, the
-Microsoft 365 and Exchange sentences about the system browser and
+start syncing`, the Microsoft 365 and Exchange sentences about the system browser and
 Autodiscover, `On-premises Exchange`, the `EWS endpoint override` hint, the
 rail's unread number, the `0` beside `All contacts` when contacts are
 unsupported, and the pop-out window's title (the composer header already says
@@ -230,13 +253,7 @@ Phase 2 should implement it that way.
 
 ## Left for Phase 2
 
-- Wire `WindowOptions.TitleBarStyle`, `c.TitleBar()` and `MaximizeButton()` in
-  MyGo `v0.11.1` (the version at the time) to the title bar, and use the empty
-  bar for window dragging.
-- Add the app rail, the collapsible sidebar and the context menus to
-  `internal/ui/components`.
-- The Address Book and the composer pop-out window are new UI; they need
-  application support before they ship.
-- The link preview is new, and the Links menu rows replace today's
-  `Link N — host` labels with host and path; both change
-  `internal/ui/mail/body.go`.
+Done. The app draws its own title bar with only the buttons the desktop has
+(#752), the app rail, the collapsible sidebar, the context menus, the
+Address Book (#757), the composer and reader pop-out windows and the link
+preview.
