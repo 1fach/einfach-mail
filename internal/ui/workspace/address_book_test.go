@@ -139,6 +139,46 @@ func TestComposeToIsDroppedWhenOpeningTheSectionFails(t *testing.T) {
 	}
 }
 
+func TestComposeToIsDroppedWhenNoSectionCanOpen(t *testing.T) {
+	t.Run("no connected account", func(t *testing.T) {
+		w := NewWorkspace(Options{})
+		w.pendingComposeTo = "claire@example.test"
+		w.openAccountContent(DestinationMail)
+		if w.pendingComposeTo != "" {
+			t.Errorf("pendingComposeTo = %q after an open with no account", w.pendingComposeTo)
+		}
+	})
+	t.Run("no session factory", func(t *testing.T) {
+		f := newAddressBookFixture(t)
+		f.w.commit(func() {
+			f.w.releaseSession()
+			f.w.sessionFactory = nil
+			f.w.pendingComposeTo = "claire@example.test"
+		})
+		f.w.openAccountContent(DestinationMail)
+		if f.w.pendingComposeTo != "" {
+			t.Errorf("pendingComposeTo = %q after an open with no session factory", f.w.pendingComposeTo)
+		}
+	})
+}
+
+func TestAStaleOpenFinishingKeepsTheNewerComposeTo(t *testing.T) {
+	f := newAddressBookFixture(t)
+	acc, ok := f.w.Account().ConnectedAccount()
+	if !ok {
+		t.Fatal("expected a connected account")
+	}
+	f.w.commit(func() {
+		f.w.opening = true
+		f.w.openingTarget = DestinationMail
+		f.w.pendingComposeTo = "newer@example.test"
+	})
+	f.w.finishOpenContent(f.w.openGen+1, DestinationMail, acc, nil, nil)
+	if f.w.pendingComposeTo != "newer@example.test" {
+		t.Errorf("pendingComposeTo = %q after a stale open finished, want the newer address kept", f.w.pendingComposeTo)
+	}
+}
+
 func TestComposeToWaitsOutAPaneThatCannotBeLeft(t *testing.T) {
 	f := newAddressBookFixture(t)
 	f.w.contactsFactory = func(args FeatureViewArgs) FeaturePane {

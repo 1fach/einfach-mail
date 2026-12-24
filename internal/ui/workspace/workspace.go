@@ -270,6 +270,7 @@ func (w *Workspace) closeActivePane() {
 func (w *Workspace) openAccountContent(target Destination) {
 	acc, ok := w.accountView.ConnectedAccount()
 	if !ok {
+		w.pendingComposeTo = ""
 		return
 	}
 	if w.session != nil && w.session.AccountID() == acc.Profile.ID() {
@@ -280,6 +281,7 @@ func (w *Workspace) openAccountContent(target Destination) {
 	}
 	w.releaseSession()
 	if w.sessionFactory == nil {
+		w.pendingComposeTo = ""
 		return
 	}
 
