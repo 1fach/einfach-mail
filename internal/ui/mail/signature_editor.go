@@ -17,8 +17,7 @@ import (
 )
 
 const (
-	signatureHelpText = "Added to the message when you write a new message, reply, reply all or forward, " +
-		"where you can edit or delete it. It is kept only on this device, and signing out removes it."
+	signatureHelpText          = "Added when you write, reply or forward, where you can still edit it. Kept only on this device."
 	signatureSavedMessage      = "Signature saved."
 	signatureRemovedMessage    = "Signature removed."
 	signatureSaveFailedMessage = "The signature could not be saved. Nothing was changed."
@@ -29,7 +28,13 @@ const (
 	signatureFieldPlaceholder  = "Your name, role and contact details"
 	signatureFieldHeight       = 120
 	signatureNoticeKey         = "signature-status"
-	signatureCounterFormat     = "%d of %d characters"
+	// signatureCounterFrom is the length from which the count shows. Far from the
+	// limit it would only be noise.
+	signatureCounterFrom = 900
+	// The counter reads "940 / 1000", and says "940 of 1000 characters" to
+	// assistive technology.
+	signatureCounterFormat = "%d / %d"
+	signatureCounterSpoken = "%d of %d characters"
 )
 
 type signatureStatus int
@@ -123,73 +128,97 @@ func (e *SignatureEditor) changed() bool {
 	return err == nil && parsed.Text() != e.saved.Text()
 }
 
+// Build draws the signature as a heading, one help line, the field and a
+// footer. The field is the only box, and the footer holds the one status line
+// and Save.
 func (e *SignatureEditor) Build() {
-	pad := func(build func()) func() {
-		return func() {
-			ui.Column().Key("body").Style(s.Padding(theme.SpaceM, theme.SpaceL), s.Gap(theme.SpaceS)).Children(build)
-		}
-	}
-	components.InsetGroup(components.InsetGroupSpec{
-		ID:    "signature",
-		Label: "Email signature",
-		Rows: components.Fixed([]components.InsetRow{
-			{ID: "header", Build: func() {
-				components.PreferenceRow(components.PreferenceRowSpec{
-					ID:          "row",
-					Title:       "Email signature",
-					Description: components.Fixed(signatureHelpText),
-				})
-			}},
-			{ID: "field", Build: pad(e.buildField)},
-			{ID: "status", Build: pad(e.buildStatus)},
-			{ID: "save", Build: pad(func() {
-				ui.PrimaryButton("Save signature").Key("signature-save").
-					Disabled(e.live(func() bool { return e.status != signatureReady || !e.changed() })).
-					OnClick(e.save)
-			})},
-		}),
-	})
+	p := theme.Of()
+	ui.Column().Key("signature").
+		Role(ui.RoleGroup).
+		Label("Email signature").
+		Style(s.Gap(theme.SpaceS)).
+		Children(func() {
+			ui.Text("Email signature").Style(s.FontSize(theme.Label), s.FontWeight(s.Semibold), s.TextColor(p.TextMuted))
+			ui.Text(signatureHelpText).Style(mutedCaption)
+			e.buildField()
+			e.buildFooter()
+		})
 }
 
 func (e *SignatureEditor) buildField() {
-	ui.Field("Signature", func() {
-		ui.TextArea(e.draft).
-			Placeholder(signatureFieldPlaceholder).Key("signature-input").
-			Label("Signature").
-			Style(s.Height(signatureFieldHeight)).
-			Disabled(e.live(func() bool { return e.status != signatureReady && e.status != signatureSaving }))
-	})
+	p := theme.Of()
+	ui.TextArea(e.draft).
+		Placeholder(signatureFieldPlaceholder).Key("signature-input").
+		Label("Signature").
+		Style(
+			s.Height(theme.Length(signatureFieldHeight)),
+			s.When(e.live(e.refused), s.BorderColor(p.Danger.Base)),
+		).
+		Disabled(e.live(func() bool { return e.status != signatureReady && e.status != signatureSaving }))
 }
 
-func (e *SignatureEditor) buildStatus() {
-	ui.Show(e.live(func() bool { return e.status == signatureLoading }), func() {
-		ui.Text(signatureLoadingMessage).Style(mutedCaption)
-	})
-	ui.Show(e.live(func() bool { return e.status == signatureReady || e.status == signatureSaving }), func() {
-		ui.Text(e.counter).Style(mutedCaption)
-	})
-	ui.Show(func() bool { return e.noticeBar().Message != "" }, func() {
-		components.InfoBar(e.noticeBar)
-	})
+// refused is a draft that cannot be saved, which the field and the counter show
+// in red.
+func (e *SignatureEditor) refused() bool {
+	_, err := domainmail.ParseSignature(e.draft.Get())
+	return err != nil
 }
 
-func (e *SignatureEditor) counter() string {
+func (e *SignatureEditor) buildFooter() {
+	ui.Row().Key("footer").
+		Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(theme.SpaceM)).
+		Children(func() {
+			ui.Row().Style(s.Align(s.Center), s.Gap(theme.SpaceM), s.Grow(1), s.Shrink(1), s.MinWidth(0)).Children(func() {
+				ui.Show(func() bool { return e.statusLine().Message != "" }, func() {
+					components.StatusLine(e.statusLine)
+				})
+				ui.Show(e.live(e.counterShows), func() {
+					ui.Text(e.counter).
+						Label(e.spokenCounter).
+						Style(mutedCaption, s.NoShrink(true), s.When(e.live(e.refused), s.TextColor(theme.Of().Danger.Base)))
+				})
+			})
+			ui.PrimaryButton("Save").Key("signature-save").
+				Label("Save signature").
+				Disabled(e.live(func() bool { return e.status != signatureReady || !e.changed() })).
+				OnClick(e.save)
+		})
+}
+
+func (e *SignatureEditor) counterShows() bool {
+	return (e.status == signatureReady || e.status == signatureSaving) && e.length() >= signatureCounterFrom
+}
+
+// length counts the characters the signature would have once saved.
+func (e *SignatureEditor) length() int {
 	draft := e.draft.Get()
 	if parsed, err := domainmail.ParseSignature(draft); err == nil {
 		draft = parsed.Text()
 	}
-	return fmt.Sprintf(signatureCounterFormat, utf8.RuneCountInString(draft), domainmail.MaxSignatureRunes)
+	return utf8.RuneCountInString(draft)
 }
 
-func (e *SignatureEditor) noticeBar() components.InfoBarSpec {
+func (e *SignatureEditor) counter() string {
+	return fmt.Sprintf(signatureCounterFormat, e.length(), domainmail.MaxSignatureRunes)
+}
+
+func (e *SignatureEditor) spokenCounter() string {
+	return fmt.Sprintf(signatureCounterSpoken, e.length(), domainmail.MaxSignatureRunes)
+}
+
+// statusLine is the one line under the field: the signature loading, saved or
+// removed, or the reason it cannot be saved.
+func (e *SignatureEditor) statusLine() components.StatusLineSpec {
 	e.rev.Follow()
+	if e.status == signatureLoading {
+		return components.StatusLineSpec{ID: signatureNoticeKey, Tone: theme.ToneInfo, Busy: true, Message: signatureLoadingMessage}
+	}
 	message, tone := e.noticeText()
-	return components.InfoBarSpec{
-		ID:              signatureNoticeKey,
-		Tone:            tone,
-		Message:         message,
-		Alert:           tone == theme.ToneError,
-		AccessibleLabel: message,
+	return components.StatusLineSpec{
+		ID:      signatureNoticeKey,
+		Tone:    tone,
+		Message: message,
+		Alert:   tone == theme.ToneError,
 	}
 }
 

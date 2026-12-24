@@ -29,6 +29,28 @@ a screen of its own.
   Hyprland or Sway.
 - `calendar.elyx`: `calendarWorkspace`, a work week with a primary-calendar
   invitation open in the details panel, and `calendarWorkspaceCollapsed`.
+  Day and the 7-day Week are this work week grid with one or seven columns.
+- `calendar-views.elyx`: the calendar's other layouts and states, built on
+  `calendarWorkspace`. `calendarMonth` (January 2027 with multi-day bars,
+  today, days of other months, two days with +2 more, and your own event open
+  with Edit… and Delete…), `calendarMonthOverflow` (a day's +2 more opened
+  into a frosted list), `calendarAgenda` (the work week as a list),
+  `calendarEmpty` (an empty month in the agenda), `calendarSyncError` (the
+  red sync banner over saved events), `calendarAllDayMore` (a day with four
+  all-day events) and `calendarLoading` (the first load of an empty week).
+- `calendar-events.elyx`: one event at a time. The details panel for
+  `calendarEventRepeating`, `calendarEventReadOnly` (a Team calendar event)
+  `calendarEventAnswered` (an accepted invitation) and
+  `calendarEventCancelled` (an invitation the organizer cancelled). The event
+  editor as
+  `eventEditorNew`, `eventEditorSeries` (the whole weekly series, with the
+  repeat rule), `eventEditorInvalid`, `eventEditorPending` (a create whose
+  outcome is unknown) and `eventEditorLimited` (an account without reminders,
+  online meetings or invitations) and `eventEditorDenied` (a create the
+  server refused, with the notice to review calendar access). The questions: `calendarScopeChoice`
+  (this occurrence or the series), `calendarDeleteConfirm`,
+  `calendarSendInvites` and `calendarRespond` (Respond to invitation).
+  `calendarEventCreated` shows the success toast after a save.
 - `address-book.elyx`: `addressBookWorkspace` with read-only cached
   contacts, and `addressBookUnsupported` for an account without contact
   reads.

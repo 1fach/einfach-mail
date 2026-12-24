@@ -62,6 +62,7 @@ func (v *View) CancelConnect() {
 		v.status = Status{
 			Kind:         StatusCancellingConnect,
 			Cancellation: v.status.Cancellation,
+			Provider:     v.status.Provider,
 		}
 	})
 }
@@ -92,6 +93,10 @@ func (v *View) cancelEwsForm() {
 	}
 	v.cancelDiscoveryInFlight()
 	v.wipeAndCloseEwsForm()
+	// A refusal was said in the form, which is gone.
+	if v.status.Kind == StatusFailed && v.status.SavedCredentialState == CredentialAbsent {
+		v.status = Status{Kind: StatusDisconnected}
+	}
 }
 
 func (v *View) wipeAndCloseEwsForm() {
@@ -137,6 +142,7 @@ func (v *View) connectEws() {
 	}
 	f.DiscoveryStatus = DiscoveryIdle
 	f.DiscoveryError = ""
+	f.MailServerError = ""
 	if strings.TrimSpace(f.ManualEndpoint) != "" {
 		v.connectWithEndpoint(f.ManualEndpoint)
 		return
@@ -156,8 +162,7 @@ func (v *View) startEwsAutodiscovery() {
 	}
 	seed, seedOrigin, err := appaccount.NormalizeExchangeEwsDiscoverySeed(f.MailServer)
 	if err != nil {
-		f.DiscoveryStatus = DiscoveryFailed
-		f.DiscoveryError = OperationErrorMessage(err)
+		f.failDiscovery(err)
 		return
 	}
 	at := strings.LastIndex(mailbox, "@")
@@ -204,7 +209,12 @@ func (v *View) connectWithEndpoint(endpoint string) {
 
 // failEwsConnect is for input refused before any network call.
 func (v *View) failEwsConnect(err error) {
-	v.status = Status{Kind: StatusFailed, Error: err, SavedCredentialState: CredentialAbsent}
+	v.status = Status{
+		Kind:                 StatusFailed,
+		Error:                err,
+		SavedCredentialState: CredentialAbsent,
+		Provider:             appaccount.ProviderExchangeEws,
+	}
 }
 
 func (v *View) ApproveEwsDiscovery() {
@@ -359,6 +369,7 @@ func (v *View) beginConnect(req appaccount.ConnectionRequest) bool {
 	v.status = Status{
 		Kind:         StatusConnecting,
 		Cancellation: cancellation,
+		Provider:     req.Kind(),
 	}
 	go func() {
 		acc, err := workflow.ConnectAccount(context.Background(), req, cancellation)
@@ -373,6 +384,7 @@ func (v *View) beginConnect(req appaccount.ConnectionRequest) bool {
 					Kind:                 StatusFailed,
 					Error:                err,
 					SavedCredentialState: savedState,
+					Provider:             req.Kind(),
 				}
 				return
 			}
@@ -458,6 +470,9 @@ func (v *View) CancelReauthorization() {
 }
 
 func (v *View) RequestSignOut() {
+	if !v.canSignOut() {
+		return
+	}
 	if v.hooks.OnSignOutRequest != nil {
 		v.hooks.OnSignOutRequest()
 		return

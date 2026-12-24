@@ -787,7 +787,7 @@ export restoreCard = frame : dialogs.insetGroup {
     width: 100%,
 
     noticeText {
-      contents: "The saved sign-in has expired. Connect your account again."
+      contents: "The saved sign-in has expired. Remove it, then sign in again."
     }
   }
 

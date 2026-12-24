@@ -60,6 +60,9 @@ type Status struct {
 	Cancellation         *appaccount.OperationCancellation
 	Error                error
 	SavedCredentialState SavedCredentialState
+	// Provider is the one a connection attempt was for, so its card or form
+	// says what went wrong.
+	Provider appaccount.ProviderKind
 }
 
 func (s Status) connectedAccount() (appaccount.ConnectedAccount, bool) {
@@ -134,6 +137,9 @@ type EwsFormState struct {
 	AuthScheme      appaccount.EwsAuthScheme
 	DiscoveryStatus DiscoveryStatus
 	DiscoveryError  string
+	// MailServerError is why Connect refused the mail server. The field says
+	// it in place of its hint until the server is edited.
+	MailServerError string
 	Confirmation    *appaccount.ExchangeEwsDiscoveryConfirmation
 	secretSession   uint64
 	// approvedOrigins holds the exact-origin keys discovery may connect to
@@ -200,6 +206,10 @@ func (f *EwsFormState) approveOrigin(rawURL string) {
 }
 
 func (f *EwsFormState) failDiscovery(err error) {
+	if errors.Is(err, appaccount.ErrInvalidDiscoverySeed) {
+		f.refuseMailServer(err)
+		return
+	}
 	f.DiscoveryStatus = DiscoveryFailed
 	f.DiscoveryError = OperationErrorMessage(err)
 	if errors.Is(err, appaccount.ErrAutodiscoverFailed) || errors.Is(err, appaccount.ErrAutodiscoverAuthRequired) {
@@ -207,7 +217,20 @@ func (f *EwsFormState) failDiscovery(err error) {
 	}
 }
 
+// refuseMailServer says an unusable mail server at its field. The search never
+// started, so the form is idle.
+func (f *EwsFormState) refuseMailServer(err error) {
+	f.DiscoveryStatus = DiscoveryIdle
+	f.DiscoveryError = ""
+	f.MailServerError = OperationErrorMessage(err)
+}
+
 func (f *EwsFormState) discoveryInputEdited() { f.DiscoveredEndpoint = "" }
+
+func (f *EwsFormState) mailServerEdited() {
+	f.MailServerError = ""
+	f.discoveryInputEdited()
+}
 
 func (f *EwsFormState) usernameEdited() { f.usernameSynced = false }
 
@@ -225,7 +248,17 @@ type Hooks struct {
 	OnRestoreStarted  func()
 	OnSignOutRequest  func()
 	OnSignOutFinished func(SignOutDisposition)
-	PostUI            func(func())
+	// SignOutBlock runs on the main thread when a sign-out is asked for. It may
+	// return a check that runs off it and returns the error that already blocks
+	// the removal, so the person is told before any confirmation opens. The
+	// removal itself still refuses by the same rule.
+	SignOutBlock func() func(context.Context) error
+	// CacheOpenError is the error that kept the account's cache from opening, or
+	// nil. OpeningLabel names what the workspace is opening, or is empty. Both
+	// are read in bindings, so they must follow the workspace's own state.
+	CacheOpenError func() error
+	OpeningLabel   func() string
+	PostUI         func(func())
 }
 
 type Options struct {
@@ -251,12 +284,20 @@ type View struct {
 	discoveryGen            uint64
 	discoveryCancel         context.CancelFunc
 
+	// removal is the confirmation Sign out or Remove saved sign-in asked for, and
+	// is zero while none is open.
+	removal removalPrompt
+	// askSeq numbers the checks before a confirmation. A check opens its
+	// confirmation only while no later ask or decline has happened.
+	askSeq uint64
+
 	rev components.Revision
-	// destinationPrompt and endpointPrompt are zero while there is nothing to
-	// confirm. commit sets them, and a dialog the user dismisses sets its own back
-	// to zero.
+	// destinationPrompt, endpointPrompt and removalPrompt are zero while there is
+	// nothing to confirm. commit sets them, and a dialog the user dismisses sets
+	// its own back to zero.
 	destinationPrompt *ui.Signal[*appaccount.ExchangeEwsDiscoveryConfirmation]
 	endpointPrompt    *ui.Signal[string]
+	removalPrompt     *ui.Signal[removalPrompt]
 
 	// mu guards window and results, which background work shares with the view.
 	mu      sync.Mutex
@@ -271,6 +312,7 @@ func NewView(opts Options) *View {
 		status:            Status{Kind: StatusDisconnected},
 		destinationPrompt: ui.NewSignal[*appaccount.ExchangeEwsDiscoveryConfirmation](nil),
 		endpointPrompt:    ui.NewSignal(""),
+		removalPrompt:     ui.NewSignal(removalPrompt{}),
 	}
 	if !opts.SkipInitialRestore && opts.Services.Workflow != nil {
 		v.StartRestore()
