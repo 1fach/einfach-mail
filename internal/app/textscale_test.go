@@ -88,7 +88,7 @@ var textScreens = []textScreen{
 	{name: "calendar-invitation-details", scenario: workspace.PreviewFullAccess, dest: workspace.DestinationCalendar,
 		clicks: []string{"Agenda", "Budget Review"}, ready: "Morgan Ellis"},
 	{name: "calendar-response-dialog", scenario: workspace.PreviewFullAccess, dest: workspace.DestinationCalendar,
-		clicks: []string{"Agenda", "Budget Review", "Accept"}, ready: "Send response to organizer", layer: true,
+		clicks: []string{"Agenda", "Budget Review", "Accept"}, ready: "Tell organizer", layer: true,
 		pageReady: "Budget Review", footer: "Cancel"},
 	{name: "accounts", scenario: workspace.PreviewFullAccess, dest: workspace.DestinationSettings,
 		ready: "Einfach Mail Preview", dialog: true},

@@ -16,6 +16,8 @@ import (
 const (
 	// composerWidth is the dialog's width. A narrower window shrinks it.
 	composerWidth float32 = 640
+	// choiceWidth is the width of a dialog that only asks a question.
+	choiceWidth float32 = 440
 	// composerMargin is the room left around the dialog in a small window.
 	composerMargin float32 = 32
 	// composerRowHeight is the line a row's label and first value share.
@@ -75,12 +77,34 @@ func (c *composer) generalError() bool {
 	return (c.phase == phaseInvalidDraft || c.phase == phaseEditInvalid) && c.invalidRow() == rowNone
 }
 
-// composerWidthFor follows the window, so a small one keeps the dialog on
-// screen. Call it in a view.
-func composerWidthFor() func() float32 {
+// styleDialogPanel makes a dialog's panel hold rows that run edge to edge,
+// with the corners clipping them.
+func styleDialogPanel(panel ui.Element) {
+	panel.Style(s.Padding(0), s.Gap(0), s.MaxWidth(s.Percent(100)), s.Overflow(s.Clip))
+}
+
+// pendingSentence is the one sentence the dialog says about a create that is
+// kept. A later state replaces the first sentence, as the design has it, and a
+// failure stays a strip of its own.
+func (c *composer) pendingSentence() string {
+	if c.isPending() && c.statusText() != "" && c.statusTone() != theme.ToneError {
+		return c.statusText()
+	}
+	return c.pendingNote()
+}
+
+// statusStrip reports whether statusText shows as a strip, which it does not
+// when pendingSentence already says it.
+func (c *composer) statusStrip() bool {
+	return c.statusText() != "" && c.pendingSentence() != c.statusText()
+}
+
+// dialogWidth follows the window, so a small one keeps a dialog of the given
+// width on screen. Call it in a view.
+func dialogWidth(base float32) func() float32 {
 	size := ui.Current().Size()
 	return func() float32 {
-		width := theme.Scaled(composerWidth)
+		width := theme.Scaled(base)
 		if window := size.Get().Width; window > 0 {
 			return min(width, window-composerMargin)
 		}
@@ -88,11 +112,19 @@ func composerWidthFor() func() float32 {
 	}
 }
 
-// composerRow is one hairline row of the form: a label, then what it edits, and
-// under it the message of a draft error that is about it.
+// composerRow is one hairline row of the editor: a label, then what it edits,
+// and under it the message of a draft error that is about it.
 func (v *View) composerRow(comp *composer, which composerFieldRow, key, label string, content func()) {
-	p := theme.Of()
 	invalid := v.when(func() bool { return comp.invalidRow() == which && which != rowNone })
+	v.formRow(invalid, live(v, func() string { return draftErrorText(comp.draftErr) }), key, label, content)
+}
+
+// formRow is a label and its value, with a message under them that shows and
+// turns the row red while invalid holds. A row that cannot be invalid passes
+// nil for both.
+func (v *View) formRow(invalid *ui.Memo[bool], message func() string, key, label string, content func()) {
+	p := theme.Of()
+	isInvalid := func() bool { return invalid != nil && invalid.Get() }
 	ui.Column().Key(key).Style(s.NoShrink(true), s.BorderWidth(0, 0, 1, 0), s.BorderColor(p.Divider)).Children(func() {
 		ui.Row().Style(s.Gap(theme.SpaceM), s.Padding(composerRowPadY, composerPadX)).Children(func() {
 			ui.Row().Style(
@@ -101,7 +133,7 @@ func (v *View) composerRow(comp *composer, which composerFieldRow, key, label st
 				ui.Text(label).AccessHidden(true).Style(
 					s.FontSize(theme.Body), s.TextColor(p.TextMuted),
 					s.Dynamic(func() s.Attr {
-						if invalid.Get() {
+						if isInvalid() {
 							return s.TextColor(p.Danger.Base)
 						}
 						return s.Of()
@@ -111,15 +143,18 @@ func (v *View) composerRow(comp *composer, which composerFieldRow, key, label st
 			ui.Column().Style(
 				s.Grow(1), s.Basis(0), s.MinWidth(0), s.Gap(theme.SpaceXS),
 				s.Dynamic(func() s.Attr {
-					if invalid.Get() {
+					if isInvalid() {
 						return s.TextColor(p.Danger.Base)
 					}
 					return s.Of()
 				}),
 			).Children(content)
 		})
+		if invalid == nil {
+			return
+		}
 		ui.Show(invalid, func() {
-			ui.Text(live(v, func() string { return draftErrorText(comp.draftErr) })).Key(key+"-error").
+			ui.Text(message).Key(key+"-error").
 				Style(
 					s.FontSize(theme.Label), s.TextColor(p.Danger.Base),
 					s.Padding(0, composerPadX, theme.SpaceS, composerPadX+composerLabelWidth+theme.SpaceM),

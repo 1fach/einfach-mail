@@ -269,7 +269,7 @@ func TestResponseCanBeSentWithoutTellingTheOrganizer(t *testing.T) {
 	h.change(func() { h.cal.responder.send = false })
 	h.tt.Frame()
 	h.waitFor("silent note", func() bool { return h.tt.HasText(silentResponseNote) })
-	if h.tt.HasText("Response comment") {
+	if h.tt.HasText("Add a note for the organizer") || h.tt.HasText("Comment") {
 		t.Fatal("the comment is enabled while the response is not sent")
 	}
 	h.click("Send response")

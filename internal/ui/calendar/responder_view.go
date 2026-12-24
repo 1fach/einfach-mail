@@ -46,16 +46,24 @@ func (v *View) buildResponder() {
 	})
 	ui.DialogFor(v.responderShown, func(r *responder, panel ui.Element) {
 		panel.Key("event-responder")
+		styleDialogPanel(panel)
 		v.buildResponderBody(r)
 	})
 }
 
 func (v *View) buildResponderBody(r *responder) {
-	maxHeight := composerMaxHeight()
-	ui.Column().Key("responder-body").Style(s.Width(420), s.MaxHeight(maxHeight), s.Gap(theme.SpaceM)).Children(func() {
-		ui.Text("Respond to invitation").Style(s.FontSize(theme.Subtitle), s.FontWeight(s.Bold)).Role(ui.RoleHeading).Level(2)
+	maxHeight, formWidth, askWidth := composerMaxHeight(), dialogWidth(composerWidth), dialogWidth(choiceWidth)
+	asking := v.when(func() bool { return r.phase == responseChooseScope })
+	width := func() float32 {
+		if asking.Get() {
+			return askWidth()
+		}
+		return formWidth()
+	}
+	ui.Column().Key("responder-body").Style(s.Width(width), s.MaxHeight(maxHeight)).Children(func() {
+		v.buildDialogHeader("responder-header", func() string { return "Respond to invitation" }, asking)
 		ui.ScrollView().Key("responder-scroll").Style(s.Grow(1), s.MinHeight(0)).Children(func() {
-			ui.Column().Key("responder-form").Style(s.NoShrink(true), s.Gap(theme.SpaceM)).Children(func() {
+			ui.Column().Key("responder-form").Style(s.NoShrink(true)).Children(func() {
 				v.buildResponderForm(r)
 			})
 		})
@@ -71,39 +79,36 @@ func (r *responder) status() (string, theme.Tone) {
 }
 
 func (v *View) buildResponderForm(r *responder) {
-	p := theme.Of()
 	ui.Show(v.when(func() bool { return r.phase == responseChooseScope }), func() {
-		ui.Text("This is a repeating invitation. Which part do you want to answer?")
-		ui.Row().Key("response-scope").Style(s.Wrap(true), s.Gap(theme.SpaceS)).Children(func() {
-			ui.Button("This occurrence").Key("response-scope-occurrence").OnClick(func() { v.chooseResponseScope(scopeOccurrence) })
-			ui.Button("Entire series").Key("response-scope-series").OnClick(func() { v.chooseResponseScope(scopeSeries) })
+		composerNotice("responder-scope-notice", func() {
+			ui.Text("This is a repeating invitation. Which part do you want to answer?").Style(s.FontSize(theme.Body), s.TextColor(theme.Of().TextMuted))
+			ui.Row().Key("response-scope").Style(s.Wrap(true), s.Gap(theme.SpaceS), s.Justify(s.End)).Children(func() {
+				buildScopeButtons("response-scope", v.CloseResponder, v.chooseResponseScope)
+			})
 		})
 	})
 	ui.Show(v.when(func() bool { return r.phase == responseLoading }), func() {
-		ui.Row().Key("responder-loading").Style(s.Gap(theme.SpaceS)).Role(ui.RoleStatus).Children(func() {
-			ui.Spinner().Label("Checking the invitation…")
-			ui.Text("Checking the invitation…")
+		composerNotice("responder-loading-notice", func() {
+			ui.Row().Key("responder-loading").Style(s.Gap(theme.SpaceS)).Role(ui.RoleStatus).Children(func() {
+				ui.Spinner().Label("Checking the invitation…")
+				ui.Text("Checking the invitation…")
+			})
 		})
 	})
-	ui.Show(v.when(func() bool { return r.canSend() || r.inFlight() }), func() {
-		v.buildResponseFields(r)
-		ui.Show(v.when(func() bool { return r.phase == responseInvalid }), func() {
-			ui.Text(live(v, func() string { return responseValidationText(r.err) })).Key("responder-validation").
-				Style(s.TextColor(p.Danger.Base)).Role(ui.RoleAlert)
-		})
-	})
+	ui.Show(v.when(func() bool { return r.canSend() || r.inFlight() }), func() { v.buildResponseFields(r) })
 	ui.Show(v.when(func() bool {
 		text, _ := r.status()
 		return text != ""
 	}), func() {
 		components.InfoBar(live(v, func() components.InfoBarSpec {
 			text, tone := r.status()
-			return components.InfoBarSpec{ID: "responder-status", Tone: tone, Message: text, Alert: tone == theme.ToneError}
+			return components.InfoBarSpec{ID: "responder-status", Tone: tone, Message: text, Alert: tone == theme.ToneError, Flush: true}
 		}))
 	})
 }
 
 func (v *View) buildResponseFields(r *responder) {
+	p := theme.Of()
 	inputs := r.form()
 	locked := v.when(r.inFlight)
 	invitation := r.invitation
@@ -111,15 +116,17 @@ func (v *View) buildResponseFields(r *responder) {
 	if subject == "" {
 		subject = untitledEvent
 	}
-	ui.Text(subject).Key("responder-subject").Style(s.FontWeight(s.Bold))
-	ui.Text(v.invitationTimeRange(invitation)).Key("responder-time")
-	if organizer, ok := invitation.Organizer().Get(); ok {
-		ui.Text("Organizer: " + participantLabel(organizer)).Key("responder-organizer")
-	}
-	if r.scope == scopeSeries {
-		buildFieldNote("responder-series-note", "Your answer applies to every occurrence of the series.")
-	}
-	ui.Field("Your response", func() {
+	v.formRow(nil, nil, "responder-event-row", "Event", func() {
+		ui.Text(subject).Key("responder-subject").Style(s.FontWeight(s.Medium), s.FontSize(theme.Label))
+		ui.Text(v.invitationTimeRange(invitation)).Key("responder-time").Style(s.FontSize(theme.Label), s.TextColor(p.TextMuted))
+		if organizer, ok := invitation.Organizer().Get(); ok {
+			ui.Text("Organizer: "+participantLabel(organizer)).Key("responder-organizer").Style(s.FontSize(theme.Label), s.TextColor(p.TextMuted))
+		}
+		if r.scope == scopeSeries {
+			buildFieldNote("responder-series-note", "Your answer applies to every occurrence of the series.")
+		}
+	})
+	v.formRow(nil, nil, "responder-action-row", "Your response", func() {
 		segments := live(v, func() []components.PillSegment {
 			segments := make([]components.PillSegment, len(responseLabels))
 			for i, label := range responseLabels {
@@ -128,40 +135,45 @@ func (v *View) buildResponseFields(r *responder) {
 			return segments
 		})
 		components.PillSegmented(components.PillSegmentedSpec{
-			ID: "responder-action", Label: "Your response", Selected: inputs.action, Segments: segments,
+			ID: "responder-action", Label: "Your response", Selected: inputs.action, Segments: segments, Hug: true,
 		}).OnChange(store(v, inputs.action, &r.action))
+		ui.Show(v.when(r.decline), func() { buildFieldNote("responder-decline-note", declineNote) })
 	})
-	ui.Checkbox(inputs.send, "Send response to organizer").Key("responder-send").Disabled(locked).
-		OnChange(store(v, inputs.send, &r.send))
+	v.formRow(nil, nil, "responder-send-row", "Tell organizer", func() {
+		valueLine("responder-send-line", func() {
+			ui.Switch(inputs.send, "").Key("responder-send").Label("Tell organizer").Disabled(locked).OnChange(store(v, inputs.send, &r.send))
+			ui.Show(v.when(func() bool { return r.send }), func() {
+				buildFieldNote("responder-send-note", sendResponseNote)
+			}, func() {
+				buildFieldNote("responder-silent-note", silentResponseNote)
+			})
+		})
+	})
 	ui.Show(v.when(func() bool { return r.send }), func() {
-		buildFieldNote("responder-send-note", sendResponseNote)
-		ui.Field("Comment (optional)", func() {
-			comment := ui.TextInput(inputs.comment).Placeholder("Add a note for the organizer")
-			comment.Key("responder-comment").Label("Response comment").Disabled(locked)
+		invalid := v.when(func() bool { return r.phase == responseInvalid })
+		v.formRow(invalid, live(v, func() string { return responseValidationText(r.err) }), "responder-comment-row", "Comment", func() {
+			comment := ui.TextInputBase(inputs.comment).Placeholder("Add a note for the organizer")
+			comment.Style(s.Grow(1), s.MinWidth(0), s.MinHeight(theme.Length(composerRowHeight)), s.FontSize(theme.Label), s.TextColor(p.Text))
+			comment.Key("responder-comment").Label("Comment").Disabled(locked)
 			comment.OnChange(store(v, inputs.comment, &r.comment))
 		})
-	}, func() {
-		buildFieldNote("responder-silent-note", silentResponseNote)
-	})
-	ui.Show(v.when(r.decline), func() {
-		buildFieldNote("responder-decline-note", declineNote)
 	})
 }
 
 func (v *View) buildResponderButtons(r *responder) {
-	ui.Show(v.when(func() bool { return r.phase == responseChooseScope }), func() {
-		ui.Row().Key("responder-buttons").Style(s.Justify(s.End)).Children(func() {
-			ui.Button("Cancel").Key("responder-close").OnClick(v.CloseResponder)
-		})
-	}, func() {
-		ui.Row().Key("responder-buttons").Style(s.Wrap(true), s.Gap(theme.SpaceS), s.Justify(s.End)).Children(func() {
+	p := theme.Of()
+	ui.Show(v.when(func() bool { return r.phase != responseChooseScope }), func() {
+		ui.Row().Key("responder-buttons").Style(
+			s.NoShrink(true), s.Wrap(true), s.Align(s.Center), s.Gap(theme.SpaceS), s.Justify(s.End), s.Padding(theme.SpaceM, composerPadX),
+			s.BorderWidth(1, 0, 0, 0), s.BorderColor(p.Divider),
+		).Children(func() {
 			closeLabel := live(v, func() string {
 				if r.finished() {
 					return "Done"
 				}
 				return "Cancel"
 			})
-			ui.Button(closeLabel).Key("responder-close").Disabled(v.when(r.inFlight)).OnClick(v.CloseResponder)
+			ui.Button(closeLabel).Key("responder-close").Style(components.CommandButton(false)...).Disabled(v.when(r.inFlight)).OnClick(v.CloseResponder)
 			ui.Show(v.when(func() bool { return r.phase != responseLoading && !r.finished() }), func() {
 				label := live(v, func() string {
 					if r.inFlight() {
@@ -169,7 +181,7 @@ func (v *View) buildResponderButtons(r *responder) {
 					}
 					return "Send response"
 				})
-				ui.PrimaryButton(label).Key("responder-submit").
+				ui.PrimaryButton(label).Key("responder-submit").Style(components.CommandButton(true)...).
 					Disabled(v.when(func() bool { return !r.canSend() })).OnClick(v.SubmitResponse)
 			})
 		})
