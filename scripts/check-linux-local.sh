@@ -143,6 +143,7 @@ except (subprocess.CalledProcessError, OSError):
 changed = sorted({os.fsdecode(name) for name in listed.split(b"\0") if name})
 
 touched = set()
+only = set()
 models = False
 for path in changed:
     if path in FULL_RUN_FILES:
@@ -153,10 +154,13 @@ for path in changed:
         continue
     elif owner(path) is None:
         full("cannot map " + path + " to a package")
+    elif path.endswith("_test.go") or path.startswith(tuple(READ_BY)):
+        # No other package imports a test file or reads the design files.
+        only.add(owner(path))
     else:
         touched.add(owner(path))
 
-affected = sorted(path for path, info in packages.items() if closure(info) & touched)
+affected = sorted(only | {path for path, info in packages.items() if closure(info) & touched})
 say("mode", "affected")
 say("base", base[:10])
 say("changed", str(len(changed)))
@@ -176,7 +180,7 @@ while IFS=$'\t' read -r key value; do
     mode) scope_mode="$value" ;;
     reason) scope_reason="$value" ;;
     base) scope_note="merge base $value" ;;
-    changed) scope_note="$scope_note, $value changed files" ;;
+    changed) scope_note="$scope_note, $value files changed" ;;
     models) scope_models="$value" ;;
     total) scope_total="$value" ;;
     race) scope_race="$value" ;;
