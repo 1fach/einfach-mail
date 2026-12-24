@@ -433,6 +433,32 @@ func TestPreviewWorkspaceEndToEndFlow(t *testing.T) {
 	}
 }
 
+func TestAddressBookNewMailOpensMailComposerWithRecipient(t *testing.T) {
+	ws := buildPreviewWorkspace(previewConfig{
+		Enabled:            true,
+		Scenario:           workspace.PreviewFullAccess,
+		InitialDestination: workspace.DestinationAddressBook,
+		Now:                testNow,
+	}, func(bool) {}, &previewHTMLRenderer{}, workspace.WindowControls{}, nil)
+
+	tt := newTester(t, ws.Build, defaultWindowWidth, defaultWindowHeight, ui.TesterOptions{Now: testNow})
+	waitUntil(t, tt, func() bool { return tt.HasText("Elena Example") }, "Address Book contacts rendered")
+	clickWhenReady(t, tt, "Elena Example")
+	clickWhenReady(t, tt, "New mail")
+	waitUntil(t, tt, func() bool {
+		return ws.Destination() == workspace.DestinationMail && tt.HasText("New message")
+	}, "Mail composer opened")
+
+	to, ok := tt.AccessByRole(ui.RoleComboBox, "To")
+	if !ok {
+		t.Fatalf("missing To field; texts=%q", tt.Texts())
+	}
+	if to.Value != "elena@example.test" {
+		t.Errorf("To = %q, want the contact's primary address", to.Value)
+	}
+	waitUntil(t, tt, func() bool { return tt.Focused("Subject") }, "Subject focused")
+}
+
 func TestMainWindowDrawsItsOwnTitleBar(t *testing.T) {
 	opts := mainWindowOptions(1200, 800, "main", true, nil)
 	if opts.TitleBarStyle != mygo.TitleBarHidden || !opts.HideWindowButtons {

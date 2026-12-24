@@ -42,6 +42,13 @@ type Workspace struct {
 	contactsFactory    ContactsViewFactory
 	clearNotifications func()
 
+	// sessionGen and paneGen change whenever session and activePane do. The
+	// views that follow them key on these counters, because a key is printed by
+	// the Tester and the developer tools, and printing a pointer copies the
+	// pane or session its goroutines are still using.
+	sessionGen uint64
+	paneGen    uint64
+
 	// pendingComposeTo is the address the Address Book asked Mail to open a
 	// new message for. Mounting Mail takes it, and sign-out, a restore and
 	// Close drop it.
@@ -262,7 +269,7 @@ func (w *Workspace) showAccountsSection() {
 func (w *Workspace) closeActivePane() {
 	if w.activePane != nil {
 		w.activePane.Close()
-		w.activePane = nil
+		w.setActivePane(nil)
 		w.pageDest = 0
 	}
 }
@@ -365,7 +372,7 @@ func (w *Workspace) finishOpenContent(
 			w.showAccountsSection()
 			return
 		}
-		w.session = session
+		w.setSession(session)
 		if target == DestinationSettings {
 			return
 		}
@@ -406,21 +413,21 @@ func (w *Workspace) mountAccountPane(
 	case DestinationMail:
 		args.InitialComposeTo = initialComposeTo
 		if w.mailFactory != nil {
-			w.activePane = w.mailFactory(args)
+			w.setActivePane(w.mailFactory(args))
 			return
 		}
 	case DestinationCalendar:
 		if w.calendarFactory != nil {
-			w.activePane = w.calendarFactory(args)
+			w.setActivePane(w.calendarFactory(args))
 			return
 		}
 	case DestinationAddressBook:
 		if w.contactsFactory != nil {
-			w.activePane = w.contactsFactory(args)
+			w.setActivePane(w.contactsFactory(args))
 			return
 		}
 	}
-	w.activePane = &placeholderPane{kind: target, account: acc}
+	w.setActivePane(&placeholderPane{kind: target, account: acc})
 }
 
 func (w *Workspace) reviewPermission(req appaccount.PermissionRequest) {
@@ -499,7 +506,17 @@ func (w *Workspace) releaseSession() {
 		return
 	}
 	_ = w.session.Close()
-	w.session = nil
+	w.setSession(nil)
+}
+
+func (w *Workspace) setSession(session *appaccount.AccountSession) {
+	w.session = session
+	w.sessionGen++
+}
+
+func (w *Workspace) setActivePane(pane FeaturePane) {
+	w.activePane = pane
+	w.paneGen++
 }
 
 func closeDiscardedSession(session *appaccount.AccountSession) {
@@ -682,9 +699,9 @@ func (w *Workspace) buildSidebar() {
 // eachPane builds the mounted pane's part anew when another pane takes its
 // place.
 func (w *Workspace) eachPane(build func(FeaturePane)) {
-	ui.DynamicOn(derive(w, func() FeaturePane { return w.activePane }).Get, func(pane FeaturePane) {
-		if pane != nil {
-			build(pane)
+	ui.DynamicOn(derive(w, func() uint64 { return w.paneGen }).Get, func(uint64) {
+		if w.activePane != nil {
+			build(w.activePane)
 		}
 	})
 }
@@ -818,7 +835,7 @@ func (w *Workspace) buildAccountsSectionBody() {
 	})
 	ui.DynamicOn(derive(w, w.openingLabel).Get, buildOpeningStatus)
 	w.accountView.BuildBody()
-	ui.DynamicOn(derive(w, w.signatureSession).Get, w.buildSignatureSection)
+	ui.DynamicOn(derive(w, w.signatureKey).Get, func(uint64) { w.buildSignatureSection(w.signatureSession()) })
 }
 
 func (w *Workspace) openingLabel() string {
@@ -858,6 +875,15 @@ func (w *Workspace) signatureSession() *appaccount.AccountSession {
 		return nil
 	}
 	return w.session
+}
+
+// signatureKey changes with the session the signature is edited in, and is zero
+// while there is nothing to edit.
+func (w *Workspace) signatureKey() uint64 {
+	if w.signatureSession() == nil {
+		return 0
+	}
+	return w.sessionGen
 }
 
 // buildSignatureSection's editor outlives the section, so a draft is kept while

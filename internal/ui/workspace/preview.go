@@ -95,7 +95,7 @@ func NewPreviewWorkspace(opts PreviewOptions) *Workspace {
 		w.accountView.SetConnectedAccountForPreview(account)
 		if slices.Contains(previewDestinations, opts.InitialDestination) {
 			if session, err := sessionFactory.OpenSession(context.Background(), account.Profile.ID()); err == nil {
-				w.session = session
+				w.setSession(session)
 			}
 			w.NavigateTo(opts.InitialDestination)
 		}
