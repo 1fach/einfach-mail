@@ -628,11 +628,17 @@ func (w *Workspace) titleBarHasToggle() bool {
 	return w.hasSidebar() && w.destination != DestinationSettings && !w.paneOwnsSidebarToggle()
 }
 
+// windowTitle names the destination in the title bar. The Settings dialog
+// covers a pane that stays mounted, so the title keeps naming that pane.
 func (w *Workspace) windowTitle(mode components.NavigationMode) string {
-	if w.destination == DestinationSettings {
-		return DestinationSettings.String()
+	dest := w.destination
+	if dest == DestinationSettings && w.activePane != nil && w.pageDest != 0 {
+		dest = w.pageDest
 	}
-	title := w.destination.String()
+	title := dest.String()
+	if dest == DestinationSettings {
+		return title
+	}
 	if titler, ok := w.activePane.(FolderTitler); ok && mode != components.NavExpanded {
 		if folder := titler.FolderTitle(); folder != "" {
 			title += " · " + folder
@@ -642,7 +648,7 @@ func (w *Workspace) windowTitle(mode components.NavigationMode) string {
 }
 
 func (w *Workspace) buildSidebarToggle() {
-	components.GlassIconButton(func() components.GlassPillAction {
+	components.ToolbarIconButton(func() components.GlassPillAction {
 		action := components.GlassPillAction{
 			ID:      "sidebar-toggle",
 			Label:   "Hide sidebar",
@@ -657,7 +663,7 @@ func (w *Workspace) buildSidebarToggle() {
 			action.Label, action.Icon = "Open navigation", icons.Menu
 		}
 		return action
-	})
+	}, theme.IconM)
 }
 
 func (w *Workspace) buildRail() {
@@ -691,9 +697,19 @@ func (w *Workspace) railItem(dest Destination) components.AppRailItem {
 	}
 }
 
+// buildSidebar stacks the pane's primary action, the account identity and the
+// pane's navigation, 16 px apart as the design has them.
 func (w *Workspace) buildSidebar() {
-	ui.DynamicOn(derive(w, w.accountIdentity).Get, buildAccountIdentity)
-	w.eachPane(FeaturePane.BuildNavigation)
+	w.eachPane(func(pane FeaturePane) {
+		owner, hasAction := pane.(PrimaryActionOwner)
+		if hasAction {
+			ui.Column().Key("workspace-primary-action").
+				Style(s.Padding(theme.SpaceS, theme.SpaceM, 0, theme.SpaceM)).
+				Children(owner.BuildPrimaryAction)
+		}
+		ui.DynamicOn(derive(w, w.accountIdentity).Get, func(id accountIdentity) { buildAccountIdentity(id, hasAction) })
+		pane.BuildNavigation()
+	})
 }
 
 // eachPane builds the mounted pane's part anew when another pane takes its
@@ -789,21 +805,28 @@ func (w *Workspace) accountIdentity() accountIdentity {
 	return id
 }
 
-func buildAccountIdentity(id accountIdentity) {
+// buildAccountIdentity is the badge under the primary action. It sits 16 px
+// below the action, or 8 px below the top of the sidebar when the pane has none.
+func buildAccountIdentity(id accountIdentity, belowAction bool) {
 	if id == (accountIdentity{}) {
 		return
+	}
+	// The sidebar's 12 px side padding and the badge's own 4 px.
+	top := theme.SpaceS + 4
+	if belowAction {
+		top = theme.SpaceL + 4
 	}
 	ui.Row().Key("active-account-identity").
 		Role(ui.RoleGroup).
 		Label("Active account: "+id.label).
-		Style(s.Padding(theme.SpaceM, theme.SpaceL), s.Gap(theme.SpaceM), s.Align(s.Center)).
+		Style(s.Padding(top, theme.SpaceM+4, 0, theme.SpaceM+4), s.Gap(10), s.Align(s.Center)).
 		Children(func() {
-			ui.Avatar(id.label, nil)
-			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(theme.SpaceXXS)).Children(func() {
-				ui.Text(id.label).Style(s.FontWeight(s.Bold), s.SingleLine(true))
+			components.Avatar(id.label, theme.AvatarSmall)
+			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
+				ui.Text(id.label).Style(s.FontSize(theme.Label), s.FontWeight(s.Semibold), s.SingleLine(true))
 				if id.mailbox != "" {
 					ui.Text(id.mailbox).
-						Style(s.FontSize(theme.Caption), s.TextColor(theme.Of().TextMuted), s.SingleLine(true))
+						Style(s.FontSize(theme.Caption), s.TextColor(theme.Of().TextSubtle), s.SingleLine(true))
 				}
 			})
 		})
@@ -857,14 +880,10 @@ func buildOpeningStatus(label string) {
 	if label == "" {
 		return
 	}
-	ui.Row().Key("workspace-opening-status").
-		Style(s.Gap(theme.SpaceS), s.Align(s.Center)).
+	ui.Column().Key("workspace-opening-status").
 		Role(ui.RoleStatus).
 		Label(label).
-		Children(func() {
-			ui.Spinner().Label(label)
-			ui.Text(label)
-		})
+		Children(func() { components.InlineLoading(label) })
 }
 
 // signatureSession is the connected account's session, whose encrypted cache

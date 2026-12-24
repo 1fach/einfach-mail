@@ -118,6 +118,13 @@ type SidebarToggleOwner interface {
 	OwnsSidebarToggle() bool
 }
 
+// PrimaryActionOwner is optional. A pane that has one builds its main action,
+// such as New mail, from BuildPrimaryAction. The workspace puts it above the
+// account identity, and the pane's navigation leaves it out.
+type PrimaryActionOwner interface {
+	BuildPrimaryAction()
+}
+
 // WindowControls are wired to the window by the app, so the workspace never
 // touches it. A nil action does nothing. The title bar follows IsMaximized, so
 // it reads a signal that changes with the window.
@@ -169,7 +176,7 @@ type placeholderPane struct {
 
 func (p *placeholderPane) BuildNavigation() {
 	ui.Column().Key("placeholder-nav").Style(s.Grow(1), s.Padding(theme.SpaceM)).Children(func() {
-		ui.Text(p.kind.String()).Style(s.FontWeight(s.Bold))
+		ui.Text(p.kind.String()).Style(s.FontWeight(s.Semibold))
 	})
 }
 
