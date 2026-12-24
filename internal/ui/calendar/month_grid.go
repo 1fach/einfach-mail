@@ -68,11 +68,22 @@ func (w monthWeek) items() []monthItem {
 func (v *View) buildMonthGrid(agenda *ui.Memo[periodAgenda]) {
 	p := theme.Of()
 	grid := fittedMonthGrid(v.period.Start(), v.period.FirstWeekday())
+	// The weeks follow what they are laid out from, not every commit, which a
+	// keystroke in a dialog over the month makes.
+	clock := components.ClockOf(v.period.Zone())
+	source := ui.NewMemo(func() monthSource {
+		v.rev.Follow()
+		clock()
+		return monthSource{
+			shown: v.shown, start: v.period.Start(), first: v.period.FirstWeekday(), zone: v.period.Zone(), today: v.today(),
+		}
+	})
 	weeks := ui.NewMemoFunc(func() []monthWeek {
-		shown := agenda.Get()
+		source.Get()
+		shown := agenda.Peek()
 		laid := make([]monthWeek, len(grid.weeks))
 		for w, week := range grid.weeks {
-			laid[w] = layoutMonthWeek(week, shown, v.period.Zone())
+			laid[w] = v.layoutWeek(week, shown, v.period.Zone())
 		}
 		return laid
 	}, nil)
@@ -95,6 +106,16 @@ func (v *View) buildMonthGrid(agenda *ui.Memo[periodAgenda]) {
 				})
 			})
 		})
+}
+
+// monthSource is what the week rows are laid out from, apart from the events,
+// which shown counts.
+type monthSource struct {
+	shown uint64
+	start components.Date
+	first time.Weekday
+	zone  *time.Location
+	today components.Date
 }
 
 // monthDraw is what the week rows of one month share.

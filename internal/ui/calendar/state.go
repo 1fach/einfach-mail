@@ -95,6 +95,11 @@ type View struct {
 	loadPending bool
 
 	events []domaincalendar.Occurrence
+	// shown counts the changes of what the agenda is built from other than the
+	// period and the day: the events, the calendars and the hour cycle.
+	shown uint64
+	// layoutWeek lays out a week of the month grid.
+	layoutWeek func(week [7]components.Date, agenda periodAgenda, zone *time.Location) monthWeek
 	// calendars is primary first. styles is keyed by calendar key. syncedCalendars
 	// holds the secondary calendars that have synced this period.
 	calendars       []domaincalendar.Calendar
@@ -175,6 +180,7 @@ func NewView(opts Options) *View {
 		responderShown:    ui.NewSignal[*responder](nil),
 		hoursScroll:       ui.NewScrollState(),
 		monthScroll:       ui.NewScrollState(),
+		layoutWeek:        layoutMonthWeek,
 	}
 	v.anchor = clock.Today()
 	// A placeholder week: the first build replaces it with the region's week
@@ -362,6 +368,7 @@ func (v *View) reloadCachedView() {
 }
 
 func (v *View) applySnapshot(snapshot appcalendar.Snapshot) {
+	v.shown++
 	v.events = snapshot.Events
 	v.applyCalendars(snapshot)
 	v.pendingCreation = snapshot.PendingCreation
@@ -384,6 +391,7 @@ func (v *View) requireAccountSync() {
 
 func (v *View) followRegion(region i18n.Region) {
 	v.hourCycle = region.HourCycle
+	v.shown++
 	first := !v.regionRead
 	v.regionRead = true
 	if !first && region.FirstWeekday == v.period.FirstWeekday() {
@@ -434,6 +442,7 @@ func (v *View) showPeriod(period CalendarPeriod) {
 	v.status, v.statusErr = statusIdle, nil
 	v.calendarWarn, v.cursorRejected = false, false
 	v.events = nil
+	v.shown++
 	v.lastSync = time.Time{}
 	v.hoursOpened = false
 	clear(v.moreListOpen)
