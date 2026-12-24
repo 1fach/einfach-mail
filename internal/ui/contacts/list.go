@@ -201,7 +201,8 @@ func (v *View) buildContactRowBody(id string) {
 			ui.Text(name).Style(
 				s.SingleLine(true), s.MinWidth(0), s.FontWeight(s.Medium), s.When(selected, s.FontWeight(s.Semibold)))
 			ui.Text(live(v, func() string { return subtitle(v.contact(id)) })).
-				Style(s.FontSize(theme.Caption), s.TextColor(p.TextSubtle), s.SingleLine(true))
+				Style(
+					s.FontSize(theme.Caption), s.TextColor(p.TextSubtle), s.When(selected, s.TextColor(p.TextMuted)), s.SingleLine(true))
 		})
 		ui.Show(live(v, func() bool { return extra() != "" }), func() {
 			ui.Row().Key("contact-more").
@@ -211,7 +212,8 @@ func (v *View) buildContactRowBody(id string) {
 				).
 				Children(func() {
 					ui.Text(live(v, extra)).
-						Style(s.FontSize(theme.Caption), s.FontWeight(s.Medium), s.TextColor(p.TextSubtle), s.SingleLine(true))
+						Style(s.FontSize(theme.Caption), s.FontWeight(s.Medium), s.TextColor(p.TextSubtle),
+							s.When(selected, s.TextColor(p.TextMuted)), s.SingleLine(true))
 				})
 		})
 	})
