@@ -456,6 +456,7 @@ func (v *View) syncFailureNotice(now time.Time) (components.InfoBarSpec, bool) {
 	spec := components.InfoBarSpec{
 		ID:              "mail-sync-failure",
 		Tone:            theme.ToneWarning,
+		Icon:            authIcon(v.syncErr),
 		Message:         msg,
 		Alert:           true,
 		AccessibleLabel: msg,

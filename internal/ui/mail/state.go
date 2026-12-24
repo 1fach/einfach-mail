@@ -13,11 +13,12 @@ import (
 	domainmail "einfach-mail/internal/domain/mail"
 	domainshared "einfach-mail/internal/domain/shared"
 	"einfach-mail/internal/ui/components"
+	"einfach-mail/internal/ui/theme"
 )
 
 const (
 	messageListMinWidth     float32 = 288
-	messageListDefaultWidth float32 = 352
+	messageListDefaultWidth         = theme.ListWidth
 	messageListMaxWidth     float32 = 480
 	messageReaderMinWidth   float32 = 480
 	splitHandleReserve      float32 = 16

@@ -17,7 +17,14 @@ const (
 	syncingTooltip    = "Syncing…"
 	readOnlyTag       = "Read-only"
 
-	searchPillHeight float32 = 32
+	searchPillHeight float32 = 36
+	// searchPillEndPad is the space after the shortcut's pill.
+	searchPillEndPad float32 = 6
+	// shortcutHintHeight is the height of the pill that holds the search
+	// shortcut.
+	shortcutHintHeight float32 = 20
+	// syncGlyphSize is the size of the sync icon, 2 px under the toggle's.
+	syncGlyphSize float32 = 18
 )
 
 // buildListHeader does not repeat the folder's name, because the selected
@@ -25,7 +32,7 @@ const (
 func (v *View) buildListHeader() {
 	p := theme.Of()
 	ui.Row().Key("mail-list-header").
-		Style(s.MinHeight(theme.Length(theme.PaneHeaderHeight)), s.NoShrink(true), s.Align(s.Center), s.Gap(theme.SpaceS), s.Padding(0, theme.SpaceM, 0, theme.SpaceM), s.BorderColor(p.Divider), s.BorderWidth(0, 0, 1, 0)).
+		Style(s.MinHeight(theme.Length(theme.PaneHeaderHeight)), s.NoShrink(true), s.Align(s.Center), s.Gap(theme.SpaceXS), s.Padding(0, theme.SpaceS)).
 		Children(func() {
 			if v.opts.BuildSidebarToggle != nil {
 				v.opts.BuildSidebarToggle()
@@ -53,7 +60,7 @@ func (v *View) buildSearchPill() {
 		Role(ui.RoleSearch).
 		Label(searchLandmark).
 		Children(func() {
-			ui.Icon(icons.Search).Style(s.FontSize(theme.Body), s.TextColor(p.TextMuted))
+			ui.Icon(icons.Search).Style(s.FontSize(theme.Length(theme.IconS)), s.NoShrink(true), s.TextColor(p.TextSubtle))
 			field = ui.TextInputBase(v.search.input).
 				Placeholder(searchPlaceholder).
 				OnChange(v.act(func() {
@@ -63,7 +70,7 @@ func (v *View) buildSearchPill() {
 				OnSubmit(v.act(v.runSearch))
 			field.Key("mail-search-field").
 				Label(searchFieldLabel).
-				Style(s.Grow(1), s.MinWidth(0))
+				Style(s.Grow(1), s.MinWidth(0), s.FontSize(theme.Label))
 			searchShortcut.Describe(field.Element)
 			field.OnShortcut(0, ui.KeyEscape, v.act(v.escapeSearch))
 			ui.Show(hasText, func() {
@@ -76,13 +83,20 @@ func (v *View) buildSearchPill() {
 					})
 			})
 			ui.Show(func() bool { return !hasText() && !focused() }, func() {
-				ui.Text(searchShortcut.Text()).
-					Style(s.SingleLine(true), s.NoShrink(true), s.FontSize(theme.Caption), s.TextColor(p.TextSubtle))
+				ui.Row().Key("mail-search-shortcut").
+					Style(
+						s.Height(theme.Length(shortcutHintHeight)), s.NoShrink(true), s.Align(s.Center),
+						s.Padding(0, theme.SpaceS), s.Radius(theme.RadiusPill), s.Background(p.Active),
+					).
+					Children(func() {
+						ui.Text(searchShortcut.Text()).
+							Style(s.SingleLine(true), s.FontSize(theme.Micro), s.FontWeight(s.Medium), s.TextColor(p.TextSubtle))
+					})
 			})
 		})
 	pill.Style(
-		s.Grow(1), s.MinWidth(0), s.Height(theme.Length(searchPillHeight)), s.Align(s.Center), s.Gap(theme.SpaceXS),
-		s.Padding(0, theme.SpaceM, 0, theme.SpaceM), s.Background(p.Input), s.BorderWidth(1), s.BorderColor(border),
+		s.Grow(1), s.MinWidth(0), s.Height(theme.Length(searchPillHeight)), s.Align(s.Center), s.Gap(theme.SpaceS),
+		s.Padding(0, searchPillEndPad, 0, theme.SpaceM), s.Background(p.Input), s.BorderWidth(1), s.BorderColor(border),
 		s.Radius(theme.RadiusPill),
 	)
 	searchShortcut.OnWindow(func() {
@@ -93,7 +107,7 @@ func (v *View) buildSearchPill() {
 
 func (v *View) buildSyncButton() {
 	refresh := v.act(v.Refresh)
-	components.GlassIconButton(live(v, func() components.GlassPillAction {
+	components.ToolbarIconButton(live(v, func() components.GlassPillAction {
 		syncing := v.syncStatus.isActive()
 		return components.GlassPillAction{
 			ID:       "sync-mail",
@@ -104,5 +118,5 @@ func (v *View) buildSyncButton() {
 			OnClick:  refresh,
 			Spin:     syncing,
 		}
-	}))
+	}), syncGlyphSize)
 }

@@ -91,7 +91,7 @@ func TestOptionsOfAnotherFolderPicksItAndNeverClaimsASyncIsMissing(t *testing.T)
 	t.Cleanup(h.view.Close)
 	h.waitSynced(t, tt)
 
-	if err := tt.Click("Options for Sent Items"); err != nil {
+	if err := tt.RightClick("Sent Items"); err != nil {
 		t.Fatalf("open Options: %v", err)
 	}
 	if h.view.selectedFolder == nil || *h.view.selectedFolder != h.sentRef {
@@ -99,7 +99,7 @@ func TestOptionsOfAnotherFolderPicksItAndNeverClaimsASyncIsMissing(t *testing.T)
 	}
 	closeMenu(tt)
 	waitMailUntil(t, tt, func() bool { return h.view.syncStatus == syncUpToDate && !h.view.folderWriteSyncReq }, "the picked folder to sync")
-	if err := tt.Click("Options for Sent Items"); err != nil {
+	if err := tt.RightClick("Sent Items"); err != nil {
 		t.Fatalf("reopen Options: %v", err)
 	}
 	if err := chooseMenuItem(tt, markAllReadLabel); err != nil {
@@ -197,9 +197,7 @@ func TestAConfirmedFolderChangeAfterAPersistentFolderErrorIsAToast(t *testing.T)
 				h.provider.Folders = append(h.provider.Folders, work)
 				return created, nil
 			}
-			if err := tt.Click("New folder…"); err != nil {
-				t.Fatal(err)
-			}
+			chooseFolderMenuItem(t, tt, "Folders", newFolderLabel)
 			if err := tt.Click("Folder name"); err != nil {
 				t.Fatal(err)
 			}
@@ -210,7 +208,7 @@ func TestAConfirmedFolderChangeAfterAPersistentFolderErrorIsAToast(t *testing.T)
 		}, func(h *mailTestHarness) bool { return !h.view.folderCreate.open }},
 		{"rename", "Folder renamed.", func(t *testing.T, h *mailTestHarness, tt *ui.Tester) {
 			serveAlphaAsBeta(h, h.nestedRef, &h.customRef)
-			if err := tt.Click("Options for Alpha"); err != nil {
+			if err := tt.RightClick("Alpha"); err != nil {
 				t.Fatal(err)
 			}
 			if err := chooseMenuItem(tt, "Rename…"); err != nil {
@@ -362,7 +360,7 @@ func TestDeletedItemsMenuOffersEmptyDeletedItemsAndNotEmptyFolder(t *testing.T) 
 	}
 	menu := shownMenu(tt)
 	closeMenu(tt)
-	if want := []string{markAllReadLabel, "-", emptyDeletedMenuLabel}; !slices.Equal(menu, want) {
+	if want := []string{markAllReadLabel, "-", emptyDeletedMenuLabel, "-", newFolderLabel}; !slices.Equal(menu, want) {
 		t.Errorf("Deleted Items menu = %q, want %q", menu, want)
 	}
 }

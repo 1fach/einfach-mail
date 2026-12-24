@@ -70,12 +70,8 @@ func TestFolderOrderingAndReadOnlyPermissionGating(t *testing.T) {
 	if _, ok := roTT.AccessByRole(ui.RoleButton, "Mark all as read"); ok {
 		t.Fatal("Mark all as read must be hidden on read-only account")
 	}
-	if err := roTT.Click("Review mail permissions…"); err != nil {
-		t.Fatalf("click review mail permissions: %v", err)
-	}
-	reqs := ro.permissionRequests()
-	if len(reqs) != 1 || reqs[0] != appaccount.PermissionMailReadWrite {
-		t.Fatalf("permission requests = %v, want [PermissionMailReadWrite]", reqs)
+	if _, ok := roTT.AccessNamed("Review mail permissions…"); ok {
+		t.Fatal("the sidebar offers a permission review button, which only a notice does")
 	}
 }
 
@@ -115,9 +111,7 @@ func TestFolderCreateRenameMoveAndMarkAllRead(t *testing.T) {
 	defer h.view.Close()
 	h.waitSynced(t, tt)
 
-	if err := tt.Click("New folder…"); err != nil {
-		t.Fatalf("click New folder: %v", err)
-	}
+	chooseFolderMenuItem(t, tt, "Folders", newFolderLabel)
 	if err := tt.Click("Create"); err != nil {
 		t.Fatalf("submit empty folder name: %v", err)
 	}
@@ -135,7 +129,7 @@ func TestFolderCreateRenameMoveAndMarkAllRead(t *testing.T) {
 		return !h.view.folderCreate.open && tt.HasText("Folder created.") && tt.HasText("Work")
 	}, "folder created")
 
-	if err := tt.Click("Options for Alpha"); err != nil {
+	if err := tt.RightClick("Alpha"); err != nil {
 		t.Fatalf("open options for Alpha: %v", err)
 	}
 	if err := chooseMenuItem(tt, "Rename…"); err != nil {
@@ -153,7 +147,7 @@ func TestFolderCreateRenameMoveAndMarkAllRead(t *testing.T) {
 		return !h.view.folderRename.open && tt.HasText("Folder renamed.") && tt.HasText("Beta")
 	}, "folder renamed")
 
-	if err := tt.Click("Options for Beta"); err != nil {
+	if err := tt.RightClick("Beta"); err != nil {
 		t.Fatalf("open options for Beta: %v", err)
 	}
 	if err := chooseMenuItem(tt, "Move…"); err != nil {
@@ -200,9 +194,7 @@ func TestFolderCreateAccessDeniedOffersPermissionReview(t *testing.T) {
 	defer h.view.Close()
 	h.waitSynced(t, tt)
 
-	if err := tt.Click("New folder…"); err != nil {
-		t.Fatalf("click New folder: %v", err)
-	}
+	chooseFolderMenuItem(t, tt, "Folders", newFolderLabel)
 	tt.Type("Blocked")
 	if err := tt.Click("Create"); err != nil {
 		t.Fatalf("submit folder create: %v", err)

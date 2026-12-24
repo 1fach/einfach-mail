@@ -18,20 +18,36 @@ import (
 	"einfach-mail/internal/ui/theme"
 )
 
-const unreadDotSize float32 = 8
+const (
+	// unreadDotSize is the unread dot, 5 px in from the left edge of its row and
+	// 22 px down.
+	unreadDotSize                 = 7
+	unreadDotLeft         float32 = 5
+	unreadDotTop          float32 = 22
+	messageRowRadius      float32 = 10
+	messageTagGap         float32 = 6
+	attachmentTagHeight   float32 = 20
+	attachmentTagGlyph    float32 = 12
+	attachmentTagFallback         = "Attachment"
+	attachmentTagMaxWidth float32 = 180
+)
 
 // messageRowHeight estimates the height of a row that was never in view.
 const messageRowHeight float32 = 76
 
 // buildMessageListPane keeps its header and search field while the list below
-// them changes.
-func (v *View) buildMessageListPane(clock func() components.LocalClock) {
+// them changes. A list that fills the window carries the feedback banners,
+// which otherwise sit in the reading pane.
+func (v *View) buildMessageListPane(clock func() components.LocalClock, banners bool) {
 	p := theme.Of()
 	ui.Column().Key("mail-message-list").
 		Role(ui.RoleGroup).
 		Label("Message list").
 		Style(paneStyle, s.Background(p.List), s.BorderColor(p.Divider), s.BorderWidth(0, 1, 0, 0)).
 		Children(func() {
+			if banners {
+				v.buildTopFeedbackBanners(clock)
+			}
 			v.buildListHeader()
 			v.buildSearchStatus()
 			v.buildInboxTabs()
@@ -79,12 +95,11 @@ func (v *View) buildListContent(content listContent, clock func() components.Loc
 	muted := s.TextColor(theme.Of().TextMuted)
 	switch content.kind {
 	case listShowsLoading:
-		ui.Column().Key("mail-list-loading").Style(s.Padding(theme.SpaceL)).Children(func() {
-			ui.Row().Style(s.Gap(theme.SpaceS), s.Align(s.Center)).Role(ui.RoleStatus).Label("Loading messages…").Children(func() {
-				ui.Spinner().Label("Loading messages…")
-				ui.Text("Loading messages…").Style(muted)
-			})
-		})
+		ui.Column().Key("mail-list-loading").
+			Role(ui.RoleStatus).
+			Label("Loading messages…").
+			Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Padding(theme.SpaceL)).
+			Children(func() { components.InlineLoading("Loading messages…") })
 	case listShowsError:
 		v.show(func() bool { _, visible := v.listErrorNotice(); return visible }, func() {
 			ui.Column().Key("mail-list-error-wrap").Style(s.Padding(theme.SpaceM)).Children(func() {
@@ -238,7 +253,7 @@ func (v *View) buildReadyMessageList(clock func() components.LocalClock) {
 			EstimatedRowHeight(messageRowHeight).
 			Keep(focusWanted.Peek).
 			Role(ui.RoleGroup).
-			Style(s.Grow(1), s.MinHeight(0), s.Padding(theme.SpaceXS), s.Gap(theme.SpaceXXS))
+			Style(s.Grow(1), s.MinHeight(0), s.Padding(0, theme.SpaceS, theme.SpaceS, theme.SpaceS), s.Gap(theme.SpaceXXS))
 		v.revealWantedMessage(list, focusWanted.Peek)
 	}).Style(s.Grow(1), s.MinHeight(0))
 }
@@ -308,9 +323,13 @@ func (v *View) buildMessageRow(row messageRow) {
 			}
 			return label
 		}),
-		Index:    row.index,
-		Count:    func() int { return len(row.shown.Get().messages) },
-		Selected: selected,
+		Index:          row.index,
+		Count:          func() int { return len(row.shown.Get().messages) },
+		Selected:       selected,
+		Radius:         messageRowRadius,
+		Padding:        s.Padding(10, theme.SpaceM, 10, theme.SpaceL),
+		SelectedRim:    true,
+		SelectedShadow: true,
 		TabStop: func() bool {
 			return selected() || (row.selected.Get() == components.NoSelection && row.index() == 0)
 		},
@@ -364,6 +383,7 @@ func (v *View) messageRowSummary(row messageRow) *ui.Memo[messageRowSummary] {
 			return last
 		}
 		last = summarizeMessageRow(shown.messages[i], now)
+		last.attachment, last.attachmentNamed = v.mainReader.firstAttachmentOf(row.id)
 		if v.search.uncached[row.id] {
 			last.notOnDevice = true
 			last.accessibleDetails += ". " + notOnDeviceText
@@ -394,6 +414,9 @@ func (v *View) openMessageForRowMenu(id domainshared.MessageID, expectedFolder d
 	}
 }
 
+// buildMessageRowBody lays a row out as the design does: the unread dot on the
+// row's own edge, then the avatar beside a column of the sender and time, the
+// subject, the preview and the tags.
 func (v *View) buildMessageRowBody(summary func() messageRowSummary) {
 	p := theme.Of()
 	field := func(read func(messageRowSummary) string) func() string {
@@ -403,49 +426,104 @@ func (v *View) buildMessageRowBody(summary func() messageRowSummary) {
 		return func() bool { return read(summary()) }
 	}
 	unread := when(func(r messageRowSummary) bool { return r.unread })
-	strong := s.When(unread, s.FontWeight(s.Bold))
+	semiboldWhenUnread := s.When(unread, s.FontWeight(s.Semibold))
 	line := s.Of(s.SingleLine(true), s.Grow(1), s.MinWidth(0))
-	caption := s.Of(s.FontSize(theme.Caption), s.TextColor(p.TextMuted))
-	glyph := func(shown func() bool, icon *ui.SVG, color s.Color) {
-		ui.Show(shown, func() { ui.Icon(icon).Style(s.FontSize(theme.Caption), s.TextColor(color)) })
-	}
 	badge := func(shown func() bool, label string) {
 		ui.Show(shown, func() { ui.Badge(label).Style(s.TextColor(p.TextMuted)) })
 	}
-	flag := func(status domainmail.FollowUpFlagStatus) func() bool {
-		return when(func(r messageRowSummary) bool { return r.flagStatus == status })
+	flag := func(status domainmail.FollowUpFlagStatus, color s.Color) {
+		ui.Show(when(func(r messageRowSummary) bool { return r.flagStatus == status }), func() {
+			ui.Icon(icons.Flag).Style(s.FontSize(theme.Length(theme.IconXS)), s.NoShrink(true), s.TextColor(color))
+		})
 	}
 
-	ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Align(s.Center), s.Gap(theme.SpaceS)).Children(func() {
-		ui.Box().Style(
-			s.Width(unreadDotSize), s.Height(unreadDotSize), s.Radius(theme.RadiusPill), s.NoShrink(true),
-			s.When(unread, s.Background(p.Primary)),
-		)
+	ui.Show(unread, func() {
+		ui.Box().Key("message-unread-dot").
+			Style(
+				s.Position(s.Absolute), s.Left(unreadDotLeft), s.Top(unreadDotTop),
+				s.Width(unreadDotSize), s.Height(unreadDotSize), s.Radius(theme.RadiusPill), s.Background(p.Primary),
+			)
+	})
+	ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Align(s.Start), s.Gap(theme.SpaceM)).Children(func() {
 		buildSenderAvatar(summary)
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(theme.SpaceXXS)).Children(func() {
 			ui.Row().Style(s.Gap(theme.SpaceS), s.Align(s.Center)).Children(func() {
-				ui.Text(field(func(r messageRowSummary) string { return r.senderName })).Style(line, strong)
+				ui.Text(field(func(r messageRowSummary) string { return r.senderName })).
+					Style(line, s.FontSize(theme.Body), s.FontWeight(s.Medium), semiboldWhenUnread)
 				badge(when(func(r messageRowSummary) bool { return r.isDraft }), draftBadgeLabel)
-				ui.Text(field(func(r messageRowSummary) string { return r.timeLabel })).
-					Style(caption, s.SingleLine(true), s.NoShrink(true), strong, s.When(unread, s.TextColor(p.TextAccent)))
+				ui.Row().Style(s.NoShrink(true), s.Align(s.Center), s.Gap(messageTagGap)).Children(func() {
+					flag(domainmail.FollowUpFlagged, p.Danger.Base)
+					flag(domainmail.FollowUpComplete, p.Success.Base)
+					ui.Text(field(func(r messageRowSummary) string { return r.timeLabel })).
+						Style(
+							s.SingleLine(true), s.NoShrink(true), s.FontSize(theme.Caption), s.TextColor(p.TextSubtle),
+							s.When(unread, s.FontWeight(s.Semibold), s.TextColor(p.TextAccent)),
+						)
+				})
 			})
 			ui.Row().Style(s.Gap(theme.SpaceS), s.Align(s.Center)).Children(func() {
-				ui.Text(field(func(r messageRowSummary) string { return r.subject })).Style(line, strong)
-				glyph(when(func(r messageRowSummary) bool { return r.highImportance }), icons.Exclamation, p.Danger.Base)
+				ui.Text(field(func(r messageRowSummary) string { return r.subject })).
+					Style(line, s.FontSize(theme.Label), semiboldWhenUnread)
 				badge(when(func(r messageRowSummary) bool { return r.notOnDevice }), notOnDeviceText)
-				glyph(when(func(r messageRowSummary) bool { return r.hasAttachments }), icons.Paperclip, p.TextMuted)
-				glyph(flag(domainmail.FollowUpFlagged), icons.Flag, p.Warning.Base)
-				glyph(flag(domainmail.FollowUpComplete), icons.Flag, p.Success.Base)
 			})
 			ui.Text(field(func(r messageRowSummary) string {
 				if r.preview == "" {
 					return " "
 				}
 				return r.preview
-			})).Style(caption, s.SingleLine(true))
-			v.buildRowCategories(func() []domainmail.CategoryName { return summary().categories })
+			})).Style(s.SingleLine(true), s.FontSize(theme.Label), s.TextColor(p.TextSubtle))
+			v.buildMessageTags(summary)
 		})
 	})
+}
+
+// buildMessageTags is the row of category chips and the attachment tag under a
+// row's preview. It has no height while the message has neither.
+func (v *View) buildMessageTags(summary func() messageRowSummary) {
+	chips := ui.NewMemoFunc(live(v, func() chipSet { return v.chips(summary().categories, maxRowCategoryChips) }), chipSet.equal)
+	hasAttachment := func() bool { return summary().hasAttachments }
+	ui.Show(func() bool { return len(chips.Get().chips) > 0 || hasAttachment() }, func() {
+		ui.Row().Key("message-tags").
+			Style(s.Padding(theme.SpaceXS, 0, 0, 0), s.Gap(messageTagGap), s.Align(s.Center), s.Wrap(true), s.MinWidth(0)).
+			Children(func() {
+				buildChipSet(chips.Get)
+				ui.Show(hasAttachment, func() { buildAttachmentTag(summary) })
+			})
+	})
+}
+
+// buildAttachmentTag names the first attachment while the message is open and
+// its attachments are loaded. The row alone knows only that there are some.
+func buildAttachmentTag(summary func() messageRowSummary) {
+	p := theme.Of()
+	ui.Row().Key("message-attachment-tag").
+		Style(
+			s.Height(theme.Length(attachmentTagHeight)), s.NoShrink(true), s.Align(s.Center), s.Gap(theme.SpaceXS),
+			s.Padding(0, theme.SpaceS, 0, 6), s.Radius(theme.RadiusPill), s.Background(p.Muted),
+			s.BorderWidth(1), s.BorderColor(p.HairlineStrong),
+		).
+		Children(func() {
+			ui.Icon(func() *ui.SVG {
+				if r := summary(); r.attachmentNamed {
+					return attachmentTint(r.attachment).icon
+				}
+				return icons.Paperclip
+			}).Style(
+				s.FontSize(theme.Length(attachmentTagGlyph)), s.NoShrink(true),
+				s.Dynamic(func() s.Attr {
+					if r := summary(); r.attachmentNamed {
+						return s.TextColor(attachmentTint(r.attachment).ink)
+					}
+					return s.TextColor(p.TextMuted)
+				}),
+			)
+			ui.Text(func() string {
+				if r := summary(); r.attachmentNamed {
+					return r.attachment.Name()
+				}
+				return attachmentTagFallback
+			}).Style(s.SingleLine(true), s.FontSize(theme.Micro), s.FontWeight(s.Medium), s.TextColor(p.TextMuted), s.MaxWidth(theme.Length(attachmentTagMaxWidth)))
+		})
 }
 
 // buildSenderAvatar picks the tint from the sender's address, so a sender
@@ -458,10 +536,11 @@ func buildSenderAvatar(summary func() messageRowSummary) {
 		Style(
 			s.Width(size), s.Height(size), s.NoShrink(true), s.Radius(theme.RadiusPill),
 			s.Background(func() s.Color { return tone().Fill }), s.Align(s.Center), s.Justify(s.Center),
+			s.BorderWidth(1), s.BorderColor(p.Divider),
 		).
 		Children(func() {
 			ui.Text(func() string { return senderInitials(summary().senderName) }).
-				Style(s.SingleLine(true), s.FontWeight(s.Bold), s.FontSize(theme.Caption), s.TextColor(func() s.Color { return tone().Ink }))
+				Style(s.SingleLine(true), s.FontWeight(s.Semibold), s.FontSize(theme.Caption), s.TextColor(func() s.Color { return tone().Ink }))
 		})
 }
 
@@ -495,15 +574,19 @@ func firstLetter(word string) string {
 type messageRowSummary struct {
 	senderName string
 	// senderKey is the sender's address, or the name when the message has none.
-	senderKey         string
-	senderFull        string
-	subject           string
-	dayLabel          string
-	timeLabel         string
-	unread            bool
-	isDraft           bool
-	flagStatus        domainmail.FollowUpFlagStatus
-	hasAttachments    bool
+	senderKey      string
+	senderFull     string
+	subject        string
+	dayLabel       string
+	timeLabel      string
+	unread         bool
+	isDraft        bool
+	flagStatus     domainmail.FollowUpFlagStatus
+	hasAttachments bool
+	// attachment is the first attachment of the message while it is open with
+	// its attachments loaded, and attachmentNamed says so.
+	attachment        domainmail.Attachment
+	attachmentNamed   bool
 	notOnDevice       bool
 	highImportance    bool
 	preview           string

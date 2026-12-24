@@ -88,8 +88,8 @@ func TestTitleBarNamesTheDestination(t *testing.T) {
 		t.Fatalf("Calendar title = %q", got)
 	}
 	f.tt.Key(ui.Cmd, ui.Key4)
-	if got := f.title(t); got != "Settings" {
-		t.Fatalf("title with the Settings dialog open = %q, want Settings", got)
+	if got := f.title(t); got != "Calendar" {
+		t.Fatalf("title with the Settings dialog open over Calendar = %q, want the pane under it", got)
 	}
 }
 
@@ -532,16 +532,10 @@ func TestSidebarToggleDoesNothingWhileSettingsIsOpen(t *testing.T) {
 	f.openMail(t)
 	f.tt.Key(ui.Cmd, ui.KeyComma)
 	f.tt.Frame()
-	// A launch dialog has no pane under it, so the bar has no sidebar toggle.
-	bare := newShellFixture(t, 1280, 800)
-	bare.tt.Frame()
-	got, want := f.tt.Image(), bare.tt.Image()
-	for y := 0; y < int(theme.TitleBarHeight); y++ {
-		for x := 0; x < 300; x++ {
-			if got.RGBAAt(x, y) != want.RGBAAt(x, y) {
-				t.Fatalf("pixel %d,%d of the title bar differs from one with no sidebar toggle: the toggle is drawn over the Settings dialog", x, y)
-			}
-		}
+	// The title names the pane under the dialog, so the bar is checked for the
+	// toggle itself and not by pixels.
+	if info, ok := f.tt.AccessByRole(ui.RoleButton, "Hide sidebar"); ok {
+		t.Fatalf("the toggle is shown over the Settings dialog: %+v", info)
 	}
 	if at, ok := centers["Hide sidebar"]; ok {
 		f.tt.ClickAt(at)

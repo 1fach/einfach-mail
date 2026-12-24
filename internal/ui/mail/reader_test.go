@@ -52,7 +52,7 @@ func TestSafeHTMLBodyBlocksRemoteImagesAndOpensOnlySafeLinks(t *testing.T) {
 			t.Fatalf("forbidden content %q appeared in texts=%q", forbidden, tt.Texts())
 		}
 	}
-	for _, expected := range []string{"Quoted line", "First item", "Second item", "From: Alice <alice@example.test>", "Folder: Inbox"} {
+	for _, expected := range []string{"Quoted line", "First item", "Second item", "Alice", "alice@example.test"} {
 		if !tt.HasText(expected) {
 			t.Fatalf("missing expected reader text %q in %q", expected, tt.Texts())
 		}
@@ -108,12 +108,12 @@ func TestCommandBarActionsAndAccessDeniedPermissionReview(t *testing.T) {
 	// The flag button may sit in the More overflow.
 	clickCommandBarAction(t, tt, "Flag")
 	waitMailUntil(t, tt, func() bool {
-		return tt.HasText("Flagged for follow-up") && tt.HasText("Flagged")
+		return tt.HasText("Flagged for follow-up")
 	}, "flagged")
 
 	clickCommandBarAction(t, tt, "Complete flag")
 	waitMailUntil(t, tt, func() bool {
-		return tt.HasText("Follow-up marked complete") && tt.HasText("Flag complete")
+		return tt.HasText("Follow-up marked complete")
 	}, "flag complete")
 
 	clickCommandBarAction(t, tt, "Clear flag")

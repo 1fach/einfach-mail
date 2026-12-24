@@ -18,6 +18,9 @@ import (
 	"einfach-mail/internal/ui/theme"
 )
 
+// folderDividerHeight is the row that holds the rule above the custom folders.
+const folderDividerHeight float32 = 17
+
 var pinnedFolderOrder = []domainmail.FolderKind{
 	domainmail.FolderKindInbox,
 	domainmail.FolderKindDrafts,
@@ -106,31 +109,35 @@ func orderedFolderTree(folders []domainmail.Folder) []folderNode {
 	return result
 }
 
+// HasPrimaryAction is true while the account can send, which is when New mail
+// has a place above the account badge.
+func (v *View) HasPrimaryAction() bool {
+	return v.mailCaps().Supports(domainaccount.MailActionSend)
+}
+
+// BuildPrimaryAction is New mail, which the workspace puts above the account
+// badge. It builds nothing while the account cannot send.
+func (v *View) BuildPrimaryAction() {
+	if !v.HasPrimaryAction() {
+		return
+	}
+	components.PaneAction(components.PaneActionSpec{
+		ID:       "new-mail-message",
+		Label:    live(v, v.newMailLabel),
+		Icon:     icons.Compose,
+		Disabled: live(v, v.syncStatusActive),
+		Focus:    &v.newMailFocus,
+		OnClick:  v.leavingNavigation(v.openNewComposer),
+	})
+}
+
+// BuildNavigation is the folder list under the account badge: 12 px from the
+// sidebar's sides and 16 below the badge and above the window's edge.
 func (v *View) BuildNavigation() {
 	v.attach()
-	caps := v.mailCaps()
 	ui.Column().Key("mail-folder-navigation").
-		Style(s.Grow(1), s.MinHeight(0), s.Padding(theme.SpaceS), s.Gap(theme.SpaceM)).
-		Children(func() {
-			if caps.Supports(domainaccount.MailActionSend) {
-				components.PaneAction(components.PaneActionSpec{
-					ID:       "new-mail-message",
-					Label:    live(v, v.newMailLabel),
-					Icon:     icons.Compose,
-					Disabled: live(v, v.syncStatusActive),
-					Focus:    &v.newMailFocus,
-					OnClick:  v.leavingNavigation(v.openNewComposer),
-				})
-			}
-			if caps.Supports(domainaccount.MailActionCreateFolder) {
-				v.buildCreateFolderButton()
-			}
-			v.buildFolderListSection()
-			if caps.IsReadOnly() && v.canReviewMailWritePermission() {
-				ui.Button("Review mail permissions…").Key("mail-review-permissions-nav").
-					OnClick(v.act(v.requestMailWritePermission))
-			}
-		})
+		Style(s.Grow(1), s.MinHeight(0), s.Padding(theme.SpaceL, theme.SpaceM)).
+		Children(v.buildFolderListSection)
 }
 
 // leavingNavigation is act for an action of the navigation that opens something
@@ -155,25 +162,33 @@ func (v *View) newMailLabel() string {
 	return "New mail"
 }
 
-func (v *View) buildCreateFolderButton() {
-	creating := func() bool { return v.folderCreate.status == folderMutPending }
-	disabled := func() bool {
-		return creating() || !v.accountWriteAllowed(domainaccount.MailActionCreateFolder)
+// addNewFolderItem is the one way to start a new folder. The folder list and
+// each of its rows offer it in their menus.
+func (v *View) addNewFolderItem(m *ui.Menu) {
+	creating := v.folderCreatePending()
+	disabled := creating || !v.accountWriteAllowed(domainaccount.MailActionCreateFolder)
+	label := "New folder…"
+	if creating {
+		label = "Creating folder…"
 	}
-	ui.Button(live(v, func() string {
-		if creating() {
-			return "Creating folder…"
-		}
-		return "New folder…"
-	})).Key("mail-folder-create").
-		Disabled(live(v, disabled)).
-		Tooltip(live(v, func() string {
-			if disabled() && !creating() {
-				return v.folderWriteUnavailableReason()
-			}
-			return ""
-		})).
-		OnClick(v.leavingNavigation(v.openFolderCreateDialog))
+	item := components.MenuItem(m, components.MenuItemSpec{
+		Label:    label,
+		Icon:     icons.Plus,
+		Disabled: disabled,
+		OnClick:  v.leavingNavigation(v.openFolderCreateDialog),
+	})
+	if disabled && !creating {
+		item.Tooltip(v.folderWriteUnavailableReason())
+	}
+}
+
+// buildFolderListMenu is the menu of the folders heading and of the space
+// between rows, so a folder can be made while there are no custom folders.
+func (v *View) buildFolderListMenu(m *ui.Menu) {
+	v.rev.Follow()
+	if v.mailCaps().Supports(domainaccount.MailActionCreateFolder) {
+		v.addNewFolderItem(m)
+	}
 }
 
 func (v *View) folderWriteUnavailableReason() string {
@@ -189,39 +204,49 @@ func (v *View) folderWriteUnavailableReason() string {
 func (v *View) buildFolderListSection() {
 	p := theme.Of()
 	rows := ui.NewMemoFunc(live(v, v.folderRows), slices.Equal[[]folderRow])
-	ui.Column().Key("mail-folders").
-		Role(ui.RoleGroup).
-		Label("Mail folders").
-		Style(s.Grow(1), s.MinHeight(0), s.Gap(theme.SpaceXS)).
-		Children(func() {
-			ui.Text("Folders").
-				Style(s.FontSize(theme.Caption), s.FontWeight(s.Bold), s.TextColor(p.TextMuted), s.Padding(0, theme.SpaceS, 0, theme.SpaceS))
-			ui.ScrollView().Key("mail-folder-scroll").Style(s.Grow(1), s.MinHeight(0)).Children(func() {
-				ui.Column().Key("mail-folder-list").Style(s.Gap(theme.SpaceXXS)).Children(func() {
-					ui.Show(func() bool { return len(rows.Get()) == 0 }, func() {
-						ui.Text(live(v, v.emptyFoldersStatusText)).
-							Role(ui.RoleStatus).
-							Style(s.FontSize(theme.Caption), s.TextColor(p.TextMuted), s.Padding(theme.SpaceS, theme.SpaceM))
-					})
-					ui.For(rows, func(row folderRow) domainmail.FolderReference { return row.ref }, v.buildFolderRow)
-				})
+	ui.ScrollView().Key("mail-folder-scroll").Style(s.Grow(1), s.MinHeight(0)).Children(func() {
+		list := ui.Column().Key("mail-folders").
+			Role(ui.RoleGroup).
+			Label("Mail folders").
+			Style(s.Gap(theme.SpaceXXS))
+		list.PopoverMenu(components.GlassMenu(v.buildFolderListMenu))
+		list.Children(func() {
+			ui.Show(func() bool { return len(rows.Get()) == 0 }, func() {
+				ui.Text(live(v, v.emptyFoldersStatusText)).
+					Role(ui.RoleStatus).
+					Style(s.FontSize(theme.Caption), s.TextColor(p.TextSubtle), s.Padding(theme.SpaceS, theme.SpaceM))
 			})
+			ui.For(rows, func(row folderRow) domainmail.FolderReference { return row.ref }, v.buildFolderRow)
 		})
+	})
 }
 
 // folderRow leaves what changes about its folder to bindings, so the row keeps
 // the focus.
+//
+// The row that starts the custom folders is not a folder: divider is set, ref is
+// zero, and ruled says whether well-known folders come before it.
 type folderRow struct {
-	ref   domainmail.FolderReference
-	kind  domainshared.Option[domainmail.FolderKind]
-	depth int
+	ref     domainmail.FolderReference
+	kind    domainshared.Option[domainmail.FolderKind]
+	depth   int
+	divider bool
+	ruled   bool
 }
 
+// folderRows lists the well-known folders first, then a divider and the custom
+// ones, each with the folders inside it. The tree keeps a folder under its
+// parent, so a custom folder in the Inbox stays there.
 func (v *View) folderRows() []folderRow {
 	nodes := orderedFolderTree(v.folders)
-	rows := make([]folderRow, len(nodes))
-	for i, node := range nodes {
-		rows[i] = folderRow{ref: node.folder.Reference(), kind: node.folder.Kind(), depth: node.depth}
+	rows := make([]folderRow, 0, len(nodes)+1)
+	dividerPlaced := false
+	for _, node := range nodes {
+		if _, wellKnown := node.folder.Kind().Get(); !wellKnown && node.depth == 0 && !dividerPlaced {
+			dividerPlaced = true
+			rows = append(rows, folderRow{divider: true, ruled: len(rows) > 0})
+		}
+		rows = append(rows, folderRow{ref: node.folder.Reference(), kind: node.folder.Kind(), depth: node.depth})
 	}
 	return rows
 }
@@ -238,13 +263,16 @@ func (v *View) emptyFoldersStatusText() string {
 }
 
 func (v *View) buildFolderRow(row folderRow) {
+	if row.divider {
+		v.buildFolderDivider(row.ruled)
+		return
+	}
 	ref := row.ref
 	idStr := ref.FolderID().Value()
 	folder := v.lastFolder(ref)
-	hasActions := func() bool { return v.folderMenuActions(folder()).any() }
 
 	el := ui.Row().Key("folder-row-"+idStr).
-		Style(s.Align(s.Center), s.Gap(theme.SpaceXXS), s.Padding(0, 0, 0, float32(row.depth)*theme.SpaceM))
+		Style(s.Align(s.Center), s.Padding(0, 0, 0, float32(row.depth)*theme.SpaceM))
 	el.Children(func() {
 		components.NavItem(components.NavItemSpec{
 			ID:          "folder-" + idStr,
@@ -266,11 +294,29 @@ func (v *View) buildFolderRow(row folderRow) {
 			Focus:   v.folderFocus.Target(ref.FolderID()),
 			OnClick: v.act(func() { v.selectFolder(ref) }),
 		}).Style(s.Grow(1), s.MinWidth(0))
-		v.show(hasActions, func() { v.buildFolderOptionsButton(idStr, folder) })
 	})
 	// The menu's commands that act on the folder on screen need it picked, so
 	// the right-click menu picks the folder as it opens.
 	el.PopoverMenu(components.GlassMenu(v.pickingFolderMenu(folder)))
+}
+
+// buildFolderDivider is the rule and the heading above the custom folders. Both
+// open the menu that makes a folder.
+func (v *View) buildFolderDivider(ruled bool) {
+	p := theme.Of()
+	group := ui.Column().Key("folder-divider")
+	group.Children(func() {
+		ui.Row().Style(s.Height(theme.Length(folderDividerHeight)), s.Align(s.Center), s.Padding(0, theme.SpaceM)).
+			Children(func() {
+				if ruled {
+					ui.Box().Style(s.Grow(1), s.Height(1), s.Background(p.Divider))
+				}
+			})
+		ui.Row().Key("folders-heading").Style(s.Padding(theme.SpaceXS, theme.SpaceM)).Children(func() {
+			ui.Text("Folders").Style(s.FontSize(theme.Caption), s.FontWeight(s.Semibold), s.TextColor(p.TextSubtle))
+		})
+	})
+	group.PopoverMenu(components.GlassMenu(v.buildFolderListMenu))
 }
 
 // lastFolder gives the folder of ref as it is now, or as it was last while its
@@ -313,11 +359,11 @@ func folderHue(p theme.Palette, kind domainshared.Option[domainmail.FolderKind])
 // inside Deleted Items is already deleted, and Deleted Items is emptied by its
 // own command.
 type folderMenuActions struct {
-	rename, move, empty, emptyDeleted, markRead, delete bool
+	rename, move, empty, emptyDeleted, markRead, delete, create bool
 }
 
 func (a folderMenuActions) any() bool {
-	return a.rename || a.move || a.empty || a.emptyDeleted || a.markRead || a.delete
+	return a.rename || a.move || a.empty || a.emptyDeleted || a.markRead || a.delete || a.create
 }
 
 func (v *View) folderMenuActions(folder domainmail.Folder) folderMenuActions {
@@ -330,6 +376,7 @@ func (v *View) folderMenuActions(folder domainmail.Folder) folderMenuActions {
 		emptyDeleted: wellKnown && kind == domainmail.FolderKindDeletedItems && caps.Supports(domainaccount.MailActionEmptyDeletedItems),
 		markRead:     caps.Supports(domainaccount.MailActionMarkFolderRead),
 		delete:       !wellKnown && !v.folderInsideDeletedItems(folder) && caps.Supports(domainaccount.MailActionDeleteFolder),
+		create:       caps.Supports(domainaccount.MailActionCreateFolder),
 	}
 }
 
@@ -380,21 +427,13 @@ func (v *View) emptyFolderAllowed(folder domainmail.FolderReference) bool {
 	return *v.selectedFolder != folder && !v.selectedFolderIsDeletedItems()
 }
 
-type folderMenuState struct {
-	rename, move, empty, emptyDeleted, markRead, delete bool
-}
-
-func (a folderMenuState) any() bool {
-	return a.rename || a.move || a.empty || a.emptyDeleted || a.markRead || a.delete
-}
-
 // folderMenuState makes Mark all as read and Empty Deleted Items wait until the
 // folder is picked, because they act on the folder on screen. picked treats it
 // as picked already.
-func (v *View) folderMenuState(folder domainmail.Folder, actions folderMenuActions, picked bool) folderMenuState {
+func (v *View) folderMenuState(folder domainmail.Folder, actions folderMenuActions, picked bool) folderMenuActions {
 	ref := folder.Reference()
 	onScreen := picked || (v.selectedFolder != nil && *v.selectedFolder == ref)
-	return folderMenuState{
+	return folderMenuActions{
 		rename:       actions.rename && v.accountWriteAllowed(domainaccount.MailActionRenameFolder),
 		move:         actions.move && !v.folderMove.needsSync && v.accountWriteAllowed(domainaccount.MailActionMoveFolder),
 		empty:        actions.empty && v.emptyFolderAllowed(ref),
@@ -402,30 +441,8 @@ func (v *View) folderMenuState(folder domainmail.Folder, actions folderMenuActio
 		markRead: actions.markRead && onScreen && !v.folderReadPending() &&
 			v.mailWriteAllowed(domainaccount.MailActionMarkFolderRead),
 		delete: actions.delete && v.accountWriteAllowed(domainaccount.MailActionDeleteFolder),
+		create: actions.create && !v.folderCreatePending() && v.accountWriteAllowed(domainaccount.MailActionCreateFolder),
 	}
-}
-
-func (v *View) buildFolderOptionsButton(idStr string, folder func() domainmail.Folder) {
-	label := live(v, func() string { return "Options for " + folder().DisplayName() })
-	open := ui.NewSignal(false)
-	p := theme.Of()
-	ui.Button("").Key("mail-folder-options-"+idStr).
-		Label(label).
-		Tooltip(label).
-		// The button is disabled while no item could run, but a folder that is
-		// not on screen still opens its menu, which picks the folder as it opens.
-		Disabled(live(v, func() bool {
-			f := folder()
-			return v.messageUpdateInProgress() || !v.folderMenuState(f, v.folderMenuActions(f), true).any()
-		})).
-		Style(
-			s.PaddingX(theme.SpaceXS), s.Background(s.Transparent), s.BorderColor(s.Transparent),
-			s.Hover(s.Background(p.ListHover)), s.Pressed(s.Background(p.Active)), s.When(open.Get, s.Background(p.Active)),
-		).
-		Children(func() {
-			ui.Icon(icons.More).Style(s.FontSize(theme.Body))
-		}).
-		PopoverMenuButton(components.GlassMenu(v.pickingFolderMenu(folder)), ui.PopoverMenuButtonOptions{Open: open})
 }
 
 // pickingFolderMenu picks the folder as its menu opens, because Mark all as
@@ -457,10 +474,16 @@ func (v *View) buildFolderMenu(m *ui.Menu, folder domainmail.Folder, actions fol
 	allowed := v.folderMenuState(folder, actions, false)
 
 	if actions.rename {
-		m.Item("Rename…").Disabled(!allowed.rename).OnClick(v.leavingNavigation(func() { v.openFolderRenameDialog(folder) }))
+		components.MenuItem(m, components.MenuItemSpec{
+			Label: "Rename…", Icon: icons.Compose, Disabled: !allowed.rename,
+			OnClick: v.leavingNavigation(func() { v.openFolderRenameDialog(folder) }),
+		})
 	}
 	if actions.move {
-		m.Item("Move…").Disabled(!allowed.move).OnClick(v.leavingNavigation(func() { v.openFolderMoveDialog(folder) }))
+		components.MenuItem(m, components.MenuItemSpec{
+			Label: "Move…", Icon: icons.Move, Disabled: !allowed.move,
+			OnClick: v.leavingNavigation(func() { v.openFolderMoveDialog(folder) }),
+		})
 	}
 	if actions.markRead {
 		v.addMarkAllReadItem(m, folder.Reference(), allowed.markRead)
@@ -469,20 +492,35 @@ func (v *View) buildFolderMenu(m *ui.Menu, folder domainmail.Folder, actions fol
 		m.Separator()
 	}
 	if actions.empty {
-		m.Item(emptyFolderMenuLabel).Disabled(!allowed.empty).OnClick(v.leavingNavigation(func() { v.openEmptyFolderDialog(folder) }))
+		components.MenuItem(m, components.MenuItemSpec{
+			Label: emptyFolderMenuLabel, Icon: icons.FolderMinus, Disabled: !allowed.empty,
+			OnClick: v.leavingNavigation(func() { v.openEmptyFolderDialog(folder) }),
+		})
 	}
 	if actions.emptyDeleted {
-		item := m.Item(emptyDeletedMenuLabel).Danger().Disabled(!allowed.emptyDeleted).OnClick(v.leavingNavigation(func() {
-			if v.emptyDeletedAllowed() {
-				v.emptyDeleted.confirmOpen = true
-			}
-		}))
+		item := components.MenuItem(m, components.MenuItemSpec{
+			Label: emptyDeletedMenuLabel, Icon: icons.Trash, Danger: true, Disabled: !allowed.emptyDeleted,
+			OnClick: v.leavingNavigation(func() {
+				if v.emptyDeletedAllowed() {
+					v.emptyDeleted.confirmOpen = true
+				}
+			}),
+		})
 		if !allowed.emptyDeleted {
 			item.Tooltip(v.emptyDeletedUnavailableReason())
 		}
 	}
 	if actions.delete {
-		m.Item(folderDeleteMenuLabel).Danger().Disabled(!allowed.delete).OnClick(v.leavingNavigation(func() { v.openFolderDeleteDialog(folder) }))
+		components.MenuItem(m, components.MenuItemSpec{
+			Label: folderDeleteMenuLabel, Icon: icons.Trash, Danger: true, Disabled: !allowed.delete,
+			OnClick: v.leavingNavigation(func() { v.openFolderDeleteDialog(folder) }),
+		})
+	}
+	if actions.create {
+		if actions.rename || actions.move || actions.markRead || actions.empty || actions.emptyDeleted || actions.delete {
+			m.Separator()
+		}
+		v.addNewFolderItem(m)
 	}
 }
 
@@ -931,7 +969,7 @@ func (v *View) folderMoveCandidatesVisible() bool {
 }
 
 func (v *View) buildFolderMoveCandidates() {
-	ui.Text("Destination folder").Style(s.FontWeight(s.Bold))
+	ui.Text("Destination folder").Style(s.FontWeight(s.Semibold))
 	v.buildDestinationList(destinationList{
 		id:    "mail-folder-move-destinations",
 		label: "Destination folder",
@@ -1018,6 +1056,7 @@ func (v *View) buildFolderDialogStatus(id string, read func() folderDialogStatus
 				AccessibleLabel: st.errMessage,
 			}
 			if v.folderFeedbackPerm {
+				spec.Icon = icons.ShieldWarning
 				spec.ActionLabel = "Review permissions…"
 				spec.OnAction = v.requestMailWritePermission
 			}

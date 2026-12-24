@@ -130,12 +130,18 @@ func (v *View) glassActionOf(pane *readerPane, cmd components.Command) component
 }
 
 func (v *View) addCommandItem(pane *readerPane, m *ui.Menu, cmd components.Command) {
-	item := m.Item(cmd.Label).ID(cmd.ID).Disabled(cmd.Disabled).OnClick(v.commandAction(pane, cmd.ID))
+	icon := cmd.Icon
+	if cmd.ID == cmdMove {
+		// The menus draw a plain folder where the toolbar draws the move glyph.
+		icon = icons.Folder
+	}
+	item := components.MenuItem(m, components.MenuItemSpec{
+		Label: cmd.Label, Icon: icon, Disabled: cmd.Disabled,
+		Danger:  slices.Contains(dangerCommands, cmd.ID),
+		OnClick: v.commandAction(pane, cmd.ID),
+	}).ID(cmd.ID)
 	if cmd.Tooltip != "" {
 		item.Tooltip(cmd.Tooltip)
-	}
-	if slices.Contains(dangerCommands, cmd.ID) {
-		item.Danger()
 	}
 }
 
@@ -174,11 +180,12 @@ func (v *View) addCommandSections(pane *readerPane, m *ui.Menu, cmds []component
 // the message is open.
 func (v *View) buildMessageRowMenu(m *ui.Menu, id string) {
 	if v.mainReader.detail.kind == detailFailed && v.mainReader.detail.messageID.Value() == id {
-		m.Item(openFailedLabel).Disabled(true).Tooltip(mailErrorMessage(v.mainReader.detail.err))
+		components.MenuItem(m, components.MenuItemSpec{Label: openFailedLabel, Icon: icons.Warning, Disabled: true}).
+			Tooltip(mailErrorMessage(v.mainReader.detail.err))
 		return
 	}
 	if v.mainReader.detail.kind != detailOpened || v.mainReader.detail.opened.Message().ID().Value() != id {
-		m.Item("Opening…").Disabled(true).Tooltip(openingTooltip)
+		components.MenuItem(m, components.MenuItemSpec{Label: "Opening…", Icon: icons.Envelope, Disabled: true}).Tooltip(openingTooltip)
 		return
 	}
 	v.addCommandSections(v.mainReader, m, v.messageCommands(v.mainReader), rowMenuSections)
@@ -212,12 +219,15 @@ func (v *View) buildMoreMenu(pane *readerPane, m *ui.Menu) {
 
 // addMarkAllReadItem takes the folder on screen and asks before marking.
 func (v *View) addMarkAllReadItem(m *ui.Menu, folder domainmail.FolderReference, allowed bool) {
-	item := m.Item(markAllReadLabel).Disabled(!allowed).OnClick(v.act(func() {
-		if v.selectedFolder != nil && *v.selectedFolder == folder &&
-			v.mailWriteAllowed(domainaccount.MailActionMarkFolderRead) && !v.folderReadPending() {
-			v.confirmFolderRead = true
-		}
-	}))
+	item := components.MenuItem(m, components.MenuItemSpec{
+		Label: markAllReadLabel, Icon: icons.CheckCircle, Disabled: !allowed,
+		OnClick: v.act(func() {
+			if v.selectedFolder != nil && *v.selectedFolder == folder &&
+				v.mailWriteAllowed(domainaccount.MailActionMarkFolderRead) && !v.folderReadPending() {
+				v.confirmFolderRead = true
+			}
+		}),
+	})
 	if !allowed {
 		item.Tooltip(v.folderReadUnavailableReason())
 	}
@@ -227,42 +237,63 @@ func (v *View) folderReadPending() bool {
 	return v.selectedFolder != nil && v.folderRead.kind == writePending && v.folderRead.folder == *v.selectedFolder
 }
 
+// The reader strip's height and side padding, from the design.
+const (
+	readerStripHeight  = 52
+	readerStripPadding = 16
+)
+
+// buildReaderStrip puts the commands that answer the message on the left and
+// the ones that put it away on the right.
 func (v *View) buildReaderStrip(pane *readerPane, leading func()) {
-	p := theme.Of()
 	commands := func() []components.Command { return v.messageCommands(pane) }
+	group := func(g readerGroup) {
+		components.GlassPillGroup(g.id, g.label, live(v, func() []components.GlassPillAction {
+			var actions []components.GlassPillAction
+			for _, cmd := range commandsByID(commands(), g.ids) {
+				actions = append(actions, v.glassActionOf(pane, cmd))
+			}
+			return actions
+		}))
+	}
+	side := func(children func()) {
+		ui.Row().Style(s.Align(s.Center), s.Gap(theme.SpaceS), s.Wrap(true)).Children(children)
+	}
 	v.show(func() bool { return leading != nil || len(commands()) > 0 || v.readerWindowAction(pane) != nil }, func() {
 		ui.Row().Key("mail-reader-strip").
-			Style(s.MinHeight(theme.Length(theme.PaneHeaderHeight)), s.NoShrink(true), s.Wrap(true), s.Align(s.Center), s.AlignContent(s.Center), s.Gap(theme.SpaceS), s.Padding(theme.SpaceS, theme.SpaceM), s.BorderColor(p.Divider), s.BorderWidth(0, 0, 1, 0)).
+			Style(
+				s.MinHeight(theme.Length(readerStripHeight)), s.NoShrink(true), s.Wrap(true), s.Align(s.Center),
+				s.AlignContent(s.Center), s.Justify(s.SpaceBetween), s.Gap(theme.SpaceS),
+				s.Padding(theme.SpaceS, readerStripPadding),
+			).
 			Children(func() {
-				if leading != nil {
-					leading()
-				}
-				for _, g := range readerGroups {
-					components.GlassPillGroup(g.id, g.label, live(v, func() []components.GlassPillAction {
-						var actions []components.GlassPillAction
-						for _, cmd := range commandsByID(commands(), g.ids) {
-							actions = append(actions, v.glassActionOf(pane, cmd))
+				side(func() {
+					if leading != nil {
+						leading()
+					}
+					group(readerGroups[0])
+					group(readerGroups[1])
+				})
+				side(func() {
+					group(readerGroups[2])
+					components.GlassPillGroup("reader-window", "Window actions", live(v, func() []components.GlassPillAction {
+						if action := v.readerWindowAction(pane); action != nil {
+							return []components.GlassPillAction{*action}
 						}
-						return actions
-					}))
-				}
-				components.GlassPillGroup("reader-window", "Window actions", live(v, func() []components.GlassPillAction {
-					if action := v.readerWindowAction(pane); action != nil {
-						return []components.GlassPillAction{*action}
-					}
-					return nil
-				}))
-				components.GlassPillGroup("reader-more", "More actions", live(v, func() []components.GlassPillAction {
-					if len(commands()) == 0 {
 						return nil
-					}
-					return []components.GlassPillAction{{
-						ID:    "message-more",
-						Label: moreLabel,
-						Icon:  icons.More,
-						Menu:  v.followMenu(func(m *ui.Menu) { v.buildMoreMenu(pane, m) }),
-					}}
-				}))
+					}))
+					components.GlassPillGroup("reader-more", "More actions", live(v, func() []components.GlassPillAction {
+						if len(commands()) == 0 {
+							return nil
+						}
+						return []components.GlassPillAction{{
+							ID:    "message-more",
+							Label: moreLabel,
+							Icon:  icons.More,
+							Menu:  v.followMenu(func(m *ui.Menu) { v.buildMoreMenu(pane, m) }),
+						}}
+					}))
+				})
 			})
 	})
 }

@@ -40,6 +40,7 @@ func TestCloseCancelsActiveSyncAndIgnoresLateUpdates(t *testing.T) {
 	})
 	tt := newTester(t, func() {
 		installTheme()
+		view.BuildPrimaryAction()
 		view.BuildNavigation()
 		view.BuildContent(components.Fixed(components.NavExpanded))
 	}, 1280, 800)
@@ -147,6 +148,7 @@ func TestMessageListDayGroupingKeyboardNavigationAndDarkTheme(t *testing.T) {
 	})
 	tt := newTester(t, func() {
 		installTheme()
+		view.BuildPrimaryAction()
 		view.BuildNavigation()
 		view.BuildContent(components.Fixed(components.NavExpanded))
 	}, 1280, 800, ui.TesterOptions{Dark: true, Now: start})

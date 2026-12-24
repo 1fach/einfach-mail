@@ -38,6 +38,7 @@ type emptyDeletedNotice struct {
 	folder  domainmail.FolderReference
 	message string
 	tone    theme.Tone
+	icon    *ui.SVG
 	alert   bool
 	// syncGen is the latest sync generation when the outcome arrived. Only a
 	// later complete sync can decide an unsettled empty and retire its notice.
@@ -132,6 +133,7 @@ func (v *View) finishEmptyDeleted(folder domainmail.FolderReference, outcome app
 		notice.kind, notice.message, notice.tone = writeConfirmedNeedsSync, emptyDeletedUnknown, theme.ToneWarning
 	case err != nil:
 		notice.kind, notice.message, notice.tone, notice.alert = writeFailed, emptyDeletedFailureMessage(err), theme.ToneError, true
+		notice.icon = authIcon(err)
 	default:
 		notice.kind = writeConfirmed
 		notice.message, notice.tone = emptyDeletedOutcomeMessage(outcome)
@@ -218,6 +220,7 @@ func (v *View) emptyDeletedFeedback() (components.InfoBarSpec, bool) {
 	return components.InfoBarSpec{
 		ID:              "mail-empty-deleted-feedback",
 		Tone:            n.tone,
+		Icon:            n.icon,
 		Message:         n.message,
 		Alert:           n.alert,
 		AccessibleLabel: n.message,

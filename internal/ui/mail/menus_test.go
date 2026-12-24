@@ -148,7 +148,7 @@ func TestFolderRowRightClickSelectsTheFolderAndOpensItsMenu(t *testing.T) {
 	if err := tt.RightClick("Alpha"); err != nil {
 		t.Fatalf("right-click the folder: %v", err)
 	}
-	want := []string{"Rename…", "Move…", markAllReadLabel, "-", emptyFolderMenuLabel, folderDeleteMenuLabel}
+	want := []string{"Rename…", "Move…", markAllReadLabel, "-", emptyFolderMenuLabel, folderDeleteMenuLabel, "-", newFolderLabel}
 	if got := shownMenu(tt); !slices.Equal(got, want) {
 		t.Fatalf("folder menu = %q, want %q", got, want)
 	}

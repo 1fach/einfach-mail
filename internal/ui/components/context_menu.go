@@ -46,10 +46,13 @@ func GlassPanel() s.Attr {
 type MenuItemSpec struct {
 	Label    string
 	Subtitle string
-	Icon     *ui.SVG
-	Danger   bool
-	Disabled bool
-	OnClick  func()
+	// StrongLabel sets the label in a semibold 13 px face, for an item that
+	// leads with a name, such as the host of a link.
+	StrongLabel bool
+	Icon        *ui.SVG
+	Danger      bool
+	Disabled    bool
+	OnClick     func()
 }
 
 // MenuItem adds an item to m that draws a 16 px icon before its label. The icon
@@ -84,7 +87,7 @@ func menuItemContent(spec MenuItemSpec, content ui.MenuItemContent) {
 			)
 		}
 		ui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
-			ui.Text(spec.Label).Style(s.SingleLine(true))
+			ui.Text(spec.Label).Style(s.SingleLine(true), spec.labelLook())
 			if spec.Subtitle != "" {
 				ui.Text(spec.Subtitle).Style(s.FontSize(theme.Caption), s.SingleLine(true), s.Dynamic(func() s.Attr {
 					if content.Highlighted.Get() {
@@ -95,6 +98,13 @@ func menuItemContent(spec MenuItemSpec, content ui.MenuItemContent) {
 			}
 		})
 	})
+}
+
+func (m MenuItemSpec) labelLook() s.Attr {
+	if m.StrongLabel {
+		return s.Of(s.FontSize(theme.Label), s.FontWeight(s.Semibold))
+	}
+	return s.Of()
 }
 
 // menuIconLook is the icon's color: the highlight's text color on the

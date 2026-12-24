@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -196,7 +197,7 @@ func TestReaderAttachmentsAutoLoadOnlyWhenKnownTrueAndSafeOpenPolicy(t *testing.
 	}, "attachments loaded")
 	tt.Frame()
 
-	if !tt.HasText("report.pdf") || !tt.HasText("script.sh") || !tt.HasText("Not downloadable") {
+	if !tt.HasText("report.pdf") || !tt.HasText("script.sh") || !hasTextContaining(tt, "Not downloadable") {
 		t.Fatal("expected sanitized attachment names and non-downloadable label")
 	}
 
@@ -252,7 +253,7 @@ func TestReaderAttachmentsAutoLoadOnlyWhenKnownTrueAndSafeOpenPolicy(t *testing.
 	if savedBlocked.policy != domainmail.OpenPolicyBlocked {
 		t.Fatalf("blocked attachment policy = %v, want OpenPolicyBlocked", savedBlocked.policy)
 	}
-	if !tt.HasText("Direct open blocked for safety — use Show in folder.") {
+	if !hasTextContaining(tt, attachmentOpenBlocked) {
 		t.Fatal("expected blocked open explanation")
 	}
 	h.view.commit(func() { h.view.askOpenSavedAttachment(h.view.mainReader, savedBlocked) })
@@ -406,11 +407,12 @@ func TestSavedAttachmentRenamedToUnsafeExtensionIsNeverOpenable(t *testing.T) {
 		if saved.path != dest || saved.policy != domainmail.OpenPolicyBlocked {
 			t.Fatalf("saved as %s = %+v, want OpenPolicyBlocked", dest, saved)
 		}
-		if tt.HasText("Open…") {
+		menu := attachmentMenuOf(t, tt, "report.txt")
+		if slices.Contains(menu, "Open…") {
 			t.Fatalf("Open… offered after renaming to %s", dest)
 		}
-		if !tt.HasText("Show in folder") || !tt.HasText("Direct open blocked for safety — use Show in folder.") {
-			t.Fatalf("expected only Show in folder with blocked notice for %s", dest)
+		if !slices.Contains(menu, "Show in folder") || !hasTextContaining(tt, attachmentOpenBlocked) {
+			t.Fatalf("expected only Show in folder with blocked notice for %s: %q", dest, menu)
 		}
 		h.view.commit(func() { h.view.askOpenSavedAttachment(h.view.mainReader, saved) })
 		if h.view.mainReader.confirmOpenAttach {
@@ -427,7 +429,7 @@ func TestSavedAttachmentRenamedToUnsafeExtensionIsNeverOpenable(t *testing.T) {
 	if got := h.view.mainReader.detail.savedAttachments["att-1"].policy; got != domainmail.OpenPolicyConfirm {
 		t.Fatalf("safe destination policy = %v, want OpenPolicyConfirm", got)
 	}
-	if !tt.HasText("Open…") {
+	if !slices.Contains(attachmentMenuOf(t, tt, "report.txt"), "Open…") {
 		t.Fatal("Open… should be offered for a safe destination")
 	}
 }
@@ -442,7 +444,7 @@ func TestSavedAttachmentWithUnsafeServerNameIsNeverOpenableEvenWhenSavedAsText(t
 	if got := h.view.mainReader.detail.savedAttachments["att-1"].policy; got != domainmail.OpenPolicyBlocked {
 		t.Fatalf("policy = %v, want OpenPolicyBlocked for a server-named .sh saved as .txt", got)
 	}
-	if tt.HasText("Open…") {
+	if slices.Contains(attachmentMenuOf(t, tt, "run.sh"), "Open…") {
 		t.Fatal("Open… offered although the server attachment name is not on the safe list")
 	}
 }

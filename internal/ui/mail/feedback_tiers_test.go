@@ -118,7 +118,7 @@ func TestAttachmentRowMenuOffersSaveThenOpenAndShowOnlyWhenTheySafelyApply(t *te
 	h, tt, files, att, _ := attachmentReaderHarness(t, "report.txt", "text/plain", []byte("harmless notes"))
 	rightClickRow := func() []string {
 		t.Helper()
-		rect, ok := tt.Find("report.txt")
+		rect, ok := attachmentRect(tt, "report.txt")
 		if !ok {
 			t.Fatalf("the attachment row is not shown; texts=%q", tt.Texts())
 		}
@@ -144,7 +144,7 @@ func TestAttachmentRowMenuOffersSaveThenOpenAndShowOnlyWhenTheySafelyApply(t *te
 		t.Fatalf("menu of a saved attachment with a blocked name = %q, want no Open…", got)
 	}
 
-	rect, _ := tt.Find("report.txt")
+	rect, _ := attachmentRect(tt, "report.txt")
 	tt.RightClickAt(ui.Point{X: rect.X + rect.W/2, Y: rect.Y + rect.H/2})
 	if err := chooseMenuItem(tt, "Show in folder"); err != nil {
 		t.Fatalf("choose Show in folder: %v", err)
@@ -159,7 +159,7 @@ func TestAttachmentRowMenuOpenAsksForConfirmationBeforeAnythingOpens(t *testing.
 	h, tt, files, att, _ := attachmentReaderHarness(t, "report.txt", "text/plain", []byte("harmless notes"))
 	files.setSavePath("/tmp/report.txt")
 	saveAttachmentAndWait(t, h, tt, att)
-	rect, _ := tt.Find("report.txt")
+	rect, _ := attachmentRect(tt, "report.txt")
 	tt.RightClickAt(ui.Point{X: rect.X + rect.W/2, Y: rect.Y + rect.H/2})
 	if err := chooseMenuItem(tt, "Open…"); err != nil {
 		t.Fatalf("choose Open…: %v", err)

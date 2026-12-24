@@ -9,6 +9,7 @@ import (
 	appshared "einfach-mail/internal/application/shared"
 	domainmail "einfach-mail/internal/domain/mail"
 	"einfach-mail/internal/ui/components"
+	"einfach-mail/internal/ui/icons"
 	"einfach-mail/internal/ui/theme"
 )
 
@@ -116,6 +117,15 @@ func (v *View) announceEmptied(n *emptyDeletedNotice, visible bool) {
 	}
 	n.announced = true
 	v.notify(components.StatusToastSpec{Kind: components.StatusSuccess, Message: n.message})
+}
+
+// authIcon is the shield of a notice that asks the user to sign in or review
+// permissions, and nil, the tone's own glyph, for any other.
+func authIcon(err error) *ui.SVG {
+	if errors.Is(err, appshared.ErrSignInRequired) || errors.Is(err, appshared.ErrAccessDenied) {
+		return icons.ShieldWarning
+	}
+	return nil
 }
 
 // persistentFailure reports a failed write that must stay inline: the server

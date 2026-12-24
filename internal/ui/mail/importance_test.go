@@ -16,7 +16,7 @@ func importanceOf(level domainmail.Importance) domainshared.Option[domainmail.Im
 	return domainshared.Some(level)
 }
 
-func TestMessageRowShowsAnIconOnlyForHighImportance(t *testing.T) {
+func TestMessageRowDescribesHighImportanceAndDrawsNoMarkForIt(t *testing.T) {
 	shaped := func(level domainshared.Option[domainmail.Importance]) func(domainmail.MessageMetadata) domainmail.MessageMetadata {
 		return func(m domainmail.MessageMetadata) domainmail.MessageMetadata { return m.WithImportance(level) }
 	}
@@ -33,11 +33,9 @@ func TestMessageRowShowsAnIconOnlyForHighImportance(t *testing.T) {
 			t.Errorf("%s: row describes itself as %q, want no importance text", name, desc)
 		}
 	}
-	if samePixels(highPixels, normalPixels) {
-		t.Error("the high importance row paints the same pixels as the normal row, want an icon")
-	}
-	if !samePixels(normalPixels, lowPixels) || !samePixels(normalPixels, unknownPixels) {
-		t.Error("normal, low and unknown rows differ, want none of them to show an icon")
+	// The design has no mark for high importance, so only the description says it.
+	if !samePixels(highPixels, normalPixels) || !samePixels(normalPixels, lowPixels) || !samePixels(normalPixels, unknownPixels) {
+		t.Error("rows of different importance paint differently, want none of them to draw a mark")
 	}
 }
 
@@ -72,16 +70,16 @@ func TestMessageRowSummaryPlacesImportanceBeforeFlagAndAttachments(t *testing.T)
 	}
 }
 
-func TestReaderHeaderStatesHighImportanceOnlyForHighMessages(t *testing.T) {
+// The reading pane shows no importance mark, whatever the message's level.
+func TestReaderHeaderNeverShowsHighImportance(t *testing.T) {
 	cases := []struct {
 		name  string
 		level domainshared.Option[domainmail.Importance]
-		want  bool
 	}{
-		{"high", importanceOf(domainmail.ImportanceHigh), true},
-		{"normal", importanceOf(domainmail.ImportanceNormal), false},
-		{"low", importanceOf(domainmail.ImportanceLow), false},
-		{"unknown", domainshared.None[domainmail.Importance](), false},
+		{"high", importanceOf(domainmail.ImportanceHigh)},
+		{"normal", importanceOf(domainmail.ImportanceNormal)},
+		{"low", importanceOf(domainmail.ImportanceLow)},
+		{"unknown", domainshared.None[domainmail.Importance]()},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -99,8 +97,8 @@ func TestReaderHeaderStatesHighImportanceOnlyForHighMessages(t *testing.T) {
 			}
 			waitMailUntil(t, tt, func() bool { return tt.HasText("Body of the budget mail") }, "message opened")
 
-			if got := tt.HasText("High importance"); got != tc.want {
-				t.Fatalf("reader states High importance = %v, want %v; texts=%q", got, tc.want, tt.Texts())
+			if tt.HasText("High importance") {
+				t.Fatalf("reader states High importance; texts=%q", tt.Texts())
 			}
 		})
 	}

@@ -210,8 +210,8 @@ func TestEmptyDeletedItemsUncertainOutcomeKeepsMessagesAndSaysSo(t *testing.T) {
 	if !h.cache.WriteMarker(h.deletedRef) {
 		t.Fatal("an uncertain empty cleared the recovery marker")
 	}
-	if info, ok := accessNamed(tt, "Options for Deleted Items"); !ok || !info.Disabled {
-		t.Fatal("the Deleted Items menu must stay disabled until a sync decides the first empty")
+	if shown, enabled := folderMenuItem(t, tt, "Deleted Items", emptyDeletedMenuLabel); !shown || enabled {
+		t.Fatalf("Empty Deleted Items shown = %t, enabled = %t, want it shown and disabled until a sync decides the first empty", shown, enabled)
 	}
 	tt.Frame()
 	if tt.HasText("This cannot be undone.") || h.provider.Count("EmptyFolder") != 1 {

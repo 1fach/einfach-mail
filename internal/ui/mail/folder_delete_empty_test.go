@@ -28,7 +28,7 @@ func accessNamed(tt *ui.Tester, name string) (ui.AccessInfo, bool) {
 
 func openFolderMenu(t *testing.T, tt *ui.Tester, folder string) []string {
 	t.Helper()
-	if err := tt.Click("Options for " + folder); err != nil {
+	if err := tt.RightClick(folder); err != nil {
 		t.Fatalf("open options for %s: %v", folder, err)
 	}
 	return shownMenu(tt)
@@ -36,13 +36,24 @@ func openFolderMenu(t *testing.T, tt *ui.Tester, folder string) []string {
 
 func folderMenuOffers(t *testing.T, tt *ui.Tester, folder, item string) bool {
 	t.Helper()
-	if _, ok := accessNamed(tt, "Options for "+folder); !ok {
-		return false
-	}
 	items := openFolderMenu(t, tt, folder)
 	closeMenu(tt)
 	return slices.Contains(items, item)
 }
+
+// folderMenuItem opens the menu of folder and says whether item is in it, and
+// whether it can be chosen.
+func folderMenuItem(t *testing.T, tt *ui.Tester, folder, item string) (shown, enabled bool) {
+	t.Helper()
+	shown = slices.Contains(openFolderMenu(t, tt, folder), item)
+	enabled = menuItemEnabled(tt, item)
+	closeMenu(tt)
+	return shown, enabled
+}
+
+// newFolderLabel is the item that starts a folder, in every folder's menu and in
+// the menu of the Folders heading.
+const newFolderLabel = "New folder…"
 
 func chooseFolderMenuItem(t *testing.T, tt *ui.Tester, folder, item string) {
 	t.Helper()
@@ -66,16 +77,16 @@ func TestFolderOptionsMenuOffersOnlyWhatTheFolderAndAccountAllow(t *testing.T) {
 		name   string
 		caps   domainaccount.Capabilities
 		folder string
-		want   []string // nil: no Options button
+		want   []string
 	}{
 		{"custom folder, every capability", allMailCapabilities(), "Alpha",
-			[]string{"Rename…", "Move…", markAllReadLabel, "-", emptyFolderMenuLabel, folderDeleteMenuLabel}},
+			[]string{"Rename…", "Move…", markAllReadLabel, "-", emptyFolderMenuLabel, folderDeleteMenuLabel, "-", newFolderLabel}},
 		{"built-in folder keeps its name and place and cannot be deleted", allMailCapabilities(), "Inbox",
-			[]string{markAllReadLabel, "-", emptyFolderMenuLabel}},
+			[]string{markAllReadLabel, "-", emptyFolderMenuLabel, "-", newFolderLabel}},
 		{"Deleted Items has its own Empty command", fullCaps(), "Deleted Items",
 			[]string{markAllReadLabel, "-", emptyDeletedMenuLabel}},
 		{"folder inside Deleted Items is already deleted", allMailCapabilities(), "Old",
-			[]string{"Rename…", "Move…", markAllReadLabel, "-", emptyFolderMenuLabel}},
+			[]string{"Rename…", "Move…", markAllReadLabel, "-", emptyFolderMenuLabel, "-", newFolderLabel}},
 		{"account without the new capabilities", capsWithoutFolderDeleteAndEmpty(), "Alpha",
 			[]string{"Rename…", "Move…"}},
 		{"account that cannot rename or move", capsOnly(domainaccount.MailActionDeleteFolder), "Alpha",
@@ -91,16 +102,6 @@ func TestFolderOptionsMenuOffersOnlyWhatTheFolderAndAccountAllow(t *testing.T) {
 			defer h.view.Close()
 			h.waitSynced(t, tt)
 
-			if tc.want == nil {
-				waitMailUntil(t, tt, func() bool {
-					_, ok := accessNamed(tt, "Options for Inbox")
-					return ok
-				}, "the folder list with its options")
-				if _, ok := accessNamed(tt, "Options for "+tc.folder); ok {
-					t.Fatalf("%s offers an Options menu, want none", tc.folder)
-				}
-				return
-			}
 			if got := openFolderMenu(t, tt, tc.folder); !slices.Equal(got, tc.want) {
 				t.Fatalf("menu = %q, want %q", got, tc.want)
 			}
@@ -170,7 +171,7 @@ func TestDeleteFolderConfirmedSendsOneRequestAndSelectionFallsBackToTheInbox(t *
 	if h.view.selectedFolder == nil || *h.view.selectedFolder != h.inboxRef {
 		t.Fatalf("selected folder = %v, want the Inbox after the selected folder was deleted", h.view.selectedFolder)
 	}
-	if _, ok := accessNamed(tt, "Options for Alpha"); ok {
+	if _, ok := accessNamed(tt, "Alpha"); ok {
 		t.Fatal("the deleted folder is still listed")
 	}
 }
@@ -189,8 +190,8 @@ func TestDeleteFolderUncertainOutcomeBlocksUntilSyncAndIsNeverRetried(t *testing
 	if h.view.writeRecovery != recoveryFolderDeleteOutcomeUnknown {
 		t.Fatalf("writeRecovery = %v, want the delete outcome unknown", h.view.writeRecovery)
 	}
-	if info, ok := accessNamed(tt, "Options for Alpha"); !ok || !info.Disabled {
-		t.Fatal("folder commands must stay disabled until a sync reconciles the delete")
+	if shown, enabled := folderMenuItem(t, tt, "Alpha", folderDeleteMenuLabel); !shown || enabled {
+		t.Fatalf("Delete folder shown = %t, enabled = %t, want it shown and disabled until a sync reconciles the delete", shown, enabled)
 	}
 	if got := h.provider.Count("DeleteFolder"); got != 1 {
 		t.Fatalf("DeleteFolder requests = %d, want exactly 1", got)

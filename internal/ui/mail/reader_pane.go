@@ -60,6 +60,16 @@ func (p *readerPane) selectedMessageID() (domainshared.MessageID, bool) {
 	}
 }
 
+// firstAttachmentOf is the first attachment of the message id while the pane
+// shows it with its attachments loaded. The list alone does not know their names.
+func (p *readerPane) firstAttachmentOf(id domainshared.MessageID) (domainmail.Attachment, bool) {
+	d := p.detail
+	if d.kind != detailOpened || d.opened.Message().ID() != id || d.attachState != attachLoaded || len(d.attachments) == 0 {
+		return domainmail.Attachment{}, false
+	}
+	return d.attachments[0], true
+}
+
 // reset drops the rendered HTML and attachment state, so neither outlives the
 // message it belongs to.
 func (p *readerPane) reset(next messageDetailState) {

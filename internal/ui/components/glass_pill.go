@@ -23,6 +23,8 @@ const (
 	glassSoloButtonWidth float32 = 28
 	// toolbarButtonSize is the side of a [ToolbarIconButton].
 	toolbarButtonSize float32 = 36
+	// compactPillGap is the space between the buttons of a compact pill.
+	compactPillGap float32 = 2
 )
 
 type GlassPillAction struct {
@@ -65,6 +67,10 @@ type GlassPillOptions struct {
 	// NoDividers leaves out the rule between actions, as in the formatting
 	// bar of the composer.
 	NoDividers bool
+	// Compact is the formatting bar of the composer: square 32 px buttons with
+	// 16 px glyphs, 2 px apart, and a pill that casts a shadow but has no inner
+	// rim.
+	Compact bool
 }
 
 // GlassPillGroup is a toolbar named label, hidden while it has no actions. It
@@ -80,13 +86,22 @@ func GlassPillGroupWith(id, label string, opts GlassPillOptions, actions func() 
 	p := theme.Of()
 	first := firstID(actions, GlassPillAction.id)
 	solo := func() bool { return len(get(actions)) == 1 }
+	gap, shadow := s.Gap(1), s.Shadow(
+		s.BoxShadow{Y: 2, Blur: 8, Color: p.ShadowAmbient},
+		s.BoxShadow{Y: 1, Color: p.Glass.Rim, Inset: true},
+	)
+	button := func(action func() GlassPillAction) { glassButton(action, solo) }
+	if opts.Compact {
+		gap, shadow = s.Gap(compactPillGap), s.Shadow(s.BoxShadow{Y: 2, Blur: 8, Color: p.ShadowAmbient})
+		button = compactButton
+	}
 	return ui.Toolbar(func() {
 		eachItem(actions, GlassPillAction.id, func(action func() GlassPillAction) {
 			id := ui.Untrack(action).ID
 			if !opts.NoDividers {
 				ui.Show(func() bool { return first.Get() != id }, glassDivider)
 			}
-			glassButton(action, solo)
+			button(action)
 		})
 	}).
 		Key(id).
@@ -94,12 +109,9 @@ func GlassPillGroupWith(id, label string, opts GlassPillOptions, actions func() 
 		Hidden(func() bool { return len(get(actions)) == 0 }).
 		Style(
 			s.Height(theme.Length(glassPillHeight)), s.Align(s.Center),
-			s.Gap(1), s.Padding(0, glassPillPadding), s.Radius(theme.RadiusPill),
+			gap, s.Padding(0, glassPillPadding), s.Radius(theme.RadiusPill),
 			s.Background(p.Glass.Pill), s.BorderWidth(1), s.BorderColor(p.Glass.PillRim),
-			s.Shadow(
-				s.BoxShadow{Y: 2, Blur: 8, Color: p.ShadowAmbient},
-				s.BoxShadow{Y: 1, Color: p.Glass.Rim, Inset: true},
-			),
+			shadow,
 		)
 }
 
@@ -108,6 +120,15 @@ func glassDivider() {
 		s.Width(1), s.Height(theme.Length(glassDividerHeight)), s.NoShrink(true),
 		s.Background(theme.Of().HairlineStrong),
 	)
+}
+
+// compactButton is a button of a [GlassPillOptions.Compact] pill.
+func compactButton(action func() GlassPillAction) {
+	size := s.Of(
+		s.Width(theme.Length(theme.ControlHeight)), s.Height(theme.Length(theme.ControlHeight)),
+		s.Radius(theme.RadiusControl),
+	)
+	iconButton(action, size, theme.IconS)
 }
 
 // GlassIconButton is a button for the inside of a glass pill.
