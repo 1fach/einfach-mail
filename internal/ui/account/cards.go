@@ -168,7 +168,7 @@ func (v *View) buildMicrosoft365Card() {
 	if v.services.Microsoft365SetupIssue == SetupIssueNone {
 		action = func() {
 			ui.Button("Sign in").Key("connect-account").
-				Label("Connect Microsoft 365 account").
+				Label("Sign in to Microsoft 365").
 				Style(quietPill()...).
 				Disabled(live(v, v.connectUnavailable)).
 				OnClick(v.ConnectMicrosoft365)

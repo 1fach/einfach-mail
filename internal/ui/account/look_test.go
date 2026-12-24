@@ -1,6 +1,7 @@
 package account
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -89,5 +90,28 @@ func TestSignOutIsAQuietButtonNotADangerOne(t *testing.T) {
 	card := theme.For(false).Card
 	if got.R != card.R || got.G != card.G || got.B != card.B {
 		t.Errorf("Sign out fill = %v, want the card surface %v", got, card)
+	}
+}
+
+func TestMicrosoft365SignInButtonNameStartsWithItsVisibleText(t *testing.T) {
+	t.Parallel()
+	ui.TakeTurn(t)
+	view := NewView(Options{
+		Services:           Services{Workflow: appaccount.NewAccountWorkflow(&fakeProvider{}), SessionFactory: &fakeRemover{}},
+		SkipInitialRestore: true,
+	})
+	tt := newTester(t, renderAccount(view), 1000, 700)
+	const visible = "Sign in"
+	if !tt.HasExactText(visible) {
+		t.Fatalf("the card shows no %q text: %q", visible, tt.Texts())
+	}
+	var name string
+	for _, info := range tt.AccessAll() {
+		if info.Role == ui.RoleButton && strings.Contains(info.Name, "Microsoft 365") {
+			name = info.Name
+		}
+	}
+	if !strings.HasPrefix(name, visible) {
+		t.Errorf("the Microsoft 365 button is named %q, which does not start with its visible text %q", name, visible)
 	}
 }

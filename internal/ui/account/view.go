@@ -357,7 +357,7 @@ func (v *View) buildEwsAuthScheme(f *EwsFormState, disabled func() bool) {
 				return segments
 			},
 		}).OnChange(func() {
-			v.commit(func() { f.AuthScheme = ewsAuthSchemes[f.inputs.authScheme.Peek()].scheme })
+			v.commit(func() { v.chooseEwsAuthScheme(f, ewsAuthSchemes[f.inputs.authScheme.Peek()].scheme) })
 		})
 	})
 }
@@ -560,7 +560,7 @@ func dangerButton(key string, label func() string) ui.Element {
 
 func (v *View) headerDescription() string {
 	if v.ewsForm != nil {
-		return "Complete or cancel the Exchange Server connection below."
+		return "Fill in the Exchange Server form below, or sign in with Microsoft 365."
 	}
 	switch v.status.Kind {
 	case StatusFailed:

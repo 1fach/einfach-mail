@@ -267,7 +267,7 @@ func TestMicrosoft365ConnectCancelAndPermissionReview(t *testing.T) {
 	})
 	tt := newTester(t, renderAccount(view), 1000, 800)
 
-	if err := tt.Click("Connect Microsoft 365 account"); err != nil {
+	if err := tt.Click("Sign in to Microsoft 365"); err != nil {
 		t.Fatalf("click connect M365: %v", err)
 	}
 	<-provider.connectStarted
@@ -285,7 +285,7 @@ func TestMicrosoft365ConnectCancelAndPermissionReview(t *testing.T) {
 	provider.connectStarted = nil
 	provider.mu.Unlock()
 
-	if err := tt.Click("Connect Microsoft 365 account"); err != nil {
+	if err := tt.Click("Sign in to Microsoft 365"); err != nil {
 		t.Fatalf("retry connect M365: %v", err)
 	}
 	waitUntil(t, tt, func() bool {
@@ -347,7 +347,7 @@ func TestExchangeEwsAutodiscoverApprovalAndEndpointConfirmation(t *testing.T) {
 	})
 	tt := newTester(t, renderAccount(view), 1000, 900)
 
-	if _, ok := tt.AccessByRole(ui.RoleButton, "Connect Microsoft 365 account"); ok {
+	if _, ok := tt.AccessByRole(ui.RoleButton, "Sign in to Microsoft 365"); ok {
 		t.Fatal("M365 connect button must be absent when setup issue is present")
 	}
 	if err := tt.Click("Connect Exchange Server…"); err != nil {
@@ -608,7 +608,7 @@ func TestAccountViewResponsiveAndDarkTheme(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			tt := newTester(t, renderAccount(view), tc.width, 800, ui.TesterOptions{Dark: tc.dark})
-			btn, ok := tt.AccessByRole(ui.RoleButton, "Connect Microsoft 365 account")
+			btn, ok := tt.AccessByRole(ui.RoleButton, "Sign in to Microsoft 365")
 			if !ok {
 				t.Fatalf("missing connect button; texts=%q", tt.Texts())
 			}
