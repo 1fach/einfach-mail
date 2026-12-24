@@ -323,9 +323,13 @@ func (v *View) buildMessageRow(row messageRow) {
 			}
 			return label
 		}),
-		Index:    row.index,
-		Count:    func() int { return len(row.shown.Get().messages) },
-		Selected: selected,
+		Index:          row.index,
+		Count:          func() int { return len(row.shown.Get().messages) },
+		Selected:       selected,
+		Radius:         messageRowRadius,
+		Padding:        s.Padding(10, theme.SpaceM, 10, theme.SpaceL),
+		SelectedRim:    true,
+		SelectedShadow: true,
 		TabStop: func() bool {
 			return selected() || (row.selected.Get() == components.NoSelection && row.index() == 0)
 		},
@@ -532,6 +536,7 @@ func buildSenderAvatar(summary func() messageRowSummary) {
 		Style(
 			s.Width(size), s.Height(size), s.NoShrink(true), s.Radius(theme.RadiusPill),
 			s.Background(func() s.Color { return tone().Fill }), s.Align(s.Center), s.Justify(s.Center),
+			s.BorderWidth(1), s.BorderColor(p.Divider),
 		).
 		Children(func() {
 			ui.Text(func() string { return senderInitials(summary().senderName) }).

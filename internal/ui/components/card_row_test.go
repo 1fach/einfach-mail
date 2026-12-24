@@ -1,6 +1,7 @@
 package components
 
 import (
+	"image/color"
 	"testing"
 
 	s "github.com/egoist/mygo/style"
@@ -108,10 +109,16 @@ func TestCompactGlassPillHas32PxButtonsTwoApartAndNoInnerRim(t *testing.T) {
 	if !approx(bar.H, glassPillHeight, 0.6) {
 		t.Errorf("the compact pill is %v high, want 34", bar.H)
 	}
-	p := theme.Of()
-	rimRow := int(bar.Y) + 1
-	if got := tt.Image().RGBAAt(int(bar.X+bar.W/2), rimRow); near(got, p.Glass.Rim.Over(p.Glass.Pill.Over(p.Content))) {
-		t.Errorf("the compact pill draws the inner rim: %+v", got)
+	// The gap between the two buttons is the pill's own fill. A compact pill has
+	// no inset rim above it and keeps the soft shadow under it.
+	p := theme.Light()
+	fill := p.Glass.Pill.Over(p.Content)
+	gapX := bar.X + bar.W/2
+	if got := pixelAt(tt, gapX, bar.Y+1); !near(got, fill) {
+		t.Errorf("the compact pill's top inside edge is %+v, want its plain fill %v with no inner rim", got, fill)
+	}
+	if got := pixelAt(tt, gapX, bar.Y+bar.H+2); !hasShadowTint(got, p.Content) {
+		t.Errorf("no shadow under the compact pill: %+v on %v", got, p.Content)
 	}
 
 	plain := build(GlassPillOptions{})
@@ -155,4 +162,10 @@ func TestStrongMenuLabelIsSemibold(t *testing.T) {
 	if strong, plain := widthOf(true), widthOf(false); strong <= plain {
 		t.Errorf("the strong label is %d px of ink against %d for the plain one, want it wider", strong, plain)
 	}
+}
+
+// hasShadowTint reports whether a pixel is darker than the surface it lies on
+// by at least 5 on every channel.
+func hasShadowTint(got color.RGBA, surface s.Color) bool {
+	return int(surface.R)-int(got.R) >= 5 && int(surface.G)-int(got.G) >= 5 && int(surface.B)-int(got.B) >= 5
 }

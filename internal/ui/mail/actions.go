@@ -130,8 +130,13 @@ func (v *View) glassActionOf(pane *readerPane, cmd components.Command) component
 }
 
 func (v *View) addCommandItem(pane *readerPane, m *ui.Menu, cmd components.Command) {
+	icon := cmd.Icon
+	if cmd.ID == cmdMove {
+		// The menus draw a plain folder where the toolbar draws the move glyph.
+		icon = icons.Folder
+	}
 	item := components.MenuItem(m, components.MenuItemSpec{
-		Label: cmd.Label, Icon: cmd.Icon, Disabled: cmd.Disabled,
+		Label: cmd.Label, Icon: icon, Disabled: cmd.Disabled,
 		Danger:  slices.Contains(dangerCommands, cmd.ID),
 		OnClick: v.commandAction(pane, cmd.ID),
 	}).ID(cmd.ID)

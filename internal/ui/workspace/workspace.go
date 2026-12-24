@@ -701,7 +701,8 @@ func (w *Workspace) railItem(dest Destination) components.AppRailItem {
 // pane's navigation, 16 px apart as the design has them.
 func (w *Workspace) buildSidebar() {
 	w.eachPane(func(pane FeaturePane) {
-		owner, hasAction := pane.(PrimaryActionOwner)
+		owner, isOwner := pane.(PrimaryActionOwner)
+		hasAction := isOwner && owner.HasPrimaryAction()
 		if hasAction {
 			ui.Column().Key("workspace-primary-action").
 				Style(s.Padding(theme.SpaceS, theme.SpaceM, 0, theme.SpaceM)).

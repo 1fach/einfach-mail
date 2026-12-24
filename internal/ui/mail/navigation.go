@@ -109,10 +109,16 @@ func orderedFolderTree(folders []domainmail.Folder) []folderNode {
 	return result
 }
 
+// HasPrimaryAction is true while the account can send, which is when New mail
+// has a place above the account badge.
+func (v *View) HasPrimaryAction() bool {
+	return v.mailCaps().Supports(domainaccount.MailActionSend)
+}
+
 // BuildPrimaryAction is New mail, which the workspace puts above the account
 // badge. It builds nothing while the account cannot send.
 func (v *View) BuildPrimaryAction() {
-	if !v.mailCaps().Supports(domainaccount.MailActionSend) {
+	if !v.HasPrimaryAction() {
 		return
 	}
 	components.PaneAction(components.PaneActionSpec{
@@ -493,7 +499,7 @@ func (v *View) buildFolderMenu(m *ui.Menu, folder domainmail.Folder, actions fol
 	}
 	if actions.emptyDeleted {
 		item := components.MenuItem(m, components.MenuItemSpec{
-			Label: emptyDeletedMenuLabel, Icon: icons.FolderMinus, Danger: true, Disabled: !allowed.emptyDeleted,
+			Label: emptyDeletedMenuLabel, Icon: icons.Trash, Danger: true, Disabled: !allowed.emptyDeleted,
 			OnClick: v.leavingNavigation(func() {
 				if v.emptyDeletedAllowed() {
 					v.emptyDeleted.confirmOpen = true

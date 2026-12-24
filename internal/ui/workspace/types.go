@@ -120,9 +120,12 @@ type SidebarToggleOwner interface {
 
 // PrimaryActionOwner is optional. A pane that has one builds its main action,
 // such as New mail, from BuildPrimaryAction. The workspace puts it above the
-// account identity, and the pane's navigation leaves it out.
+// account identity, and the pane's navigation leaves it out. HasPrimaryAction
+// is false while the pane has none to build, as for a read-only account, so the
+// workspace leaves its place out too.
 type PrimaryActionOwner interface {
 	BuildPrimaryAction()
+	HasPrimaryAction() bool
 }
 
 // WindowControls are wired to the window by the app, so the workspace never

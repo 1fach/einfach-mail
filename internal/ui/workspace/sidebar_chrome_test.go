@@ -11,12 +11,30 @@ import (
 
 type primaryActionPane struct{ *testFeaturePane }
 
+func (p *primaryActionPane) HasPrimaryAction() bool { return true }
+
 func (p *primaryActionPane) BuildPrimaryAction() {
 	components.PaneAction(components.PaneActionSpec{
 		ID:      "test-primary-action",
 		Label:   func() string { return "Primary go" },
 		OnClick: func() {},
 	})
+}
+
+// idleActionPane owns a primary action it has nothing to build for, as Mail
+// does for a read-only account.
+type idleActionPane struct{ *testFeaturePane }
+
+func (p *idleActionPane) HasPrimaryAction() bool { return false }
+
+func (p *idleActionPane) BuildPrimaryAction() {}
+
+func (f *shellFixture) withIdlePrimaryAction() {
+	f.w.mailFactory = func(args FeatureViewArgs) FeaturePane {
+		p := &idleActionPane{&testFeaturePane{name: "Mail", args: args, folder: f.folder}}
+		f.mailPanes = append(f.mailPanes, p.testFeaturePane)
+		return p
+	}
 }
 
 func (f *shellFixture) withPrimaryAction() {
@@ -72,6 +90,23 @@ func TestSidebarOfAPaneWithoutAPrimaryActionStartsWithTheAccount(t *testing.T) {
 	account := accountGroup(t, f.tt).Bounds
 	if account.Y > theme.TitleBarHeight+theme.SpaceS+theme.SpaceXL {
 		t.Errorf("the account badge starts at y=%v, want it 8 px under the top of the sidebar", account.Y)
+	}
+}
+
+// A pane that owns an action it cannot build, as a read-only Mail does, leaves
+// no gap above the badge.
+func TestSidebarOfAPaneWithAnIdlePrimaryActionStartsWithTheAccountToo(t *testing.T) {
+	avatarY := func(prepare func(*shellFixture)) float32 {
+		f := newShellFixture(t, 1280, 800)
+		prepare(f)
+		f.openMail(t)
+		f.tt.Frame()
+		return accountAvatar(t, f.tt, accountGroup(t, f.tt).Bounds).Y
+	}
+	plain := avatarY(func(*shellFixture) {})
+	idle := avatarY((*shellFixture).withIdlePrimaryAction)
+	if idle != plain {
+		t.Errorf("the account avatar is at y=%v under a pane with an idle action, want y=%v as under one with none", idle, plain)
 	}
 }
 

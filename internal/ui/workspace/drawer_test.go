@@ -272,3 +272,17 @@ func TestDraftArrivingUnderTheDrawerLeavesTheKeyboardThere(t *testing.T) {
 		t.Error("the drawer lost the focus to the composer it covers")
 	}
 }
+
+// A press outside the drawer, with no menu open, closes it.
+func TestPressOutsideTheDrawerClosesItWhenNoMenuIsOpen(t *testing.T) {
+	t.Parallel()
+	ui.TakeTurn(t)
+	_, tt, _ := newPaneWorkspace(t, DestinationMail, 640, 720)
+
+	openDrawerAt(t, tt)
+	if _, open := tt.AccessByRole(ui.RoleNavigation, "Expanded navigation"); !open {
+		t.Fatal("the drawer did not open")
+	}
+	tt.ClickAt(ui.Point{X: 630, Y: 700})
+	requireDrawerClosed(t, tt)
+}
