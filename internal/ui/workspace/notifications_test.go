@@ -44,9 +44,7 @@ func TestSignOutRestoreAndCloseClearNotifications(t *testing.T) {
 	tt := newTester(t, w.Build, 1280, 800)
 
 	waitLaunchSession(t, tt)
-	if err := tt.Click("Sign out"); err != nil {
-		t.Fatalf("click Sign out: %v", err)
-	}
+	confirmSignOut(t, tt)
 	if got := cleared.Load(); got != 1 {
 		t.Fatalf("sign-out cleared notifications %d times, want 1", got)
 	}

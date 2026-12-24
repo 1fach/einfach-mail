@@ -225,7 +225,12 @@ type Hooks struct {
 	OnRestoreStarted  func()
 	OnSignOutRequest  func()
 	OnSignOutFinished func(SignOutDisposition)
-	PostUI            func(func())
+	// SignOutBlock runs on the main thread when a sign-out is asked for. It may
+	// return a check that runs off it and returns the error that already blocks
+	// the removal, so the person is told before any confirmation opens. The
+	// removal itself still refuses by the same rule.
+	SignOutBlock func() func(context.Context) error
+	PostUI       func(func())
 }
 
 type Options struct {
@@ -251,12 +256,17 @@ type View struct {
 	discoveryGen            uint64
 	discoveryCancel         context.CancelFunc
 
+	// removal is the confirmation Sign out or Remove saved sign-in asked for, and
+	// is zero while none is open.
+	removal removalPrompt
+
 	rev components.Revision
-	// destinationPrompt and endpointPrompt are zero while there is nothing to
-	// confirm. commit sets them, and a dialog the user dismisses sets its own back
-	// to zero.
+	// destinationPrompt, endpointPrompt and removalPrompt are zero while there is
+	// nothing to confirm. commit sets them, and a dialog the user dismisses sets
+	// its own back to zero.
 	destinationPrompt *ui.Signal[*appaccount.ExchangeEwsDiscoveryConfirmation]
 	endpointPrompt    *ui.Signal[string]
+	removalPrompt     *ui.Signal[removalPrompt]
 
 	// mu guards window and results, which background work shares with the view.
 	mu      sync.Mutex
@@ -271,6 +281,7 @@ func NewView(opts Options) *View {
 		status:            Status{Kind: StatusDisconnected},
 		destinationPrompt: ui.NewSignal[*appaccount.ExchangeEwsDiscoveryConfirmation](nil),
 		endpointPrompt:    ui.NewSignal(""),
+		removalPrompt:     ui.NewSignal(removalPrompt{}),
 	}
 	if !opts.SkipInitialRestore && opts.Services.Workflow != nil {
 		v.StartRestore()

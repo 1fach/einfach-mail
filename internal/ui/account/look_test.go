@@ -93,15 +93,6 @@ func TestAnAccountThatCannotReviewItsPermissionsShowsNoPermissionsCard(t *testin
 	}
 }
 
-func TestTheSignOutWarningIsShownBeforeSigningOut(t *testing.T) {
-	t.Parallel()
-	ui.TakeTurn(t)
-	tt, _ := connectedTester(t, domainaccount.FullAccessCapabilities(), false)
-	if !tt.HasText("Signing out removes the saved sign-in and encrypted account cache from this device.") {
-		t.Errorf("no warning that signing out removes local data: %q", tt.Texts())
-	}
-}
-
 func TestSignOutIsAQuietButtonNotADangerOne(t *testing.T) {
 	t.Parallel()
 	ui.TakeTurn(t)

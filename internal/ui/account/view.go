@@ -48,6 +48,7 @@ func (v *View) BuildBody() {
 	ui.DynamicOn(components.Derive(&v.rev, v.primaryArea).Get, v.buildPrimaryArea)
 	v.buildDiscoveryConfirmationDialog()
 	v.buildEndpointConfirmationDialog()
+	v.buildRemovalDialog()
 }
 
 func (v *View) buildStatusBanner() {
@@ -132,7 +133,6 @@ func (v *View) buildAccountDetails(acc *appaccount.ConnectedAccount) {
 	if limitedAccess(caps) {
 		rows = append(rows, noteRow("access", MailAccessSummary(caps.Mail())+" "+CalendarActionsSummary(caps.Calendar())))
 	}
-	rows = append(rows, noteRow("sign-out-note", "Signing out removes the saved sign-in and encrypted account cache from this device."))
 	components.InsetGroup(components.InsetGroupSpec{
 		ID:    "connected-account",
 		Label: label,
@@ -292,7 +292,7 @@ func (v *View) buildRestoreRetryRow() {
 		ui.Show(live(v, func() bool { return v.signOutLabel() != "" }), func() {
 			dangerButton("remove-saved-sign-in", live(v, v.signOutLabel)).
 				Disabled(busy).
-				OnClick(v.RequestSignOut)
+				OnClick(v.AskSignOut)
 		})
 	})
 }

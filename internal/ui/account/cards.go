@@ -129,7 +129,7 @@ func (v *View) buildAccountRow(acc *appaccount.ConnectedAccount) {
 				ui.Button(live(v, v.signOutLabel)).Key("sign-out").
 					Style(quietPill()...).
 					Disabled(live(v, func() bool { return v.workspaceOpening || v.busy })).
-					OnClick(v.RequestSignOut)
+					OnClick(v.AskSignOut)
 			})
 		})
 }

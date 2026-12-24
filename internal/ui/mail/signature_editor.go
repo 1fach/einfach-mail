@@ -18,7 +18,7 @@ import (
 
 const (
 	signatureHelpText = "Added to the message when you write a new message, reply, reply all or forward, " +
-		"where you can edit or delete it. It is kept only on this device, and signing out removes it."
+		"where you can edit or delete it. It is kept only on this device."
 	signatureSavedMessage      = "Signature saved."
 	signatureRemovedMessage    = "Signature removed."
 	signatureSaveFailedMessage = "The signature could not be saved. Nothing was changed."

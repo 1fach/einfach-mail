@@ -114,6 +114,7 @@ func NewWorkspace(opts Options) *Workspace {
 			OnRestoreStarted:  w.onRestoreStarted,
 			OnSignOutRequest:  w.onSignOutRequested,
 			OnSignOutFinished: w.onSignOutFinished,
+			SignOutBlock:      w.signOutBlock,
 			PostUI:            w.postUI,
 		},
 		SkipInitialRestore: opts.SkipInitialRestore,
@@ -485,6 +486,22 @@ func (w *Workspace) onSignOutRequested() {
 		}
 		w.accountView.SignOut(remover)
 	})
+}
+
+// signOutBlock lets the account view say that an unresolved send blocks signing
+// out before it asks. It only reads the marker. The removal refuses by the same
+// rule, so a send that becomes unresolved after this check still blocks it.
+func (w *Workspace) signOutBlock() func(context.Context) error {
+	if w.session == nil {
+		return nil
+	}
+	mail := w.session.Mail()
+	return func(ctx context.Context) error {
+		if _, found, err := mail.LoadPendingSend(ctx); err == nil && found {
+			return appaccount.ErrPendingMailSend
+		}
+		return nil
+	}
 }
 
 func (w *Workspace) onSignOutFinished(disposition uiaccount.SignOutDisposition) {

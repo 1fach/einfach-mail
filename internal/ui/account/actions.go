@@ -458,6 +458,9 @@ func (v *View) CancelReauthorization() {
 }
 
 func (v *View) RequestSignOut() {
+	if !v.canSignOut() {
+		return
+	}
 	if v.hooks.OnSignOutRequest != nil {
 		v.hooks.OnSignOutRequest()
 		return

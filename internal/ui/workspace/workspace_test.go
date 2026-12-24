@@ -14,6 +14,7 @@ import (
 	appaccount "einfach-mail/internal/application/account"
 	appshared "einfach-mail/internal/application/shared"
 	domainaccount "einfach-mail/internal/domain/account"
+	domainmail "einfach-mail/internal/domain/mail"
 	domainshared "einfach-mail/internal/domain/shared"
 	uiaccount "einfach-mail/internal/ui/account"
 	"einfach-mail/internal/ui/components"
@@ -101,6 +102,8 @@ type workspaceTestCacheFactory struct {
 	accountID       domainshared.AccountID
 	sessionRemovals int
 	removeErr       error
+	// pendingSend makes every session report an unresolved send.
+	pendingSend atomic.Bool
 }
 
 func (f *workspaceTestCacheFactory) OpenForAccount(_ context.Context, accountID domainshared.AccountID) (appaccount.SessionCache, error) {
@@ -117,12 +120,30 @@ type workspaceTestCache struct {
 	accountID domainshared.AccountID
 }
 
+func (c *workspaceTestCache) LoadPendingSend(context.Context, domainshared.AccountID) (domainmail.PendingSend, bool, error) {
+	return domainmail.PendingSend{}, c.parent.pendingSend.Load(), nil
+}
+
 func (c *workspaceTestCache) RemoveAccount(context.Context, domainshared.AccountID) error {
 	c.parent.mu.Lock()
 	defer c.parent.mu.Unlock()
 	c.parent.sessionRemovals++
 	return c.parent.removeErr
 }
+
+// confirmSignOut presses the Sign out button and then the confirmation's.
+func confirmSignOut(t *testing.T, tt *ui.Tester) {
+	t.Helper()
+	if err := tt.Click("Sign out"); err != nil {
+		t.Fatalf("click Sign out: %v", err)
+	}
+	waitWorkspaceUntil(t, tt, func() bool { return tt.HasText(removalBodyText) }, "sign-out confirmation")
+	if err := tt.Click("Sign out"); err != nil {
+		t.Fatalf("confirm Sign out: %v", err)
+	}
+}
+
+const removalBodyText = "The saved sign-in, the local mail and calendar, and your signature are removed from this device."
 
 func waitWorkspaceUntil(t *testing.T, tt *ui.Tester, cond func() bool, desc string) {
 	t.Helper()
@@ -389,9 +410,7 @@ func TestWorkspaceReusesSingleSessionAcrossMailCalendarAndSignOutRetry(t *testin
 		t.Fatalf("cancel permission review: %v", err)
 	}
 
-	if err := tt.Click("Sign out"); err != nil {
-		t.Fatalf("click Sign out: %v", err)
-	}
+	confirmSignOut(t, tt)
 	waitWorkspaceUntil(t, tt, func() bool {
 		return tt.HasText(uiaccount.CacheRemovalErrorMessage(appaccount.ErrPendingMailSend))
 	}, "pending mail send error on sign-out")
@@ -405,9 +424,7 @@ func TestWorkspaceReusesSingleSessionAcrossMailCalendarAndSignOutRetry(t *testin
 	cacheFactory.mu.Lock()
 	cacheFactory.removeErr = nil
 	cacheFactory.mu.Unlock()
-	if err := tt.Click("Sign out"); err != nil {
-		t.Fatalf("retry Sign out: %v", err)
-	}
+	confirmSignOut(t, tt)
 	waitWorkspaceUntil(t, tt, func() bool {
 		return w.Account().Status().Kind == uiaccount.StatusDisconnected && w.Session() == nil
 	}, "sign out completed and session released")
@@ -508,5 +525,28 @@ func TestWorkspaceDrawsEveryMenuInTheWindow(t *testing.T) {
 	tt.Frame()
 	if !slices.ContainsFunc(tt.AccessAll(), func(info ui.AccessInfo) bool { return info.Role == ui.RoleMenu }) {
 		t.Fatal("the field's editing menu is not drawn in the window, with the app theme")
+	}
+}
+
+func TestAnUnresolvedSendBlocksSignOutOnTheCardBeforeAnyConfirmation(t *testing.T) {
+	w, _, cacheFactory, _ := newConnectedTestWorkspace(t, false)
+	cacheFactory.pendingSend.Store(true)
+	tt := newTester(t, w.Build, 1280, 800)
+	waitLaunchSession(t, tt)
+
+	if err := tt.Click("Sign out"); err != nil {
+		t.Fatalf("click Sign out: %v", err)
+	}
+	waitWorkspaceUntil(t, tt, func() bool {
+		return tt.HasText(uiaccount.CacheRemovalErrorMessage(appaccount.ErrPendingMailSend))
+	}, "the block")
+	if tt.HasText(removalBodyText) {
+		t.Error("a confirmation opened although a send is unresolved")
+	}
+	cacheFactory.mu.Lock()
+	removals := cacheFactory.sessionRemovals
+	cacheFactory.mu.Unlock()
+	if removals != 0 || w.Account().Status().Kind != uiaccount.StatusConnected {
+		t.Errorf("sign-out went ahead: removals %d, status %v", removals, w.Account().Status().Kind)
 	}
 }
