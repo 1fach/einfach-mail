@@ -95,8 +95,8 @@ type confirmSpec struct {
 
 // buildConfirm is the last question before a write is sent: a plain Cancel and
 // a confirm button, red when it removes something. Escape and a press outside
-// cancel. The focus starts on Cancel for a removal, and on the confirm button
-// for a send, as Enter then does what the question says.
+// cancel. The focus starts on the first button, Cancel, for a removal, and on
+// the confirm button for a send, as Enter then does what the question says.
 func (v *View) buildConfirm(open *ui.Signal[bool], q confirmSpec) {
 	p := theme.Of()
 	ui.Dialog(open, func(panel ui.Element) {
@@ -112,10 +112,9 @@ func (v *View) buildConfirm(open *ui.Signal[bool], q confirmSpec) {
 		ui.Text(q.title).Style(s.FontSize(theme.Subtitle), s.FontWeight(s.Semibold)).Role(ui.RoleHeading).Level(2)
 		ui.Text(q.message).Style(s.TextColor(p.Text), s.LineHeight(1.45))
 		ui.Row().Style(s.Gap(theme.SpaceS), s.Justify(s.End), s.Padding(theme.SpaceS, 0, 0, 0)).Children(func() {
-			cancel := ui.Button("Cancel").Key("event-confirm-cancel").OnClick(func() { open.Set(false) })
+			ui.Button("Cancel").Key("event-confirm-cancel").OnClick(func() { open.Set(false) })
 			var ok ui.Element
 			if q.destructive {
-				cancel.AutoFocus()
 				fill := s.Background(p.Danger.Base)
 				ok = ui.Button(q.confirm).Style(fill, s.TextColor(p.Danger.OnBase), s.BorderColor(p.Danger.Base), s.Hover(fill), s.Pressed(fill))
 			} else {
