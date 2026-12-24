@@ -5,6 +5,7 @@ import "design/blocks/message-list.elyx" as lists
 import "design/components/message-row.elyx" as rows
 import "design/blocks/reading-pane.elyx" as readers
 import "design/blocks/composer.elyx" as composers
+import "design/components/context-menu.elyx" as menus
 import "design/components/link-preview.elyx" as links
 import "design/assets/icons/sidebar-expand.svg" as expandGlyph
 import "design/assets/icons/dock-in.svg" as dockGlyph
@@ -152,7 +153,7 @@ export mailComposerBcc = frame : mailComposerInline {
   body {
     composer {
       editor {
-        height: 392px
+        height: 446px
       }
 
       ccField {
@@ -213,7 +214,7 @@ export composeWindow = frame : shell.windowShell {
     }
 
     editor {
-      height: 296px
+      height: 350px
     }
   }
 }
@@ -431,4 +432,259 @@ export mailComposerPoppedOut = frame : mailWorkspace {
       contents: "Draft open in its own window"
     }
   }
+}
+
+export mailComposerSelection = frame : mailComposerInline {
+  doc: "Text selected: Thursday at 10 is bold, so Bold is on in the popup. Aa stays closed.",
+  left: 0px,
+  top: 6400px,
+
+  body {
+    composer {
+      editor {
+        selectionPopup {
+          display: .visible,
+
+          @with-variant(composers.activeFormatTool)
+          popupBold {}
+        }
+
+        closingLine {
+          closingPick {
+            fill[0].opacity: 0.24
+          }
+        }
+      }
+    }
+  }
+}
+
+export mailComposerToolbar = frame : mailComposerInline {
+  doc: "Aa open: the full toolbar, with the caret in a numbered list. A selection now marks the toolbar and shows no popup.",
+  left: 1840px,
+  top: 6400px,
+
+  body {
+    composer {
+      overrides: [insert(caret, after = composers.composerPane.editor)],
+
+      composerFooter {
+        footerLead {
+          @with-variant(composers.activeFormatButton)
+          formatToggle {}
+        }
+      }
+
+      editor {
+        formatToolbar {
+          display: .visible,
+
+          @with-variant(composers.activeFormatTool)
+          barNumbers {}
+        }
+      }
+    }
+  }
+
+  caret = frame : composers.textCaret {
+    left: 426px,
+    top: 382px,
+    ignore-stack: .true
+  }
+}
+
+export mailComposerLink = frame : mailComposerInline {
+  doc: "Editing a link: Ctrl+K with the caret in planning notes. The link is near the top, so the editor sits below its line.",
+  left: 3680px,
+  top: 6400px,
+
+  body {
+    composer {
+      overrides: [insert(caret, after = composers.composerPane.editor)],
+
+      composerHeader {
+        windowAction {
+          doc: .nil
+        }
+      }
+
+      composerFooter {
+        footerLead {
+          formatToggle {
+            doc: .nil
+          }
+        }
+      }
+
+      editor {
+        linkEditor {
+          display: .visible
+        }
+      }
+    }
+  }
+
+  caret = frame : composers.textCaret {
+    left: 357px,
+    top: 286px,
+    ignore-stack: .true
+  }
+}
+
+export mailComposerMenu = frame : mailComposerInline {
+  doc: "Right-click in the second list item. The caret moves there first. Send as plain text is the one place to turn formatting off for this message.",
+  left: 0px,
+  top: 7700px,
+  overrides: [insert(menu, after = shell.windowShell.body)],
+
+  body {
+    composer {
+      overrides: [insert(caret, after = composers.composerPane.editor)],
+
+      composerHeader {
+        windowAction {
+          doc: .nil
+        }
+      }
+
+      composerFooter {
+        footerLead {
+          formatToggle {
+            doc: .nil
+          }
+        }
+      }
+    }
+  }
+
+  caret = frame : composers.textCaret {
+    left: 307px,
+    top: 410px,
+    ignore-stack: .true
+  }
+
+  menu = frame : composers.composerMenu {
+    left: 1010px,
+    top: 470px,
+    ignore-stack: .true,
+
+    @with-variant(menus.hoveredMenuItem)
+    plainItem {}
+  }
+}
+
+export mailComposerEmpty = frame : mailComposerInline {
+  doc: "An empty new message. The caret starts in To. No file is attached, so there is no note and Save draft is enabled.",
+  left: 1840px,
+  top: 7700px,
+
+  body {
+    composer {
+      composerHeader {
+        windowAction {
+          doc: .nil
+        }
+      }
+
+      recipientsField {
+        overrides: [
+          insert(
+            toCaret,
+            after = composers.composerPane.recipientsField.toLabel
+          )
+        ],
+
+        marcusRecipient {
+          display: .none
+        }
+
+        elenaRecipient {
+          display: .none
+        }
+      }
+
+      editor {
+        greeting {
+          fill[0].color: palette.colors.text-subtle,
+          contents: "Write your message"
+        }
+
+        height: 562px,
+
+        opening {
+          display: .none
+        }
+
+        asksLead {
+          display: .none
+        }
+
+        asks {
+          display: .none
+        }
+
+        quoted {
+          display: .none
+        }
+
+        closingLine {
+          display: .none
+        }
+
+        signoff {
+          display: .none
+        }
+      }
+
+      composerFooter {
+        footerActions {
+          saveDraftButton {
+            fill[0].color: palette.colors.surface-card,
+            border[0].color: palette.colors.hairline-strong,
+
+            label {
+              fill[0].color: palette.colors.text-primary
+            }
+
+            doc: .nil,
+            opacity: 1
+          }
+        }
+
+        footerLead {
+          draftStatus {
+            display: .none
+          }
+
+          formatToggle {
+            doc: .nil
+          }
+        }
+      }
+
+      ccField {
+        ccLead {
+          samiraRecipient {
+            display: .none
+          }
+        }
+
+        bccButton {
+          doc: .nil
+        }
+      }
+
+      subjectField {
+        subjectValue {
+          display: .none
+        }
+      }
+
+      attachments {
+        display: .none
+      }
+    }
+  }
+
+  toCaret = frame : composers.textCaret {}
 }

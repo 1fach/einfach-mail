@@ -10,6 +10,12 @@ a screen of its own.
   wider reading pane), `mailComposerInline` (composer in the reading pane's
   slot), `mailComposerBcc` (the same composer with its Bcc row open),
   `composeWindow` (the composer popped out into a 960×760 window),
+  `mailComposerSelection` (text selected, with the format popup),
+  `mailComposerToolbar` (Aa open, with the full toolbar),
+  `mailComposerLink` (editing a link), `mailComposerMenu` (the text's
+  right-click menu) and `mailComposerEmpty` (an empty new message, so no
+  draft note and Save draft enabled). `mailComposerInline` is the writing
+  state.
   `mailLinkHover` (a body link's destination previewed in a frosted pill at
   the pane's bottom-left) and `mailLinksOpen` (the `Links` popover open after
   a click, with a long URL's row hovered and no status pill) and

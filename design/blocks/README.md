@@ -16,9 +16,15 @@ shadow, a 1 px hairline on the edge they share with the next pane.
   reading surface; its Pop out pill opens the message in its own
   window. `readingPlaceholder` is the pane with nothing to show, laid out
   like the app's empty reader.
-- `composer.elyx`: `composerPane`, the rich-text composer used inline in the
-  reading pane's slot and in the popped-out compose window. Its Bcc row is
-  hidden until the Bcc button on the Cc row opens it.
+- `composer.elyx`: `composerPane`, the composer used inline in the reading
+  pane's slot and in the popped-out compose window. Its Bcc row is hidden
+  until the Bcc button on the Cc row opens it. The text page (`editor`)
+  starts right under Subject, with no format row. It holds three hidden
+  layers that screens turn on: `selectionPopup` (character formats and
+  Link), `formatToolbar` (every format, opened by Aa in the footer) and
+  `linkEditor`. The file also exports `formatTool` / `activeFormatTool`,
+  `formatButton` / `activeFormatButton` (Aa), `textCaret` and
+  `composerMenu`, the right-click menu of the text.
 - `settings-dialog.elyx`: `settingsOverlay`, the scrim with the centered
   `settingsDialog` (a fixed 840×640 frame: section sidebar of `navItem` rows,
   then a pane with the close button and a `content` slot), plus the pieces

@@ -25,7 +25,7 @@ below, this table wins.
 | Header strips | Every first content pane starts with a 52 px strip: `[sidebar toggle] [Search mail] [Sync]` over the message list, `[toggle] [Search contacts]` over the contact list, `[toggle] Today [‹ ›] range … [Grid / Agenda] [Sync]` in Calendar. Settings is a dialog, not a pane, so it has no strip. There is no folder title row: the selected sidebar row names the folder, and the title bar says `Mail · Inbox` only while the sidebar is hidden. |
 | Rail | The selected destination is a solid accent rounded square with a white glyph. Mail's badge is a quiet dot; the unread number lives only on the Inbox row. |
 | Folder hues | Inbox blue, Drafts magenta, Sent Items sky, Archive indigo, Junk Email amber, Deleted Items coral, custom folders neutral (`folder-*` tokens, 3:1 or better on the sidebar in both appearances). Settings sections reuse them: Accounts blue, Appearance amber, Notifications coral, Experimental indigo. |
-| Glass pills | `components/button.elyx#pillGroup` is a translucent, blurred capsule of icon buttons split by hairlines, with a soft drop shadow and a 1 px inner highlight. The reading pane groups `[Reply, Reply all, Forward]`, `[Archive, Flag, Mark unread]`, `[Junk, Delete, Move]`, `[Pop out]` and `[More]`; Calendar groups previous / next; the composer's formatting bar and Pop out / Dock back use the same capsule. Popovers, menus and the link preview keep frosted glass. |
+| Glass pills | `components/button.elyx#pillGroup` is a translucent, blurred capsule of icon buttons split by hairlines, with a soft drop shadow and a 1 px inner highlight. The reading pane groups `[Reply, Reply all, Forward]`, `[Archive, Flag, Mark unread]`, `[Junk, Delete, Move]`, `[Pop out]` and `[More]`; Calendar groups previous / next; the composer's Pop out / Dock back uses the same capsule. Popovers, menus, the link preview and the composer's format popup and toolbar keep frosted glass. |
 | Message rows | Unread dot, 32 px avatar, then an optional fourth line of tinted category chips (`Planning`, `Reports`) and compact attachment pills (`Q4-plan.pdf`). A row with a pill drops the paperclip mark, which would say the same thing. |
 | Settings | A modal dialog over the dimmed workspace, not a destination page. It opens centered at a fixed 840×640 on every section, moves by its header strip and resizes from its edges. A 200 px section sidebar (Accounts blue, Appearance amber, Notifications coral, Experimental indigo) sits beside the section pane; × at the top right, Esc, or a click on the scrim closes it. Preferences sit in 12 px glass inset groups with 1 px row dividers and right-aligned native controls. See Settings dialog below. |
 
@@ -144,7 +144,7 @@ temp file (`screens/attachment-viewer.elyx`, `blocks/attachment-viewer.elyx`).
 | Composer | A modal over a dimmed, blurred workspace hid the mail being answered. | The composer opens inline in the reading pane's slot (`mailComposerInline`). `Pop out` moves it into its own window with the same title bar (`composeWindow`), and `Dock back` returns it. It adds `From` and `Cc`, and `Discard` replaces Cancel. |
 | Glass depth | Every pane used the same rim and shadow, and the window had no edge. | Three layers: the window (12 px radius, hairline edge), the glass rail, sidebar, list and toolbars, then opaque cards for reading, composing and contact details. Menus float above all of them with a stronger two-part shadow. |
 | Contrast | Inputs and the search field had 15% hairline borders, about 1.3:1. | A new `control-border` token: `#7d8592` in light (3.7:1 on white) and `#737a87` in dark (3.8 to 4.3:1 on graphite). Focus stays on the accent at 5.7:1 or higher. Text pairs are unchanged and stay AA. |
-| Switches | One square-cornered segmented control served every choice, including Focused / Other, and its white thumb almost vanished in dark mode. | Choices that change how content is drawn (calendar period, Plain / Rich text, the Exchange auth scheme) use a pill track with a raised pill thumb on a new `segment-thumb` token, lighter than the track in both themes. Focused / Other filters the list, so it is a pair of underline tabs. The calendar's Grid / Agenda toggle is icon-only, with a tooltip and accessible name per segment. |
+| Switches | One square-cornered segmented control served every choice, including Focused / Other, and its white thumb almost vanished in dark mode. | Choices that change how content is drawn (calendar period, the Exchange auth scheme) use a pill track with a raised pill thumb on a new `segment-thumb` token, lighter than the track in both themes. Focused / Other filters the list, so it is a pair of underline tabs. The calendar's Grid / Agenda toggle is icon-only, with a tooltip and accessible name per segment. |
 | Typography | The type ramp was sound. | Unchanged: Adwaita Sans with weight, not size, for emphasis. Display names use 24 px, panes 20 px and captions 12 px. |
 
 ## New surfaces
@@ -171,9 +171,42 @@ temp file (`screens/attachment-viewer.elyx`, `blocks/attachment-viewer.elyx`).
   most 100, then a disabled "Additional links omitted.", and choosing one opens
   the system browser.
 
+## Composer editor
+
+The format row is gone. It held a Plain text / Rich text switch and a bar of
+nine buttons between Subject and the text, so the text read as one more form
+field. Now the text starts right under Subject and tools stay out of the way
+until they are wanted. Option C of three was chosen. A (popup only) and B
+(toolbar always on) are in the git history.
+
+- **Page.** A 600 px text column (about 75 characters) at 15 px on a 1.6
+  line height, 12 px between paragraphs. Links are underlined in the accent
+  ink, quotes have a 3 px rule and muted text. The 64 px bottom padding lets
+  the last line scroll above the toolbar.
+- **Popup.** A finished selection, by pointer or Shift+arrows, shows a small
+  frosted popup with Bold, Italic, Underline, Strikethrough, Code and Link.
+  It never shows while dragging. Typing, Esc, a click away or an empty
+  selection hides it. It sits 8 px above the caret end of the selection,
+  flips below near the top and stays inside the editor. The editor reports
+  only the caret's box, so it never centers on the whole selection.
+- **Aa.** Aa in the footer opens the full toolbar: character formats,
+  Heading, lists, Quote, Link. It floats 12 px above the page bottom,
+  centered on the text column. It starts closed in every new message. While
+  it is open the popup stays away, so no tool shows twice.
+- **Typing.** `- `, `1. ` and `> ` at the start of a line make a bulleted
+  list, a numbered list and a quote, and `# ` a heading. Ctrl+B, I, U and K
+  work everywhere.
+- **Plain text.** There is no format switch. A message with no formatting is
+  sent as plain text. Send as plain text in the right-click menu turns
+  formatting off for one message. Then the popup, the toolbar and Aa go away.
+- **Drafts.** Drafts keep their formatting (#746), so formatting never blocks
+  Save draft. With a file attached the footer says "Remove attachments to
+  save a draft." and Save draft is off. With no file there is no note.
+
 ## Context menu specification
 
-No menu item has a key binding in the app today, so no shortcut hints show.
+Only the composer's text menu shows shortcut hints, because its commands
+are the editor's own keys. No other menu item has a key binding today.
 A destructive item is red, comes last, and always opens a confirmation.
 
 | Surface | Items, in order (`—` is a separator) | Destructive | App rules |
@@ -189,6 +222,7 @@ A destructive item is red, comes last, and always opens a confirmation.
 | Event on a secondary calendar | Open details | — | Read-only here. |
 | Empty time slot | New event… · New all-day event… — Go to Today · Sync calendars | — | New events go to the primary calendar. |
 | Address Book contact | New mail · Copy email address | — | Read-only: no Edit or Delete. Both act on the primary address. |
+| Composer text | Cut · Copy · Paste — Add link · Bulleted list · Numbered list · Quote — Send as plain text | — | Add link reads Edit link in a link. Send as plain text is a check item for this message only, and turning it on with formatting in the text asks first. |
 
 Today the app's folder options menu disables Rename… and Move… where they are
 not allowed. This design hides any item that can never apply to that folder.
