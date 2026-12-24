@@ -17,6 +17,9 @@ const (
 	miniMonthDayHeight float32 = 28
 	// miniMonthRadius rounds a day and the ends of a run of shown days.
 	miniMonthRadius float32 = 14
+	// besideMainMinWidth is the room the header strip needs beside the details
+	// panel, before text scaling.
+	besideMainMinWidth float32 = 320
 	// miniMonthWeekdayHeight is the row of weekday names.
 	miniMonthWeekdayHeight float32 = 22
 )
@@ -86,7 +89,7 @@ func (v *View) buildMiniMonth(clock func() components.LocalClock) {
 	ui.Column().Key("calendar-mini-month").Style(s.Gap(theme.SpaceXXS)).Role(ui.RoleGroup).Label("Mini calendar").Children(func() {
 		ui.Row().Key("month-header").Style(s.Align(s.Center), s.Padding(0, 0, theme.SpaceXS, theme.SpaceS)).Children(func() {
 			ui.Text(live(v, func() string { return monthTitle(v.miniMonthGrid().monthStart) })).
-				Style(s.FontSize(theme.Label), s.FontWeight(s.Semibold), s.Grow(1), s.Basis(0), s.SingleLine(true))
+				Style(s.FontSize(theme.Label), s.FontWeight(s.Semibold), s.Grow(1), s.Basis(0))
 			v.buildMonthStep("previous-month", "Previous month", icons.ChevronLeft, -1)
 			v.buildMonthStep("next-month", "Next month", icons.ChevronRight, 1)
 		})
@@ -201,7 +204,7 @@ func (v *View) bodyShape() bodyShape {
 	}
 }
 
-func (v *View) BuildContent(_ func() components.NavigationMode) {
+func (v *View) BuildContent(mode func() components.NavigationMode) {
 	v.prepare()
 	v.showToasts()
 	p := theme.Of()
@@ -211,24 +214,37 @@ func (v *View) BuildContent(_ func() components.NavigationMode) {
 		clock()
 		return v.periodAgenda()
 	}, nil)
+	size := ui.Current().Size()
+	// The panel stands beside the header strip where the strip keeps the room it
+	// needs. In a narrow window it sits under the strip, beside the grid.
+	beside := func() bool {
+		return size.Get().Width-mode().Width() >= detailsWidth+theme.Scaled(besideMainMinWidth)
+	}
 	ui.Row().Key("calendar-content").Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch)).Children(func() {
-		ui.Column().Key("calendar-main").Style(s.Grow(1), s.Basis(0), s.MinWidth(0)).Children(func() {
-			v.buildHeader(p)
-			v.buildNotices()
-			ui.Row().Key("calendar-body").Style(s.Grow(1), s.Basis(0), s.MinHeight(0), s.Align(s.Stretch)).Children(func() {
-				ui.DynamicOn(v.bodyShape, func(shape bodyShape) {
-					switch {
-					case shape.agenda:
-						v.buildAgenda(agenda)
-					case shape.month:
-						v.buildMonthGrid(agenda)
-					default:
-						v.buildGrid(agenda)
+		ui.DynamicOn(beside, func(beside bool) {
+			ui.Column().Key("calendar-main").Style(s.Grow(1), s.Basis(0), s.MinWidth(0)).Children(func() {
+				v.buildHeader(p)
+				v.buildNotices()
+				ui.Row().Key("calendar-body").Style(s.Grow(1), s.Basis(0), s.MinHeight(0), s.Align(s.Stretch)).Children(func() {
+					ui.DynamicOn(v.bodyShape, func(shape bodyShape) {
+						switch {
+						case shape.agenda:
+							v.buildAgenda(agenda)
+						case shape.month:
+							v.buildMonthGrid(agenda)
+						default:
+							v.buildGrid(agenda)
+						}
+					})
+					if !beside {
+						v.buildEventDetails(agenda)
 					}
 				})
 			})
+			if beside {
+				v.buildEventDetails(agenda)
+			}
 		})
-		v.buildEventDetails(agenda)
 	})
 	v.buildComposer()
 	v.buildResponder()

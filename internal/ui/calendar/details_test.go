@@ -69,3 +69,19 @@ func TestAcceptIsTheOneFilledAnswerOfAnInvitation(t *testing.T) {
 		t.Error("Tentative is drawn as the primary button too")
 	}
 }
+
+func TestDetailsGoUnderTheHeaderStripInANarrowWindow(t *testing.T) {
+	account := domainaccount.NewCapabilities(domainaccount.FullMailCapabilities(), domainaccount.FullCalendarCapabilities()).WithWritePermissionReview()
+	h := newHarnessSized(t, regionDE, account, 640, 720, ui.TesterOptions{}, func(h *harness) { h.seedInvitationAndMeeting(t) })
+	h.waitSynced()
+	h.waitFor("events", func() bool { return h.tt.HasText("Synthetic invitation") })
+
+	h.click(invitationRow)
+	panel := h.mustHave(ui.RoleRegion, "Event details").Bounds
+	for _, name := range []string{"Sync", "Next week"} {
+		b := h.mustHave(ui.RoleButton, name).Bounds
+		if b.Y+b.H > panel.Y {
+			t.Errorf("%s (%+v) is not above the details panel (%+v)", name, b, panel)
+		}
+	}
+}
