@@ -157,3 +157,57 @@ func TestMicrosoft365SignInButtonNameStartsWithItsVisibleText(t *testing.T) {
 		t.Errorf("the Microsoft 365 button is named %q, which does not start with its visible text %q", name, visible)
 	}
 }
+
+func TestWhatSigningInAsksForSitsUnderTheMicrosoft365CardAboveExchange(t *testing.T) {
+	t.Parallel()
+	ui.TakeTurn(t)
+	newView := func(issue SetupIssue) *View {
+		return NewView(Options{
+			Services: Services{
+				Workflow: appaccount.NewAccountWorkflow(&fakeProvider{}), SessionFactory: &fakeRemover{},
+				Microsoft365SetupIssue: issue,
+			},
+			SkipInitialRestore: true,
+		})
+	}
+	// order is the vertical place of the first text with each name.
+	order := func(t *testing.T, tt *ui.Tester, names ...string) []float32 {
+		ys := make([]float32, len(names))
+		for i, name := range names {
+			r, ok := tt.Find(name)
+			if !ok {
+				t.Fatalf("no %q on the page: %q", name, tt.Texts())
+			}
+			ys[i] = r.Y
+		}
+		return ys
+	}
+	t.Run("providers and form", func(t *testing.T) {
+		for _, openForm := range []bool{false, true} {
+			tt := newTester(t, renderAccount(newView(SetupIssueNone)), 1000, 2000)
+			if openForm {
+				if err := tt.Click("Connect Exchange Server…"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			ys := order(t, tt, "Work, school or Outlook.com", "Lets the app read, send and manage your mail and calendar, and suggest contacts.")
+			exchange := "Your organization's own server"
+			if openForm {
+				exchange = "Mailbox address"
+			}
+			ys = append(ys, order(t, tt, exchange)...)
+			if !(ys[0] < ys[1] && ys[1] < ys[2]) {
+				t.Errorf("form=%v: Microsoft 365, requested access and Exchange are at y=%v, want that order", openForm, ys)
+			}
+		}
+	})
+	t.Run("a setup issue replaces it", func(t *testing.T) {
+		tt := newTester(t, renderAccount(newView(SetupIssueMissingClientID)), 1000, 900)
+		if tt.HasText("Requested access") {
+			t.Error("Requested access shows although Microsoft 365 cannot sign in")
+		}
+		if !tt.HasText(SetupIssueMissingClientID.Message()) {
+			t.Errorf("the setup issue is not shown: %q", tt.Texts())
+		}
+	})
+}

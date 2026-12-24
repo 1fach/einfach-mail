@@ -308,22 +308,22 @@ func (v *View) buildProviders() {
 	v.buildProviderStack("account-providers", v.buildExchangeEwsCard)
 }
 
-// buildProviderStack keeps the Microsoft 365 card above whatever Exchange Server
-// shows, a card or its form. What signing in asks for comes last, where it is
-// not missed before the browser opens.
+// buildProviderStack keeps the Microsoft 365 card first and what signing in asks
+// for, or what stops it, right under it where it is not missed before the
+// browser opens. Exchange Server follows, as a card or its form.
 func (v *View) buildProviderStack(key string, exchange func()) {
 	ui.Column().Key(key).Style(s.Gap(theme.SpaceL)).Children(func() {
 		v.buildMicrosoft365Card()
-		exchange()
 		if issue := v.services.Microsoft365SetupIssue; issue != SetupIssueNone {
 			components.InfoBar(components.Fixed(components.InfoBarSpec{
 				ID:      "microsoft365-setup-status",
 				Tone:    theme.ToneWarning,
 				Message: issue.Message(),
 			}))
-			return
+		} else {
+			v.buildRequestedAccess()
 		}
-		v.buildRequestedAccess()
+		exchange()
 	})
 }
 
