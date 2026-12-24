@@ -93,6 +93,7 @@ var (
 	Table             = register("Table", "table.svg")
 	Tag               = register("Tag", "tag.svg")
 	TextBold          = register("TextBold", "text-b.svg")
+	TextHeading       = register("TextHeading", "text-h.svg")
 	TextItalic        = register("TextItalic", "text-italic.svg")
 	TextStrikethrough = register("TextStrikethrough", "text-strikethrough.svg")
 	TextUnderline     = register("TextUnderline", "text-underline.svg")
