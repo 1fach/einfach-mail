@@ -935,7 +935,9 @@ Every domain, application, wire, and transport type holding attachment names, ID
 
 **UI.** A bound draft opens in its own format with the switcher. Switching a loaded draft between Plain and Rich is a change: the next save writes the new format, and leaving Rich with formatting asks first. The footer note about Rich text shows only when the account cannot save HTML drafts.
 
-**Known limits.** The language of a block of code is not kept. A typed non-breaking space becomes a space. A numbered list split by a quotation restarts its numbers in HTML. If Exchange or Graph rewrites our HTML in a shape not listed above (for example `<p>&nbsp;</p>`, a `target` on links, or a `Generator` meta), the draft becomes not editable or the save outcome unknown, which fails safe. Open questions that only a live check can answer: the shape of Graph's unfiltered stored HTML, whether Graph returns a plain draft as HTML when no body format is asked for, and whether Exchange adds markup to HTML we write. **Not verified live** on Microsoft 365, Outlook.com or Exchange Server.
+**Known limits.** The language of a block of code is not kept. A typed non-breaking space becomes a space. A numbered list split by a quotation restarts its numbers in HTML. If Exchange or Graph rewrites our HTML in a shape not listed above (for example `<p>&nbsp;</p>`, a `target` on links, or a `Generator` meta), the draft becomes not editable or the save outcome unknown, which fails safe. Whether Exchange adds markup to HTML we write is still open.
+
+**Verified live** on Outlook.com through Graph (2026-12-24): save, sync, reopen, edit, switch to Plain text, send and discard keep the text and every format. **Not verified live:** a Microsoft 365 work account, drafts on Exchange Server (EWS), a draft written in Outlook on the web, and Check Drafts after a real unknown outcome.
 
 ## Exchange Server Setup: Mail Server Field and Automatic Discovery
 
