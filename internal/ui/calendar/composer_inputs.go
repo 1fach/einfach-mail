@@ -17,7 +17,6 @@ type composerInputs struct {
 	start, end, endDate           *ui.Signal[time.Time]
 	kind                          *ui.Signal[int]
 	interval, count               *ui.Signal[float64]
-	confirmDelete, confirmInvites *ui.Signal[bool]
 }
 
 func (c *composer) form() *composerInputs {
@@ -31,7 +30,6 @@ func (c *composer) form() *composerInputs {
 		start: ui.NewSignal(c.start), end: ui.NewSignal(c.end), endDate: ui.NewSignal(c.repeat.endDate),
 		kind:     ui.NewSignal(c.attendees.kind),
 		interval: ui.NewSignal(c.repeat.interval), count: ui.NewSignal(c.repeat.count),
-		confirmDelete: ui.NewSignal(c.confirmDelete), confirmInvites: ui.NewSignal(c.confirmInvites),
 	}
 	for day := range in.days {
 		in.days[day] = ui.NewSignal(c.repeat.days[day])
@@ -59,15 +57,16 @@ func (in *composerInputs) sync(c *composer) {
 	for day := range in.days {
 		in.days[day].Set(c.repeat.days[day])
 	}
-	in.confirmDelete.Set(c.confirmDelete)
-	in.confirmInvites.Set(c.confirmInvites)
 }
 
 func (v *View) syncComposer() {
-	if c := v.composer; c != nil {
+	c := v.composer
+	if c != nil {
 		c.form().sync(c)
 	}
-	v.composerShown.Set(v.composer)
+	v.confirmDelete.Set(c != nil && c.confirmDelete)
+	v.confirmInvites.Set(c != nil && c.confirmInvites)
+	v.composerShown.Set(c.editorShown())
 }
 
 func store[T comparable](v *View, value *ui.Signal[T], field *T) func() {

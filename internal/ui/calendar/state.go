@@ -121,7 +121,9 @@ type View struct {
 	composer        *composer
 	responder       *responder
 	composerShown   *ui.Signal[*composer]
-	responderShown  *ui.Signal[*responder]
+	// confirmDelete and confirmInvites open the questions before those writes.
+	confirmDelete, confirmInvites *ui.Signal[bool]
+	responderShown                *ui.Signal[*responder]
 
 	// requestID rejects results of loads the view no longer waits for.
 	// composerID does the same for a dialog that was closed and reopened.
@@ -177,6 +179,8 @@ func NewView(opts Options) *View {
 		calendarBoxes:     map[domaincalendar.CalendarID]*ui.Signal[bool]{},
 		periodChoice:      ui.NewSignal(int(PeriodWeek)),
 		composerShown:     ui.NewSignal[*composer](nil),
+		confirmDelete:     ui.NewSignal(false),
+		confirmInvites:    ui.NewSignal(false),
 		responderShown:    ui.NewSignal[*responder](nil),
 		hoursScroll:       ui.NewScrollState(),
 		monthScroll:       ui.NewScrollState(),

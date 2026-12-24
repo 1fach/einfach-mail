@@ -25,13 +25,26 @@ func composerMaxHeight() func() float32 {
 	}
 }
 
+// editorShown is the composer while its dialog shows. A delete asked from the
+// details shows the question alone until it is answered.
+func (c *composer) editorShown() *composer {
+	if c == nil || c.questionOnly() {
+		return nil
+	}
+	return c
+}
+
+// questionOnly reports that the event was opened to be deleted and the question
+// is open, which stands alone over the window.
+func (c *composer) questionOnly() bool { return c.confirmOnLoad && c.confirmDelete }
+
 // buildComposer's dialog cannot be dismissed while a write is in flight, as its
 // outcome must be shown.
 func (v *View) buildComposer() {
 	// Made before the dialog, so that a refused dismissal puts the dialog back
 	// before it is taken away.
 	ui.Watch(v.composerShown.Get, func(shown, _ *composer) {
-		if shown == nil && v.composer != nil {
+		if shown == nil && v.composer != nil && !v.composer.questionOnly() {
 			v.CloseComposer()
 		}
 	})
@@ -39,55 +52,59 @@ func (v *View) buildComposer() {
 		panel.Key("event-composer")
 		styleDialogPanel(panel)
 		v.buildComposerBody(comp)
-		v.buildDeleteAlert(comp)
-		v.buildInviteAlert(comp)
+	})
+	v.buildDeleteQuestion()
+	v.buildInviteQuestion()
+}
+
+// followQuestion records that a question was closed without a choice, with
+// cancelled. The confirm button leaves it to its own commit, which clears the
+// flag before the signal follows.
+func (v *View) followQuestion(open *ui.Signal[bool], asking func(*composer) *bool, cancelled func(*composer)) {
+	ui.Watch(open.Get, func(open, _ bool) {
+		if open {
+			return
+		}
+		v.commit(func() {
+			if c := v.composer; c != nil && *asking(c) {
+				*asking(c) = false
+				cancelled(c)
+			}
+		})
 	})
 }
 
-// followAlert records that an alert was closed without a choice.
-func (v *View) followAlert(open *ui.Signal[bool], asking *bool) {
-	ui.Watch(open.Get, func(open, _ bool) {
-		if !open && *asking {
-			v.commit(func() { *asking = false })
+func (v *View) buildDeleteQuestion() {
+	v.followQuestion(v.confirmDelete, func(c *composer) *bool { return &c.confirmDelete }, func(c *composer) {
+		// Nothing was edited in a dialog opened only to delete, so it goes.
+		if c.confirmOnLoad && !c.writeInFlight() {
+			v.composer = nil
 		}
 	})
-}
-
-func (v *View) buildDeleteAlert(comp *composer) {
-	open := comp.form().confirmDelete
-	v.followAlert(open, &comp.confirmDelete)
-	title := live(v, func() string {
+	v.buildConfirm(v.confirmDelete, func() confirmSpec {
+		comp := v.composer
 		subject := comp.subject
 		if subject == "" {
 			subject = "this appointment"
 		}
-		return "Delete “" + subject + "”?"
+		return confirmSpec{title: "Delete “" + subject + "”?", message: comp.deleteMessage(), confirm: "Delete", destructive: true, onConfirm: v.ConfirmDelete}
 	})
-	v.buildConfirm(open, confirmSpec{title: title, message: live(v, comp.deleteMessage), confirm: "Delete", destructive: true, onConfirm: v.ConfirmDelete})
 }
 
-// buildInviteAlert's button says what is sent, so the alert is made anew when
-// that changes.
-func (v *View) buildInviteAlert(comp *composer) {
-	open := comp.form().confirmInvites
-	v.followAlert(open, &comp.confirmInvites)
-	send := components.Derive(&v.rev, func() string {
-		_, send := comp.inviteWording()
-		return send
-	})
-	ui.DynamicOn(send.Get, func(send string) {
-		title := live(v, func() string {
-			title, _ := comp.inviteWording()
-			return title
-		})
-		v.buildConfirm(open, confirmSpec{title: title, message: func() string { return inviteConfirmMessage }, confirm: send, onConfirm: v.ConfirmInvites})
+// buildInviteQuestion's button says what is sent, as the question is made anew
+// each time it opens.
+func (v *View) buildInviteQuestion() {
+	v.followQuestion(v.confirmInvites, func(c *composer) *bool { return &c.confirmInvites }, func(*composer) {})
+	v.buildConfirm(v.confirmInvites, func() confirmSpec {
+		title, send := v.composer.inviteWording()
+		return confirmSpec{title: title, message: inviteConfirmMessage, confirm: send, onConfirm: v.ConfirmInvites}
 	})
 }
 
 // confirmSpec is what a question before a write says and does. A destructive
 // one has a red confirm button and starts on Cancel.
 type confirmSpec struct {
-	title, message func() string
+	title, message string
 	confirm        string
 	destructive    bool
 	onConfirm      func()
@@ -97,9 +114,10 @@ type confirmSpec struct {
 // a confirm button, red when it removes something. Escape and a press outside
 // cancel. The focus starts on the first button, Cancel, for a removal, and on
 // the confirm button for a send, as Enter then does what the question says.
-func (v *View) buildConfirm(open *ui.Signal[bool], q confirmSpec) {
+func (v *View) buildConfirm(open *ui.Signal[bool], spec func() confirmSpec) {
 	p := theme.Of()
 	ui.Dialog(open, func(panel ui.Element) {
+		q := spec()
 		panel.Role(ui.RoleAlertDialog).Label(q.title).Key("event-confirm")
 		size := ui.Current().Size()
 		panel.Style(
@@ -120,10 +138,7 @@ func (v *View) buildConfirm(open *ui.Signal[bool], q confirmSpec) {
 			} else {
 				ok = ui.PrimaryButton(q.confirm).AutoFocus()
 			}
-			ok.Key("event-confirm-ok").OnClick(func() {
-				open.Set(false)
-				q.onConfirm()
-			})
+			ok.Key("event-confirm-ok").OnClick(q.onConfirm)
 		})
 	})
 }
@@ -147,13 +162,26 @@ func (v *View) buildComposerBody(comp *composer) {
 	})
 }
 
-// scopeDialogTitle heads the question of which part of a repeating event.
-const scopeDialogTitle = "Edit repeating event"
+// scopeDialogTitle heads the question of which part of a repeating event, and
+// scopeQuestion asks it, for an edit and for a delete.
+func (c *composer) scopeDialogTitle() string {
+	if c.confirmOnLoad {
+		return "Delete repeating event"
+	}
+	return "Edit repeating event"
+}
+
+func (c *composer) scopeQuestion() string {
+	if c.confirmOnLoad {
+		return "Which part do you want to delete?"
+	}
+	return "What do you want to change?"
+}
 
 func (v *View) buildComposerHeader(comp *composer) {
 	title := live(v, func() string {
 		if comp.phase == phaseChooseScope {
-			return scopeDialogTitle
+			return comp.scopeDialogTitle()
 		}
 		return comp.title
 	})
@@ -233,7 +261,7 @@ func composerNotice(key string, content func()) {
 func (v *View) buildComposerForm(comp *composer) {
 	p := theme.Of()
 	ui.Column().Key("composer-form").Style(s.NoShrink(true)).Children(func() {
-		ui.Show(v.when(func() bool { return comp.phase == phaseChooseScope }), func() { composerNotice("composer-scope", v.buildScopeChoice) })
+		ui.Show(v.when(func() bool { return comp.phase == phaseChooseScope }), func() { composerNotice("composer-scope", func() { v.buildScopeChoice(comp) }) })
 		ui.Show(v.when(func() bool { return comp.phase == phaseLoading }), func() {
 			composerNotice("composer-loading-notice", func() {
 				ui.Row().Key("composer-loading").Style(s.Gap(theme.SpaceS)).Role(ui.RoleStatus).Children(func() {
@@ -272,8 +300,8 @@ func (v *View) permissionNotice() components.InfoBarSpec {
 	return spec
 }
 
-func (v *View) buildScopeChoice() {
-	ui.Text("This is a repeating event. What do you want to change?").Style(s.FontSize(theme.Body), s.TextColor(theme.Of().TextMuted))
+func (v *View) buildScopeChoice(comp *composer) {
+	ui.Text(func() string { return "This is a repeating event. " + comp.scopeQuestion() }).Style(s.FontSize(theme.Body), s.TextColor(theme.Of().TextMuted))
 	ui.Row().Key("event-scope").Style(s.Wrap(true), s.Gap(theme.SpaceS), s.Justify(s.End)).Children(func() {
 		buildScopeButtons("event-scope", v.CloseComposer, v.chooseScope)
 	})

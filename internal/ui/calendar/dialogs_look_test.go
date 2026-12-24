@@ -67,3 +67,55 @@ func TestScopeQuestionOrdersCancelBeforeTheTwoChoices(t *testing.T) {
 		}
 	}
 }
+
+func TestDeleteFromTheDetailsShowsTheQuestionAloneWithTheFocusOnCancel(t *testing.T) {
+	h := newHarness(t, domainaccount.FullCalendarCapabilities(), func(h *harness) { h.seedInvitationAndMeeting(t) })
+	h.waitSynced()
+	h.waitFor("events", func() bool { return h.tt.HasText("Synthetic meeting") })
+	h.click(meetingRow)
+	h.click("Delete…")
+	h.waitFor("question", func() bool { return h.tt.HasText("Delete “Synthetic meeting”?") })
+
+	if h.tt.HasText("Save changes") || h.tt.HasText("All day") {
+		t.Fatalf("the editor shows under the question; texts=%q", h.tt.Texts())
+	}
+	if !h.tt.Focused("Cancel") {
+		t.Fatal("Enter on the delete question would not cancel")
+	}
+	h.tt.Type("ZZ")
+	if h.cal.composer.subject != "Synthetic meeting" {
+		t.Fatalf("typing changed the title to %q", h.cal.composer.subject)
+	}
+	if !h.tt.HasText("Delete “Synthetic meeting”?") {
+		t.Fatal("typing closed the question")
+	}
+
+	h.tt.Key(0, ui.KeyEscape)
+	h.tt.Frame()
+	if h.cal.composer != nil || h.tt.HasText("Delete “Synthetic meeting”?") || h.provider.Count("DeleteEvent") != 0 {
+		t.Fatalf("Escape left the dialog open or deleted; deletes = %d", h.provider.Count("DeleteEvent"))
+	}
+}
+
+func TestDeleteFromTheDetailsDeletesOnceOnConfirm(t *testing.T) {
+	h := newHarness(t, domainaccount.FullCalendarCapabilities(), func(h *harness) { h.seedInvitationAndMeeting(t) })
+	h.waitSynced()
+	h.waitFor("events", func() bool { return h.tt.HasText("Synthetic meeting") })
+	h.click(meetingRow)
+	h.click("Delete…")
+	h.waitFor("question", func() bool { return h.tt.HasText("Delete “Synthetic meeting”?") })
+	h.clickButton("Delete")
+	h.waitFor("deleted", func() bool { return h.provider.Count("DeleteEvent") == 1 })
+}
+
+func TestDeleteOfARepeatingEventAsksWhichPartToDelete(t *testing.T) {
+	h := newHarness(t, domainaccount.FullCalendarCapabilities(), func(h *harness) { h.seedSeriesEvent(domaincalendar.OccurrenceSeriesInstance) })
+	h.waitSynced()
+	h.waitFor("event", func() bool { return h.tt.HasText("Synthetic standup") })
+	h.click(seriesLabel)
+	h.click("Delete…")
+	h.waitFor("scope", func() bool { return h.tt.HasText("Delete repeating event") })
+	if !h.tt.HasText("This is a repeating event. Which part do you want to delete?") || h.tt.HasText("Edit repeating event") {
+		t.Fatalf("texts=%q", h.tt.Texts())
+	}
+}
