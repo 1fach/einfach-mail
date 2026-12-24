@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"image/color"
 	"slices"
 	"strings"
 	"sync"
@@ -299,9 +300,9 @@ func TestEveryAddressShowsInProviderOrderWithOnePrimaryAndACopyButton(t *testing
 	if primary.Y < copies[0].Bounds.Y-8 || primary.Y > copies[0].Bounds.Y+copies[0].Bounds.H {
 		t.Errorf("Primary at y=%v is not on the first address row at y=%v", primary.Y, copies[0].Bounds.Y)
 	}
-	for _, c := range copies {
-		if c.Description != "Copy address" {
-			t.Errorf("Copy address tooltip = %q", c.Description)
+	for i, address := range []string{"elena@example.test", "elena.alt@example.test"} {
+		if d := copies[i].Description; !strings.Contains(d, "Copy address") || !strings.Contains(d, address) {
+			t.Errorf("Copy address button %d description = %q, want the tooltip and %q", i, d, address)
 		}
 	}
 	if countText(f.tt, "+1") != 1 {
@@ -586,4 +587,30 @@ func TestFollowAndNavigationContract(t *testing.T) {
 	if !f.view.CanNavigateAway() {
 		t.Error("CanNavigateAway is false for a read-only view")
 	}
+}
+
+func TestJumpIndexHighlightsTheLetterOfTheSelectedContact(t *testing.T) {
+	f := newFixture(t, fixtureOptions{contacts: sampleContacts(t)})
+	f.loaded(t)
+	// The button's left edge is clear of its glyph.
+	fill := func(letter string) color.RGBA {
+		b := f.button(t, "Jump to "+letter).Bounds
+		return f.tt.Image().RGBAAt(int(b.X)+2, int(b.Y+b.H/2))
+	}
+	plain := fill("Z")
+	highlighted := func(want string) {
+		t.Helper()
+		for _, letter := range []string{"A", "B", "C", "E", "Z"} {
+			if got := fill(letter) != plain; got != (letter == want) {
+				t.Errorf("Jump to %s highlighted = %v, want only %s highlighted", letter, got, want)
+			}
+		}
+	}
+
+	f.clickOption(t, "Elena Example")
+	f.tt.Frame()
+	highlighted("E")
+	f.clickOption(t, "Claire Example")
+	f.tt.Frame()
+	highlighted("C")
 }

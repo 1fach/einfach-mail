@@ -74,6 +74,7 @@ func (v *View) buildJumpIndex() {
 func (v *View) buildJumpLetter(letter string) {
 	p := theme.Of()
 	empty := derive(v, func() bool { return !v.hasLetter(letter) })
+	active := derive(v, func() bool { return !empty.Get() && v.selectedLetter() == letter })
 	ui.ButtonBase().Key("contacts-jump-"+letter).
 		Label("Jump to "+letter).
 		Disabled(empty.Get).
@@ -82,12 +83,14 @@ func (v *View) buildJumpLetter(letter string) {
 			s.Grow(1), s.Basis(0), s.Height(theme.Length(jumpButtonHeight)), s.Radius(theme.RadiusXS),
 			s.Align(s.Center), s.Justify(s.Center),
 			s.Hover(s.Background(p.ListHover)),
+			s.When(active.Get, s.Background(p.ListActive)),
 		).
 		Children(func() {
 			ui.Text(letter).Style(
-				s.FontSize(theme.Caption), s.FontWeight(s.Bold), s.SingleLine(true),
-				s.TextColor(p.TextAccent),
-				s.When(empty.Get, s.TextColor(p.TextDisabled)),
+				s.FontSize(theme.Caption), s.FontWeight(s.Medium), s.SingleLine(true),
+				s.TextColor(p.Text),
+				s.When(empty.Get, s.TextColor(p.TextDisabled), s.FontWeight(s.Regular)),
+				s.When(active.Get, s.TextColor(p.TextAccent), s.FontWeight(s.Bold)),
 			)
 		})
 }

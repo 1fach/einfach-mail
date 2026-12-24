@@ -20,6 +20,7 @@ const (
 	copyButtonSize  float32 = 32
 	primaryPillSize float32 = 20
 	primaryTextSize float32 = 11
+	identityGap     float32 = 20
 )
 
 // buildDetailPane shows the selected contact on an opaque card. A narrow window
@@ -62,14 +63,15 @@ func (v *View) buildContact(id string) {
 	avatar := theme.Length(theme.AvatarXL)
 	ui.Column().Key("contact-"+id).
 		Style(
-			s.Width(s.Fill), s.MaxWidth(detailMaxWidth), s.AlignSelf(s.Center),
-			s.Padding(detailPadding), s.Gap(theme.SpaceXL), s.Align(s.Center),
+			s.Width(s.Fill), s.MaxWidth(detailMaxWidth),
+			s.Padding(detailPadding), s.Gap(theme.SpaceXL), s.Align(s.Start),
 		).
 		Children(func() {
-			ui.Column().Style(s.Align(s.Center), s.Gap(theme.SpaceL)).Children(func() {
-				ui.Avatar(name, nil).Style(s.Width(avatar), s.Height(avatar), s.Radius(theme.RadiusPill))
+			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(theme.Length(identityGap))).Children(func() {
+				ui.Avatar(name, nil).
+					Style(s.Width(avatar), s.Height(avatar), s.Radius(theme.RadiusPill), s.NoShrink(true))
 				ui.Text(name).Role(ui.RoleHeading).Level(2).
-					Style(s.FontSize(theme.Title), s.FontWeight(s.Bold), s.TextColor(p.Text), s.TextAlign(s.Center))
+					Style(s.FontSize(theme.Title), s.FontWeight(s.Bold), s.TextColor(p.Text), s.Grow(1), s.MinWidth(0))
 			})
 			v.buildNewMailButton(primaryAddress(c))
 			v.buildAddresses(c.Addresses())
@@ -123,14 +125,17 @@ func (v *View) buildAddressRow(index int, address string) {
 		).
 		Children(func() {
 			ui.Icon(icons.Envelope).Style(s.FontSize(theme.Length(addressIconSize)), s.TextColor(p.TextMuted), s.NoShrink(true))
-			ui.Text(address).Style(s.Grow(1), s.MinWidth(0), s.TextColor(p.Text))
-			if index == 0 {
-				v.buildPrimaryPill()
-			}
+			ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Align(s.Center), s.Gap(theme.SpaceM)).Children(func() {
+				ui.Text(address).Style(s.MinWidth(0), s.TextColor(p.Text))
+				if index == 0 {
+					v.buildPrimaryPill()
+				}
+			})
 			size := theme.Length(copyButtonSize)
 			ui.ButtonBase().Key("contact-copy-"+strconv.Itoa(index)).
 				Label(copyLabel).
 				Tooltip(copyLabel).
+				Description(address).
 				OnClick(func() { v.copyAddress(address) }).
 				Style(
 					s.Width(size), s.Height(size), s.NoShrink(true), s.Padding(0), s.Align(s.Center), s.Justify(s.Center),

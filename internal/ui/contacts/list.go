@@ -139,6 +139,16 @@ func (v *View) buildContactList() {
 	}).Style(s.Grow(1), s.MinHeight(0))
 }
 
+// buildLetterHeader is a bare letter over its group, with no band.
+func (v *View) buildLetterHeader(letter string) {
+	p := theme.Of()
+	ui.Row().Key("contacts-letter-header").
+		Style(s.Width(s.Fill), s.Padding(theme.SpaceM, theme.SpaceM, theme.SpaceXS, theme.SpaceM)).
+		Children(func() {
+			ui.Text(letter).Style(s.FontSize(theme.Caption), s.FontWeight(s.Bold), s.TextColor(p.TextSubtle), s.SingleLine(true))
+		})
+}
+
 // scrollOnJump scrolls only when a jump asks for it, not when the selection
 // moves.
 func (v *View) scrollOnJump(list *ui.ListElement[entry, entry]) {
