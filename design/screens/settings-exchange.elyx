@@ -1,0 +1,334 @@
+import "design/tokens/colors.elyx" as palette
+import "design/tokens/typography.elyx" as typo
+import "design/screens/settings-accounts.elyx" as accounts
+import "design/components/controls.elyx" as controls
+import "design/blocks/account-settings.elyx" as accountCards
+
+// Exchange Server form states. A form with Advanced open is taller than the
+// pane, so those screens show the pane scrolled to the form: the Microsoft 365
+// card and the form's header sit above the fold.
+export settingsExchangeAdvanced = frame : accounts.settingsAccounts {
+  doc: "Exchange Server form with Advanced open and a server URL typed in, scrolled to the form.",
+  left: 0px,
+  top: 0px,
+
+  overlay {
+    dialog {
+      pane {
+        content {
+          overrides: [remove(accounts.settingsAccounts.microsoftGroup)],
+
+          exchangeGroup {
+            left: 24px,
+            top: 0px,
+            width: 592px,
+            ignore-stack: .true,
+
+            exchangeForm {
+              overrides: [
+                insert(
+                  advancedPanel,
+                  after = accounts.settingsAccounts.exchangeGroup.exchangeForm.advancedDisclosure
+                )
+              ],
+
+              serverField {
+                input {
+                  border[0].color: palette.colors.control-border,
+
+                  value {
+                    fill[0].color: palette.colors.text-subtle,
+                    contents: "mail.example.com"
+                  }
+
+                  shadow[0].drop-shadow.spread: 0px,
+                  border[0].width: 1
+                }
+
+                serverHint {
+                  display: .none
+                }
+              }
+
+              advancedDisclosure {
+                advancedCaret {
+                  transform: [0, -1, 14, 1, 0, 0]
+                }
+              }
+            }
+          }
+
+          height: 588px,
+          overflow: .clip
+        }
+      }
+    }
+  }
+
+  advancedPanel = frame {
+    doc: "A URL here skips Autodiscover. Clearing it brings Autodiscover back.",
+    width: 100%,
+    layout: {stack: {direction: .column, item-gap: 6px}},
+    children: [serverUrlField, serverUrlHelp],
+
+    serverUrlField = frame : controls.formField {
+      width: 100%,
+
+      fieldLabel {
+        subrange[0].range: [11, 21],
+        subrange[0].fill[0].color: palette.colors.text-subtle,
+        subrange[0].font-style: "Regular",
+        contents: "Server URL (optional)"
+      }
+
+      input {
+        shadow[0].drop-shadow.color: palette.colors.accent-soft,
+        border[0].color: palette.colors.accent,
+        shadow[0].drop-shadow.offset: [0px, 0px],
+        shadow[0].drop-shadow.blur-radius: 0px,
+        shadow[0].drop-shadow.spread: 3px,
+        border[0].width: 1.5px,
+
+        value {
+          contents: "https://mail.example.test/EWS/Exchange.asmx"
+        }
+      }
+    }
+
+    serverUrlHelp = text {
+      doc: "Shortened: the placeholder already shows an example URL.",
+      fill: palette.colors.text-subtle,
+      contents: "Only needed if your server can't be found automatically.",
+      font-size: typo.typeScale.caption
+    }
+  }
+}
+
+export settingsExchangeInvalid = frame : accounts.settingsAccounts {
+  doc: "Connect pressed with a mail server that is not a hostname or HTTPS URL. Nothing was sent.",
+  left: 1840px,
+  top: 0px,
+
+  overlay {
+    dialog {
+      pane {
+        content {
+          exchangeGroup {
+            exchangeForm {
+              serverField {
+                input {
+                  border[0].color: palette.colors.danger,
+                  shadow[0].drop-shadow.color: palette.colors.danger-soft,
+
+                  value {
+                    contents: "mail example"
+                  }
+                }
+
+                serverHint {
+                  fill[0].color: palette.colors.danger,
+                  contents: "Enter a valid mail server hostname or HTTPS URL, or leave it blank."
+                }
+
+                doc: "The message replaces the hint under the field it is about. The app checks the identity fields together, so their error \"The Exchange endpoint or sign-in details are invalid. Check them and try again.\" sits above Cancel and Connect instead."
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+export settingsExchangeNotFound = frame : accounts.settingsAccounts {
+  doc: "Autodiscover could not find the server. Advanced opens by itself so the URL field is right there.",
+  left: 0px,
+  top: 1300px,
+
+  overlay {
+    dialog {
+      pane {
+        content {
+          overrides: [remove(accounts.settingsAccounts.microsoftGroup)],
+
+          exchangeGroup {
+            left: 24px,
+            top: -60px,
+            width: 592px,
+            ignore-stack: .true,
+
+            exchangeForm {
+              overrides: [
+                insert(
+                  advancedPanel,
+                  after = accounts.settingsAccounts.exchangeGroup.exchangeForm.advancedDisclosure
+                ),
+                insert(formNotice, after = advancedPanel)
+              ],
+
+              serverField {
+                input {
+                  border[0].color: palette.colors.control-border,
+                  shadow[0].drop-shadow.spread: 0px,
+                  border[0].width: 1
+                }
+              }
+
+              advancedDisclosure {
+                advancedCaret {
+                  transform: [0, -1, 14, 1, 0, 0]
+                }
+              }
+            }
+          }
+
+          height: 588px,
+          overflow: .clip
+        }
+      }
+    }
+  }
+
+  advancedPanel = frame {
+    width: 100%,
+    layout: {stack: {direction: .column, item-gap: 6px}},
+    children: [serverUrlField, serverUrlHelp],
+
+    serverUrlField = frame : controls.formField {
+      width: 100%,
+
+      fieldLabel {
+        subrange[0].range: [11, 21],
+        subrange[0].fill[0].color: palette.colors.text-subtle,
+        subrange[0].font-style: "Regular",
+        contents: "Server URL (optional)"
+      }
+
+      input {
+        value {
+          fill[0].color: palette.colors.text-subtle,
+          contents: "https://mail.example.com/EWS/Exchange.asmx"
+        }
+      }
+    }
+
+    serverUrlHelp = text {
+      fill: palette.colors.text-subtle,
+      contents: "Only needed if your server can't be found automatically.",
+      font-size: typo.typeScale.caption
+    }
+  }
+
+  formNotice = frame : accountCards.warningNotice {
+    doc: "When the server asked for a password first, it reads \"This server needs your username and password to find your account. Check them, or enter the server URL under Advanced.\"",
+    width: 100%,
+    padding-top: 0px,
+    padding-left: 0px,
+    padding-bottom: 0px,
+    padding-right: 0px,
+
+    noticeText {
+      contents: "Your Exchange server could not be found. Enter its URL under Advanced."
+    }
+  }
+}
+
+export settingsExchangeDenied = frame : accounts.settingsAccounts {
+  doc: "Autodiscover found the server, then the server refused the sign-in. The person opened Advanced to see which server it was.",
+  left: 1840px,
+  top: 1300px,
+
+  overlay {
+    dialog {
+      pane {
+        content {
+          overrides: [remove(accounts.settingsAccounts.microsoftGroup)],
+
+          exchangeGroup {
+            left: 24px,
+            top: -64px,
+            width: 592px,
+            ignore-stack: .true,
+
+            exchangeForm {
+              overrides: [
+                insert(
+                  advancedPanel,
+                  after = accounts.settingsAccounts.exchangeGroup.exchangeForm.advancedDisclosure
+                ),
+                insert(formNotice, after = advancedPanel)
+              ],
+
+              serverField {
+                input {
+                  border[0].color: palette.colors.control-border,
+                  shadow[0].drop-shadow.spread: 0px,
+                  border[0].width: 1
+                }
+              }
+
+              advancedDisclosure {
+                advancedCaret {
+                  transform: [0, -1, 14, 1, 0, 0]
+                }
+              }
+            }
+          }
+
+          height: 588px,
+          overflow: .clip
+        }
+      }
+    }
+  }
+
+  advancedPanel = frame {
+    width: 100%,
+    layout: {stack: {direction: .column, item-gap: 10px}},
+    children: [foundServer, serverUrlField, serverUrlHelp],
+
+    foundServer = text {
+      doc: "Read-only. It clears when the mailbox, the mail server or the server URL changes.",
+      fill: palette.colors.text-subtle,
+      contents: "Server found: https://mail.example.test/EWS/Exchange.asmx",
+      font-size: typo.typeScale.caption
+    }
+
+    serverUrlField = frame : controls.formField {
+      width: 100%,
+
+      fieldLabel {
+        subrange[0].range: [11, 21],
+        subrange[0].fill[0].color: palette.colors.text-subtle,
+        subrange[0].font-style: "Regular",
+        contents: "Server URL (optional)"
+      }
+
+      input {
+        value {
+          fill[0].color: palette.colors.text-subtle,
+          contents: "https://mail.example.com/EWS/Exchange.asmx"
+        }
+      }
+    }
+
+    serverUrlHelp = text {
+      fill: palette.colors.text-subtle,
+      contents: "Only needed if your server can't be found automatically.",
+      font-size: typo.typeScale.caption
+    }
+  }
+
+  formNotice = frame : accountCards.cardNotice {
+    doc: "The form keeps what was typed, the password too, until Cancel. Other reasons here: invalid details, the service is unavailable, the keyring is locked.",
+    width: 100%,
+    padding-top: 0px,
+    padding-left: 0px,
+    padding-bottom: 0px,
+    padding-right: 0px,
+
+    noticeText {
+      contents: "The server denied access. Check the account details and your organization's policies."
+    }
+  }
+}

@@ -1,0 +1,443 @@
+import "design/tokens/colors.elyx" as palette
+import "design/screens/settings-accounts.elyx" as accounts
+import "design/blocks/account-settings.elyx" as accountCards
+
+export settingsSignInExpired = frame : accounts.settingsAccounts {
+  doc: "The saved sign-in could not be restored because it expired. Nothing else can start until it is restored or removed.",
+  left: 0px,
+  top: 0px,
+
+  overlay {
+    dialog {
+      pane {
+        content {
+          overrides: [
+            insert(restoreGroup, after = .nil),
+            remove(accounts.settingsAccounts.exchangeGroup),
+            remove(accounts.settingsAccounts.microsoftGroup)
+          ]
+        }
+      }
+    }
+  }
+
+  restoreGroup = frame : accountCards.restoreCard {
+    doc: "The same card holds any other reason a saved sign-in could not be restored, such as a locked keyring.",
+    width: 100%
+  }
+}
+
+export settingsSignInUnverified = frame : accounts.settingsAccounts {
+  doc: "The saved sign-in could not be verified, so it cannot be removed yet.",
+  left: 1840px,
+  top: 0px,
+
+  overlay {
+    dialog {
+      pane {
+        content {
+          overrides: [
+            insert(restoreGroup, after = .nil),
+            remove(accounts.settingsAccounts.exchangeGroup),
+            remove(accounts.settingsAccounts.microsoftGroup)
+          ]
+        }
+      }
+    }
+  }
+
+  restoreGroup = frame : accountCards.restoreCard {
+    doc: "No Remove saved sign-in here: the app retries first, so it never removes or replaces a sign-in it could not identify. The same holds when the server returns a different account.",
+    width: 100%,
+
+    restoreActions {
+      cancelAction {
+        display: .none
+      }
+    }
+
+    restoreNotice {
+      noticeText {
+        contents: "The saved sign-in could not be verified. Retry before removing it or using another account."
+      }
+    }
+  }
+}
+
+export settingsRemovingSignIn = frame : accounts.settingsAccounts {
+  doc: "Remove confirmed: the card waits until the sign-in and cache are gone, then the providers return.",
+  left: 3680px,
+  top: 0px,
+
+  overlay {
+    dialog {
+      pane {
+        content {
+          overrides: [
+            insert(restoreGroup, after = .nil),
+            remove(accounts.settingsAccounts.exchangeGroup),
+            remove(accounts.settingsAccounts.microsoftGroup)
+          ]
+        }
+      }
+    }
+  }
+
+  restoreGroup = frame : accountCards.restoreCard {
+    width: 100%,
+    overrides: [insert(removingNotice, after = .nil)],
+
+    restoreNotice {
+      display: .none
+    }
+
+    restoreActions {
+      display: .none
+    }
+
+    removingNotice = frame : accountCards.progressNotice {
+      width: 100%,
+
+      noticeText {
+        contents: "Removing saved sign-in…"
+      }
+    }
+  }
+}
+
+export settingsConnecting = frame : accounts.settingsAccounts {
+  doc: "Microsoft 365 sign-in is open in the browser. Exchange Server stays hidden until it ends.",
+  left: 0px,
+  top: 1300px,
+
+  overlay {
+    dialog {
+      pane {
+        content {
+          overrides: [
+            insert(microsoftGroup, after = .nil),
+            remove(accounts.settingsAccounts.exchangeGroup),
+            remove(accounts.settingsAccounts.microsoftGroup)
+          ]
+        }
+      }
+    }
+  }
+
+  microsoftGroup = frame : accountCards.microsoftCard {
+    doc: "Cancel stops waiting for the browser. Then \"Finishing sign-in…\" shows with no button until it ends. An Exchange Server connection uses the same row with its own tile.",
+    width: 100%,
+
+    microsoftRow {
+      rowLead {
+        microsoftText {
+          microsoftDescription {
+            contents: "Connecting to account…"
+          }
+        }
+      }
+
+      rowControl {
+        overrides: [insert(connectSpinner, after = .nil)],
+
+        signInButton {
+          doc: "Accessible name \"Cancel sign-in\".",
+
+          label {
+            contents: "Cancel"
+          }
+        }
+      }
+    }
+
+    connectSpinner = frame : accountCards.spinner {}
+  }
+}
+
+export settingsConnectionFailed = frame : accounts.settingsAccounts {
+  doc: "Microsoft 365 sign-in failed. The reason sits in the card it came from, and Sign in can start again.",
+  left: 1840px,
+  top: 1300px,
+
+  overlay {
+    dialog {
+      pane {
+        content {
+          overrides: [
+            insert(microsoftGroup, after = .nil),
+            insert(exchangeGroup, after = microsoftGroup),
+            remove(accounts.settingsAccounts.exchangeGroup),
+            remove(accounts.settingsAccounts.microsoftGroup)
+          ]
+        }
+      }
+    }
+  }
+
+  microsoftGroup = frame : accountCards.microsoftCard {
+    doc: "Other reasons here: the sign-in was cancelled, the server denied access, the account service is unavailable, the keyring is locked.",
+    width: 100%,
+
+    microsoftDivider {
+      display: .visible
+    }
+
+    microsoftNotice {
+      display: .visible
+    }
+  }
+
+  exchangeGroup = frame : accountCards.exchangeCard {
+    width: 100%
+  }
+}
+
+export settingsSignOutFailed = frame : accounts.settingsAccounts {
+  doc: "Sign out removed the local cache but not the saved sign-in.",
+  left: 3680px,
+  top: 1300px,
+
+  overlay {
+    dialog {
+      pane {
+        content {
+          overrides: [
+            insert(accountGroup, after = .nil),
+            remove(accounts.settingsAccounts.exchangeGroup),
+            remove(accounts.settingsAccounts.microsoftGroup)
+          ]
+        }
+      }
+    }
+  }
+
+  accountGroup = frame : accountCards.accountCard {
+    doc: "Permissions and the signature are gone while sign-out is unfinished.",
+    width: 100%,
+
+    accountRow {
+      rowControl {
+        signOutButton {
+          label {
+            contents: "Retry sign out"
+          }
+        }
+      }
+    }
+
+    notice {
+      noticeText {
+        contents: "Linux Secret Service is unavailable. Unlock your keyring and try again."
+      }
+
+      display: .visible
+    }
+
+    noticeDivider {
+      display: .visible
+    }
+  }
+}
+
+export settingsSignOutBlocked = frame : accounts.settingsAccounts {
+  doc: "Sign out pressed while a send is unresolved: the card says why and no confirmation opens. Nothing is removed and the account stays signed in.",
+  left: 0px,
+  top: 2600px,
+
+  overlay {
+    dialog {
+      pane {
+        content {
+          overrides: [
+            insert(accountGroup, after = .nil),
+            insert(permissionsGroup, after = accountGroup),
+            insert(signatureSection, after = permissionsGroup),
+            remove(accounts.settingsAccounts.exchangeGroup),
+            remove(accounts.settingsAccounts.microsoftGroup)
+          ]
+        }
+      }
+    }
+  }
+
+  accountGroup = frame : accountCards.accountCard {
+    doc: "Write safety: the uncertain send must be resolved first. A new event that may already exist says \"A new event may already exist. Open Calendar and check its status before signing out.\"",
+    width: 100%,
+
+    notice {
+      noticeText {
+        contents: "A previous send needs review. Open Mail, check Sent Items, and resolve it before signing out."
+      }
+
+      display: .visible
+    }
+
+    noticeDivider {
+      display: .visible
+    }
+  }
+
+  permissionsGroup = frame : accountCards.permissionsCard {
+    width: 100%
+  }
+
+  signatureSection = frame : accountCards.signatureEditor {
+    width: 100%
+  }
+}
+
+export settingsMissingKey = frame : accounts.settingsAccounts {
+  doc: "Signed in, but the key of the encrypted account cache is missing, so mail cannot open.",
+  left: 1840px,
+  top: 2600px,
+
+  overlay {
+    dialog {
+      pane {
+        content {
+          overrides: [
+            insert(accountGroup, after = .nil),
+            insert(permissionsGroup, after = accountGroup),
+            remove(accounts.settingsAccounts.exchangeGroup),
+            remove(accounts.settingsAccounts.microsoftGroup)
+          ]
+        }
+      }
+    }
+  }
+
+  accountGroup = frame : accountCards.accountCard {
+    doc: "Sign out removes the local cache. The app never makes a new key for an existing cache. The signature lives in that cache, so its editor is gone.",
+    width: 100%,
+
+    notice {
+      noticeText {
+        contents: "The encrypted account cache key is missing. Remove the local cache before syncing again."
+      }
+
+      display: .visible
+    }
+
+    noticeDivider {
+      display: .visible
+    }
+  }
+
+  permissionsGroup = frame : accountCards.permissionsCard {
+    width: 100%
+  }
+}
+
+export settingsApproveRedirect = frame : accounts.settingsAccounts {
+  doc: "Autodiscover was sent to another server. Nothing reaches it until the person approves.",
+  left: 3680px,
+  top: 2600px,
+  overrides: [
+    insert(approvalOverlay, after = accounts.settingsAccounts.overlay)
+  ],
+
+  approvalOverlay = frame : accountCards.confirmOverlay {
+    left: 0px,
+    top: 0px,
+    ignore-stack: .true,
+
+    confirm {
+      confirmBody {
+        subrange[0].range: [30, 54],
+        subrange[0].font-style: "SemiBold",
+        contents: "Allow Autodiscover to contact autodiscover.example.net with ada.lin@example.test and your sign-in credentials if requested?"
+      }
+
+      confirmButtons {
+        acceptButton {
+          shadow[0].drop-shadow.color: palette.colors.accent-soft,
+          shadow[0].drop-shadow.offset: [0px, 0px],
+          shadow[0].drop-shadow.blur-radius: 0px,
+          shadow[0].drop-shadow.spread: 3px,
+
+          label {
+            contents: "Approve"
+          }
+        }
+      }
+
+      doc: "Approve has focus. Cancel, Esc or a click outside declines, and that host is never contacted. The host is semibold so a lookalike stands out. Without credentials it reads \"Send ada.lin@example.test to autodiscover.example.net to continue Autodiscover?\"",
+
+      confirmHeading {
+        contents: "Confirm Autodiscover destination"
+      }
+    }
+  }
+}
+
+export settingsApproveServer = frame : accounts.settingsAccounts {
+  doc: "Autodiscover found a server on an origin not yet approved. The app asks before it signs in there.",
+  left: 0px,
+  top: 3900px,
+  overrides: [
+    insert(approvalOverlay, after = accounts.settingsAccounts.overlay)
+  ],
+
+  approvalOverlay = frame : accountCards.confirmOverlay {
+    left: 0px,
+    top: 0px,
+    ignore-stack: .true,
+
+    confirm {
+      confirmBody {
+        subrange[0].range: [33, 75],
+        subrange[0].font-style: "SemiBold",
+        contents: "Allow Einfach Mail to connect to https://mail.example.net/EWS/Exchange.asmx with ada.lin@example.test and your sign-in credentials?"
+      }
+
+      confirmButtons {
+        declineButton {
+          shadow[0].drop-shadow.color: palette.colors.accent-soft,
+          border[0].color: palette.colors.accent,
+          shadow[0].drop-shadow.offset: [0px, 0px],
+          shadow[0].drop-shadow.blur-radius: 0px,
+          shadow[0].drop-shadow.spread: 3px
+        }
+
+        acceptButton {
+          label {
+            contents: "Connect"
+          }
+        }
+      }
+
+      doc: "Cancel has focus, so Enter, Esc or a click outside declines. With Bearer it reads \"Allow Einfach Mail to connect to … for ada.lin@example.test?\"",
+
+      confirmHeading {
+        contents: "Confirm Exchange Server endpoint"
+      }
+    }
+  }
+}
+
+export settingsRemoveSignInConfirm = frame : settingsSignInExpired {
+  doc: "Remove saved sign-in pressed: the same confirmation as Sign out. It removes the same things, so the text matches.",
+  left: 1840px,
+  top: 3900px,
+  overrides: [insert(removeOverlay, after = accounts.settingsAccounts.overlay)],
+
+  removeOverlay = frame : accountCards.removeConfirmOverlay {
+    left: 0px,
+    top: 0px,
+    ignore-stack: .true,
+
+    confirm {
+      confirmHeading {
+        contents: "Remove the saved sign-in?"
+      }
+
+      confirmButtons {
+        acceptButton {
+          label {
+            contents: "Remove"
+          }
+        }
+      }
+    }
+  }
+}
