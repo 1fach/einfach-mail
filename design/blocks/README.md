@@ -43,3 +43,12 @@ shadow, a 1 px hairline on the edge they share with the next pane.
   `attachmentViewerDialog` wraps it in frosted glass at 1120×740, and
   `attachmentViewerOverlay` is the scrim that screens place below the
   44 px title bar.
+- `account-settings.elyx`: the pieces of Settings › Accounts. `accountCard`
+  (avatar, name, provider badge, address and Sign out, with optional notice
+  and access rows and the sign-out warning), `permissionsCard` (Review, then
+  the disclosure, the waiting row or a failure), `signatureEditor`,
+  `microsoftCard`, `exchangeCard`, `requestedAccessCard`, `restoreCard`
+  (a saved sign-in that could not be restored), `cardNotice` with
+  `warningNotice` and `progressNotice`, `cardNote`, `cardActions`,
+  `quietPill` / `dangerPill`, a drawn `spinner`, and `confirmDialog` on its
+  own `confirmOverlay`.
