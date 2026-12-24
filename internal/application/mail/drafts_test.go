@@ -39,7 +39,7 @@ func (f *draftFixture) content(t *testing.T, to, subject, body string) domainmai
 	if to != "" {
 		recipients = append(recipients, recipientOf(to))
 	}
-	content, err := domainmail.NewDraftContent(recipients, nil, nil, subject, domainmail.NewPlainTextBody(body), domainshared.None[domainmail.Recipient]())
+	content, err := domainmail.NewDraftContent(recipients, nil, nil, subject, domainmail.NewPlainOutgoingBody(body), domainshared.None[domainmail.Recipient]())
 	if err != nil {
 		t.Fatalf("NewDraftContent() error = %v", err)
 	}
@@ -669,7 +669,7 @@ func TestSendSavedDraftStagesTheMarkerBeforeTheSingleRequest(t *testing.T) {
 		[]domainmail.Recipient{recipientOf("ada@example.test")},
 		[]domainmail.Recipient{recipientOf("cc@example.test")},
 		[]domainmail.Recipient{recipientOf("bcc@example.test")},
-		"Synthetic subject", domainmail.NewPlainTextBody("b"), domainshared.None[domainmail.Recipient]())
+		"Synthetic subject", domainmail.NewPlainOutgoingBody("b"), domainshared.None[domainmail.Recipient]())
 	if err != nil {
 		t.Fatal(err)
 	}

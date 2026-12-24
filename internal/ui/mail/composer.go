@@ -759,7 +759,8 @@ func (v *View) composerStatusDetails(cs *composerState) (msg string, tone theme.
 }
 
 // draftNote says what to change so the message can be saved as a draft, which
-// needs Plain text and no attachments.
+// needs no attachments, and Plain text on an account that cannot save HTML
+// drafts.
 func draftNote(attachments, rich bool) string {
 	switch {
 	case attachments && rich:
@@ -773,7 +774,7 @@ func draftNote(attachments, rich bool) string {
 }
 
 func (v *View) draftNoteVisible(cs *composerState) bool {
-	return v.draftWritesSupported() && cs.mode == composerNewMessage && (cs.richMode || len(cs.attachments) > 0)
+	return v.draftWritesSupported() && cs.mode == composerNewMessage && (v.richDraftBlocked(cs) || len(cs.attachments) > 0)
 }
 
 func (v *View) buildComposerActions(cs *composerState) {

@@ -125,7 +125,7 @@ func draftContent(t *testing.T, subject, body string, to ...string) domainmail.D
 	for _, address := range to {
 		recipients = append(recipients, mustRecipient(t, address))
 	}
-	content, err := domainmail.NewDraftContent(recipients, nil, nil, subject, domainmail.NewPlainTextBody(body), shared.Some(mustRecipient(t, "ada@example.test")))
+	content, err := domainmail.NewDraftContent(recipients, nil, nil, subject, domainmail.NewPlainOutgoingBody(body), shared.Some(mustRecipient(t, "ada@example.test")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -257,7 +257,7 @@ func TestProvider_LoadServerDraftEnforcesTheEditableRules(t *testing.T) {
 		"draft flag missing":        {map[string]any{"isDraft": nil}, appmail.ErrDraftNotEditable},
 		"has attachments":           {map[string]any{"hasAttachments": true}, appmail.ErrDraftNotEditable},
 		"attachment flag missing":   {map[string]any{"hasAttachments": nil}, appmail.ErrDraftNotEditable},
-		"html body":                 {map[string]any{"body": map[string]any{"contentType": "html", "content": "<p>Formatted</p>"}}, appmail.ErrDraftNotEditable},
+		"html body":                 {map[string]any{"body": map[string]any{"contentType": "html", "content": "<p>Formatted</p>"}}, nil},
 		"unknown body type":         {map[string]any{"body": map[string]any{"contentType": "rtf", "content": "x"}}, appmail.ErrDraftNotEditable},
 		"unparsable recipient":      {map[string]any{"toRecipients": []any{recipientJSON("not an address")}}, appmail.ErrDraftNotEditable},
 		"recipient without address": {map[string]any{"ccRecipients": []any{map[string]any{"emailAddress": map[string]any{}}}}, appmail.ErrDraftNotEditable},
@@ -285,6 +285,9 @@ func TestProvider_LoadServerDraftEnforcesTheEditableRules(t *testing.T) {
 			}
 			if draft.Version().Value() != draftChangeKey || draft.AccountID() != accountID {
 				t.Errorf("draft = %v", draft)
+			}
+			if name == "html body" && (!draft.Content().Body().IsHTML() || draft.Content().Body().HTML() != "<p>Formatted</p>") {
+				t.Errorf("body = %q, want the server's HTML unchanged for the application to check", draft.Content().Body().HTML())
 			}
 			requests := graph.seen(http.MethodGet, draftPath)
 			if len(requests) != 1 || requests[0].header.Get("Prefer") != `IdType="ImmutableId"` {
@@ -624,5 +627,80 @@ func TestProvider_DraftWritesNeedTheAccountTheyNameAndNoRequestWithoutIt(t *test
 	}
 	if len(graph.seen(http.MethodGet, draftPath)) != 0 {
 		t.Error("a draft was read for another account")
+	}
+}
+
+// graphHTMLDocument is the document Graph returns for an HTML body, as documented for
+// POST /me/messages.
+func graphHTMLDocument(fragment string) string {
+	return "<html>\r\n<head>\r\n<meta http-equiv=\"Content-Type\" content=\"text/html; charset=utf-8\">\r\n" +
+		"<meta content=\"text/html; charset=us-ascii\">\r\n</head>\r\n<body>\r\n" + fragment + "\r\n</body>\r\n</html>\r\n"
+}
+
+func withHTMLBody(t *testing.T, content domainmail.DraftContent, html string) domainmail.DraftContent {
+	t.Helper()
+	body, err := domainmail.NewHTMLOutgoingBody(html, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return content.WithBody(body)
+}
+
+func TestProvider_HTMLDraftsSendHTMLAndPassTheServerDocumentUp(t *testing.T) {
+	t.Parallel()
+	const fragment = "<p><b>Synthetic</b> body</p>"
+	operationID := domainmail.NewDraftOperationID()
+	htmlBody := map[string]any{"contentType": "html", "content": graphHTMLDocument(fragment)}
+	p, accountID, graph := newDraftProvider(t, map[string]func(http.ResponseWriter, *http.Request){
+		"POST /v1.0/me/messages": respond(http.StatusCreated, draftJSON(map[string]any{
+			"body":                          htmlBody,
+			"singleValueExtendedProperties": []any{map[string]any{"id": draftOpTag, "value": operationID.UUID().String()}},
+		})),
+		"GET " + draftPath:   respond(http.StatusOK, draftJSON(nil)),
+		"PATCH " + draftPath: respond(http.StatusOK, draftJSON(map[string]any{"body": htmlBody})),
+	})
+	sentBody := func(raw string) map[string]string {
+		var sent struct {
+			Body map[string]string `json:"body"`
+		}
+		if err := json.Unmarshal([]byte(raw), &sent); err != nil {
+			t.Fatal(err)
+		}
+		return sent.Body
+	}
+	content := withHTMLBody(t, draftContent(t, "Synthetic subject", "", "bob@example.test"), fragment)
+
+	created, err := p.CreateServerDraft(context.Background(), accountID, operationID, content)
+	if err != nil {
+		t.Fatalf("CreateServerDraft() error = %v", err)
+	}
+	if body := created.Content().Body(); !body.IsHTML() || body.HTML() != graphHTMLDocument(fragment) {
+		t.Errorf("created body = %q, want the server's document for the application to check", body.HTML())
+	}
+	creates := graph.seen(http.MethodPost, "/v1.0/me/messages")
+	if len(creates) != 1 {
+		t.Fatalf("create requests = %d, want 1", len(creates))
+	}
+	if got := sentBody(creates[0].body); got["contentType"] != "HTML" || got["content"] != fragment {
+		t.Errorf("create body = %v, want the HTML fragment", got)
+	}
+
+	update, err := domainmail.NewDraftUpdate(heldDraft(t, accountID, draftChangeKey), content)
+	if err != nil {
+		t.Fatal(err)
+	}
+	draft, err := p.UpdateServerDraft(context.Background(), accountID, update)
+	if err != nil {
+		t.Fatalf("UpdateServerDraft() error = %v", err)
+	}
+	patches := graph.seen(http.MethodPatch, draftPath)
+	if len(patches) != 1 {
+		t.Fatalf("PATCH requests = %d, want 1", len(patches))
+	}
+	if got := sentBody(patches[0].body); got["contentType"] != "HTML" || got["content"] != fragment {
+		t.Errorf("PATCH body = %v, want the HTML fragment", got)
+	}
+	if body := draft.Content().Body(); !body.IsHTML() || body.HTML() != graphHTMLDocument(fragment) {
+		t.Errorf("confirmed body = %q, want the server's document for the application to check", body.HTML())
 	}
 }

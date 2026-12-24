@@ -69,10 +69,10 @@ func (op FindDraftByOperation) Body(v Version) (any, error) {
 }
 
 // DraftPatch lists the fields of a draft an update changes. A nil field is left alone. A
-// pointer to an empty recipient list clears the list.
+// pointer to an empty recipient list clears the list. Body is "Text" or "HTML".
 type DraftPatch struct {
 	Subject *string
-	Body    *string
+	Body    *Body
 	To      *[]Mailbox
 	Cc      *[]Mailbox
 	Bcc     *[]Mailbox
@@ -112,7 +112,7 @@ func UpdateDraftMessage(id ItemID, patch DraftPatch) (UpdateItem, error) {
 		updates = append(updates, SetItemField{Path: FieldURI{FieldURI: "item:Subject"}, Item: draftSubject{Subject: *patch.Subject}})
 	}
 	if patch.Body != nil {
-		updates = append(updates, SetItemField{Path: FieldURI{FieldURI: "item:Body"}, Item: draftBody{Body: Body{Type: "Text", Content: *patch.Body}}})
+		updates = append(updates, SetItemField{Path: FieldURI{FieldURI: "item:Body"}, Item: draftBody{Body: *patch.Body}})
 	}
 	for _, list := range []struct {
 		uri     string

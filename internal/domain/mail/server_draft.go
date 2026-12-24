@@ -68,12 +68,13 @@ func (v DraftVersion) GoString() string { return v.String() }
 
 func (v DraftVersion) Format(state fmt.State, _ rune) { shared.WriteFormatted(state, v.String()) }
 
-// DraftContent is the editable part of a server draft. It holds no attachment
-// and no HTML.
+// DraftContent is the editable part of a server draft. It holds no attachment.
+// Its body is plain text, or HTML that the application checked the composer
+// can show in full.
 type DraftContent struct {
 	to, cc, bcc []Recipient
 	subject     string
-	body        PlainTextBody
+	body        OutgoingBody
 	from        shared.Option[Recipient]
 }
 
@@ -84,7 +85,7 @@ type DraftContent struct {
 func NewDraftContent(
 	to, cc, bcc []Recipient,
 	subject string,
-	body PlainTextBody,
+	body OutgoingBody,
 	from shared.Option[Recipient],
 ) (DraftContent, error) {
 	subject = strings.TrimSpace(subject)
@@ -127,7 +128,13 @@ func (c DraftContent) Bcc() []Recipient { return slices.Clone(c.bcc) }
 
 func (c DraftContent) Subject() string { return c.subject }
 
-func (c DraftContent) Body() PlainTextBody { return c.body }
+func (c DraftContent) Body() OutgoingBody { return c.body }
+
+// WithBody returns a copy with body in place of the current one.
+func (c DraftContent) WithBody(body OutgoingBody) DraftContent {
+	c.body = body
+	return c
+}
 
 func (c DraftContent) From() shared.Option[Recipient] { return c.from }
 
