@@ -37,21 +37,26 @@ func progress(id, message string) notice {
 	return notice{id: id, tone: theme.ToneInfo, busy: true, message: message}
 }
 
+// followNotice is the line of the notice with this id. It is empty once the
+// notice is gone, until its row is removed.
+func followNotice(read func() []notice, id string) func() components.StatusLineSpec {
+	return func() components.StatusLineSpec {
+		for _, now := range read() {
+			if now.id == id {
+				return now.spec()
+			}
+		}
+		return components.StatusLineSpec{ID: "status"}
+	}
+}
+
 // noticeRows are the rows of a card for its notices. A row's line follows the
 // notice with its id, so a message that changes is read again.
 func (v *View) noticeRows(read func() []notice) []components.InsetRow {
 	var rows []components.InsetRow
 	for _, n := range read() {
-		id := n.id
-		line := func() components.StatusLineSpec {
-			for _, now := range read() {
-				if now.id == id {
-					return now.spec()
-				}
-			}
-			return components.StatusLineSpec{ID: "status"}
-		}
-		rows = append(rows, components.InsetRow{ID: "notice-" + id, Build: func() {
+		line := followNotice(read, n.id)
+		rows = append(rows, components.InsetRow{ID: "notice-" + n.id, Build: func() {
 			ui.Column().Key("row").Style(s.Padding(theme.SpaceM, theme.SpaceL)).Children(func() {
 				components.StatusLine(line)
 			})
@@ -64,15 +69,7 @@ func (v *View) noticeRows(read func() []notice) []components.InsetRow {
 // made once per id and then follows its notice.
 func (v *View) buildNoticeLines(read func() []notice) {
 	ui.For(func() []notice { return read() }, func(n notice) string { return n.id }, func(n notice) {
-		id := n.id
-		components.StatusLine(func() components.StatusLineSpec {
-			for _, now := range read() {
-				if now.id == id {
-					return now.spec()
-				}
-			}
-			return components.StatusLineSpec{ID: "status"}
-		})
+		components.StatusLine(followNotice(read, n.id))
 	})
 }
 
