@@ -17,7 +17,7 @@ const (
 	recipientChipHeight    float32 = 28
 	recipientChipAvatar    float32 = 22
 	recipientChipRemove    float32 = 20
-	recipientInputMinWidth float32 = 120
+	recipientInputMinWidth float32 = 64
 )
 
 // recipientChip is one address entered. key tells equal addresses apart.

@@ -99,3 +99,20 @@ func TestRecipientChipsBackspaceInsideTypedTextKeepsTheChips(t *testing.T) {
 		t.Fatalf("value = %q, want only the typed letter gone", app.to)
 	}
 }
+
+func TestRecipientChipsLeaveRoomForTheTailInputOnTheirLine(t *testing.T) {
+	app := newChipApp("claire@example.test, david@example.test")
+	// The chips and the gap leave about 90 px at this width.
+	tt := newTester(t, app.view, 460, 300)
+	chip, ok := tt.AccessByRole(ui.RoleGroup, "david@example.test")
+	if !ok {
+		t.Fatal("no chip for david@example.test")
+	}
+	input, ok := tt.Find("To")
+	if !ok {
+		t.Fatal("no To input")
+	}
+	if input.Y >= chip.Bounds.Y+chip.Bounds.H {
+		t.Fatalf("the input is at y=%v, under the chips that end at y=%v", input.Y, chip.Bounds.Y+chip.Bounds.H)
+	}
+}
