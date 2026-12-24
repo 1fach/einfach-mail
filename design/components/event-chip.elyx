@@ -76,3 +76,80 @@ export selectedEvent = frame : eventChip {
   shadow[0].drop-shadow.color: palette.colors.shadow-key,
   shadow[0].drop-shadow.offset: [0px, 4px]
 }
+
+// One event in a month day: a 20 px tinted bar with its calendar's edge and
+// the title, cut with an ellipsis. A day shows three. With more it shows two
+// and a +N more link. An event that spans days is one bar across them.
+@variants(teamMonthChip, deadlineMonthChip, selectedMonthChip)
+export monthChip = frame {
+  meta: {code: "internal/ui/calendar/month_grid.go"},
+  left: 0px,
+  top: 120px,
+  width: 112px,
+  height: 20px,
+  layout: {stack: {align-items: .center, item-gap: 4px}},
+  fill: palette.colors.calendar-primary-soft,
+  corner-radius: 5px,
+  corner-smoothing: 0.6,
+  overflow: .clip,
+  padding: [0px, 6px, 0px, 7px],
+  children: [monthEdge, chipTitle, chipTime],
+
+  monthEdge = frame {
+    left: 0px,
+    top: 0px,
+    width: 3px,
+    height: 100%,
+    ignore-stack: .true,
+    fill: palette.colors.calendar-primary
+  }
+
+  chipTitle = text {
+    fill: palette.colors.calendar-ink,
+    contents: "Standup",
+    font-size: typo.typeScale.caption,
+    font-style: "SemiBold"
+  }
+
+  chipTime = text {
+    display: .none,
+    fill: palette.colors.text-muted,
+    contents: "9:00",
+    font-size: 11
+  }
+}
+
+export teamMonthChip = frame : monthChip {
+  left: 140px,
+  top: 120px,
+  fill[0].color: palette.colors.calendar-team-soft,
+
+  monthEdge {
+    fill[0].color: palette.colors.calendar-team
+  }
+}
+
+export deadlineMonthChip = frame : monthChip {
+  left: 280px,
+  top: 120px,
+  fill[0].color: palette.colors.calendar-deadlines-soft,
+
+  monthEdge {
+    fill[0].color: palette.colors.calendar-deadlines
+  }
+}
+
+// The event open in the details panel: solid in its calendar's color.
+export selectedMonthChip = frame : monthChip {
+  left: 420px,
+  top: 120px,
+  fill[0].color: palette.colors.calendar-primary,
+
+  chipTitle {
+    fill[0].color: palette.colors.on-accent
+  }
+
+  chipTime {
+    fill[0].color: palette.colors.on-accent
+  }
+}

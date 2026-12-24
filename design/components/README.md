@@ -16,14 +16,18 @@ Where the app already has a Go counterpart, `meta.code` links to it.
   `selectedIconSegment` for icon-only toggles), underline `tab` /
   `selectedTab` and `tabStrip` for list filters, `infoBar` /
   `warningInfoBar`, category chips, `countBadge`, attachment chips,
-  avatars, calendar visibility toggles, `formField`, and `attachmentPill`,
-  the compact file pill in message rows.
+  avatars, calendar visibility toggles, `formField`, `attachmentPill`,
+  the compact file pill in message rows, `recipientChip` (a person in an
+  address field, with an optional Optional tag and ×) and `selectPill` (a
+  date, time or list picker drawn as a quiet pill).
 - `nav-item.elyx`: sidebar row (`navItem`, `selectedNavItem`) and the
   icon-only app rail item (`railItem`, `selectedRailItem`, a solid accent
   square) with its unread dot.
 - `message-row.elyx`: three-line message row with an optional fourth line
   of category chips and attachment pills, and unread and selected variants.
-- `event-chip.elyx`: timed calendar event with per-calendar color variants.
+- `event-chip.elyx`: timed calendar event with per-calendar color variants,
+  and `monthChip`, the 20 px bar of a month day, with the same variants and
+  a selected one.
 - `context-menu.elyx`: `menuItem` with hovered, disabled and destructive
   variants, `menuSeparator`, the frosted `menuPanel`, and `menuAnatomy`.
 - `link-preview.elyx`: `linkStatus`, the hovered link's destination;

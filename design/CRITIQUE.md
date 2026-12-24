@@ -203,6 +203,37 @@ until they are wanted. Option C of three was chosen. A (popup only) and B
   Save draft. With a file attached the footer says "Remove attachments to
   save a draft." and Save draft is off. With no file there is no note.
 
+## Calendar views and the event editor
+
+`calendar.elyx` drew only the work week with an open invitation.
+`calendar-views.elyx` and `calendar-events.elyx` add every other layout,
+event and question the app has (`internal/ui/calendar`), on the same tokens,
+chips and pills. They show nothing the app lacks and leave out none of its
+safety messages.
+
+| Area | Rule |
+| --- | --- |
+| Month | Only the weeks the month needs. A day shows three events, or two and `+N more`. Days of other months are shaded and have no menu. Today's number sits in the accent circle. The open event is a solid chip in its calendar's color. |
+| Multi-day events | One bar across the days it covers, in the first row of each day, cut at the week's edge. Today the app draws one chip per day. Phase 2 should draw the bar. |
+| Overflow list | `+N more` opens a frosted list of the whole day: dot, title and start time. A click selects the event and opens it in the panel. |
+| Agenda | One list per period, grouped by day under a caption, today's in accent ink. A row is the calendar dot, the time, then the title over its location. The selected row has the selection wash. |
+| Empty and failed periods | An empty agenda says why it is empty in the middle of the pane. The grid shows no message. Sync trouble is a red banner at the top of the calendar, with no × and no timeout, over the saved events. |
+| Details panel | One icon row per fact: when, repeat, reminder, online meeting, organizer, your answer. Location is a quiet line under the title, because the icon set has no pin. The action bar at the bottom holds Edit… and Delete…, the three answers, or the reason nothing can change. An answered invitation states the answer once and keeps all three answers as plain buttons. The organizer is named once, so the attendee list leaves them out. |
+| Event editor | A frosted dialog laid out like the composer: header strip, 44 px rows with a 120 px label column and hairlines, a footer with the commitments. Rows: Title, All day, Starts, Ends with the zone as plain text, Repeat with its rule rows, Reminder, Online meeting, Attendees. Attendees are recipient chips. Type and Enter adds one, the pill switch picks Required or Optional, and a room keeps no ×. The email note sits in the footer like the composer's draft note. There is no Location or notes row, because the app cannot write either. |
+| Editor states | The scope note sits in a tinted strip under the header. A validation message turns its field red and sits under it. A create whose outcome is unknown hides the fields, keeps the saved draft, and offers only Check event status. An account without a capability says so in place of that row's control. |
+| Questions | Short frosted alerts with the confirming answer last: This occurrence or Entire series, the delete confirmation with a red Delete, and Send invitations or Send updates. Respond to invitation reuses the editor's rows. |
+
+Owner decisions this design leaves open:
+
+- The editor is a centered dialog, as the app has it. The composer opens in a
+  pane, but an event has no pane of its own to replace.
+- Dialog titles are shorter than the app's: New event and Edit event, not New
+  calendar event and Edit calendar event.
+- Month chips show only the title, like the app. The overflow list adds the
+  start time.
+- `calendarWorkspace`'s invitation still shows a notes paragraph, and the app
+  stores no event notes. The new screens leave notes out.
+
 ## Context menu specification
 
 Only the composer's text menu shows shortcut hints, because its commands

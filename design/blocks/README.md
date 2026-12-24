@@ -43,3 +43,16 @@ shadow, a 1 px hairline on the edge they share with the next pane.
   `attachmentViewerDialog` wraps it in frosted glass at 1120×740, and
   `attachmentViewerOverlay` is the scrim that screens place below the
   44 px title bar.
+- `event-editor.elyx`: `eventEditor`, the event editor as a frosted 640 px
+  dialog laid out like the composer: a header strip, 44 px `editorRow`s with
+  a 120 px label column, and a footer with Delete…, the attendee email note,
+  Cancel and the commitment. Screens hide the rows an event or account does
+  not offer and turn on `scopeNote`, `pendingBlock`, `validationRow` and the
+  repeat rule rows (`everyRow`, `daysRow` of `dayToggle`s, `repeatEndsRow`,
+  `repeatSummaryRow`). `responseDialog` is Respond to invitation on the same
+  rows. `alertDialog` is the short question before a write, and
+  `editorOverlay` is the scrim that centers any of them over the window.
+- `event-details.elyx`: `eventDetails`, the details panel for every kind of
+  event: one `factRow` per fact (when, repeat, reminder, online meeting,
+  cancelled, organizer, your response), `attendeeLine`s, and an action bar
+  pinned at the bottom with Edit… and Delete…, the three answers, or a note.

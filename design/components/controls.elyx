@@ -8,6 +8,7 @@ import "internal/ui/icons/assets/file-text.svg" as fileGlyph
 import "internal/ui/icons/assets/x.svg" as closeGlyph
 import "design/assets/icons/check.svg" as checkGlyph
 import "design/assets/icons/grid-four.svg" as gridGlyph
+import "internal/ui/icons/assets/caret-right.svg" as caretGlyph
 
 // Search field. The hint names the real binding (Ctrl+F; Cmd+F on macOS).
 export searchPill = frame {
@@ -699,6 +700,99 @@ export formField = frame {
       fill: palette.colors.text-primary,
       contents: "ada.lin@example.test",
       font-size: typo.typeScale.body
+    }
+  }
+}
+
+// A person in an address field: avatar, name and ×. The event editor's
+// Attendees row uses it, and it matches the composer's To and Cc chips. The tag
+// stays hidden for a required attendee. It says Optional for an optional one.
+// A room or equipment has no ×, because the app keeps it.
+export recipientChip = frame {
+  meta: {code: "internal/ui/calendar/composer_attendees_view.go"},
+  left: 0px,
+  top: 1080px,
+  height: 28px,
+  layout: {stack: {align-items: .center, item-gap: 6px}},
+  fill: palette.colors.surface-card,
+  border: palette.colors.hairline,
+  corner-radius: metrics.lengths.radius-pill,
+  padding: [0px, 4px, 0px, 3px],
+  children: [chipAvatar, chipName, chipTag, chipRemove],
+
+  chipAvatar = frame : avatar {
+    width: 22px,
+    height: 22px,
+
+    initials {
+      font-size: 10
+    }
+  }
+
+  chipName = text {
+    fill: palette.colors.text-primary,
+    contents: "Marcus Chen",
+    font-size: 13,
+    font-style: "Medium"
+  }
+
+  chipTag = text {
+    display: .none,
+    fill: palette.colors.text-subtle,
+    contents: "Optional",
+    font-size: typo.typeScale.caption
+  }
+
+  chipRemove = frame {
+    width: 20px,
+    height: 20px,
+    layout: {stack: {justify-content: .center, align-items: .center}},
+    corner-radius: metrics.lengths.radius-pill,
+    children: chipRemoveGlyph,
+
+    chipRemoveGlyph = asset {
+      width: 14px,
+      height: 14px,
+      fill: palette.colors.text-subtle,
+      contents: closeGlyph
+    }
+  }
+}
+
+// A native picker drawn as a quiet pill: a date, a time, or a choice from a
+// list with a caret. Date and time pills hide the caret.
+export selectPill = frame {
+  meta: {code: "internal/ui/calendar/composer_view.go"},
+  left: 240px,
+  top: 1080px,
+  height: metrics.lengths.control-height-s,
+  layout: {stack: {align-items: .center, item-gap: 6px}},
+  fill: palette.colors.surface-input,
+  border: palette.colors.control-border,
+  corner-radius: metrics.lengths.radius-s,
+  corner-smoothing: 0.6,
+  padding: [0px, 10px],
+  children: [pillValue, pillCaret],
+
+  pillValue = text {
+    fill: palette.colors.text-primary,
+    contents: "Calendar default",
+    font-size: 13
+  }
+
+  pillCaret = frame {
+    width: 12px,
+    height: 12px,
+    children: pillCaretGlyph,
+
+    pillCaretGlyph = asset {
+      left: 0px,
+      top: 0px,
+      width: 12px,
+      height: 12px,
+      transform: [0, -1, 12, 1, 0, 0],
+      fill: palette.colors.text-subtle,
+      contents: caretGlyph
     }
   }
 }
