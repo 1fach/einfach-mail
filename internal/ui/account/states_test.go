@@ -378,3 +378,14 @@ func TestStatusTextAndTheRedActionKeepFourAndAHalfToOne(t *testing.T) {
 		}
 	}
 }
+
+func TestAnExpiredOrRejectedSavedSignInSaysToRemoveItBecauseConnectingIsBlockedUntilThen(t *testing.T) {
+	for err, want := range map[error]string{
+		appaccount.ErrSignInExpired:       "The saved sign-in has expired. Remove it, then sign in again.",
+		appaccount.ErrAccessTokenRejected: "The server rejected the saved sign-in. Remove it, then sign in again.",
+	} {
+		if got := OperationErrorMessage(err); got != want {
+			t.Errorf("OperationErrorMessage(%v) = %q, want %q", err, got, want)
+		}
+	}
+}
