@@ -34,12 +34,13 @@ func TestHeaderIsOneStripOfToggleTodayStepRangeSwitchersAndSync(t *testing.T) {
 	h := newHarness(t, domainaccount.FullCalendarCapabilities(), nil)
 	h.waitSynced()
 
+	// The strip starts at the top of the pane and ends in a 1 px line.
+	center := (theme.PaneHeaderHeight - 1) / 2
 	previous := float32(-1)
 	for _, control := range headerControls {
 		info := h.mustHave(control.role, control.name)
-		mid := info.Bounds.Y + info.Bounds.H/2
-		if mid < 0 || mid > theme.PaneHeaderHeight {
-			t.Errorf("%q is centered at y=%v, outside the %v px header strip", control.name, mid, theme.PaneHeaderHeight)
+		if mid := info.Bounds.Y + info.Bounds.H/2; mid < center-1 || mid > center+1 {
+			t.Errorf("%q is centered at y=%v, want %v in the header strip", control.name, mid, center)
 		}
 		if info.Bounds.X < previous {
 			t.Errorf("%q starts at x=%v, left of the control before it (x=%v)", control.name, info.Bounds.X, previous)
@@ -56,20 +57,6 @@ func TestHeaderIsOneStripOfToggleTodayStepRangeSwitchersAndSync(t *testing.T) {
 		}
 		if _, ok := h.tt.AccessByRole(ui.RoleButton, gone); ok {
 			t.Errorf("the old %q button is still drawn", gone)
-		}
-	}
-}
-
-func TestHeaderControlsAreCentredInTheStrip(t *testing.T) {
-	h := newHarness(t, domainaccount.FullCalendarCapabilities(), nil)
-	h.waitSynced()
-
-	// The strip starts at the top of the pane and ends in a 1 px line.
-	want := (theme.PaneHeaderHeight - 1) / 2
-	for _, control := range headerControls {
-		b := h.mustHave(control.role, control.name).Bounds
-		if mid := b.Y + b.H/2; mid < want-1 || mid > want+1 {
-			t.Errorf("%q is centered at y=%v, want %v", control.name, mid, want)
 		}
 	}
 }
