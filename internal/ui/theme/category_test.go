@@ -68,3 +68,18 @@ func TestCategoryColorsAreDistinctPerPreset(t *testing.T) {
 		})
 	}
 }
+
+func TestCategoryFillAlphaMatchesTheDesign(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		p    Palette
+		want float32
+	}{{"light", Light(), 0.14}, {"dark", Dark(), 0.20}} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := float32(tc.p.CategoryColors(7).Fill.A) / 255
+			if diff := got - tc.want; diff > 0.01 || diff < -0.01 {
+				t.Errorf("fill alpha = %.3f, want %.2f", got, tc.want)
+			}
+		})
+	}
+}

@@ -230,10 +230,10 @@ func buildModalPanel(panel ModalPanel) {
 			s.Top(func() float32 { return rect.Get().y }),
 			s.Width(func() float32 { return rect.Get().w }),
 			s.Height(func() float32 { return rect.Get().h }),
-			s.Background(p.Card), s.BorderWidth(1), s.BorderColor(p.HairlineStrong), s.Radius(theme.RadiusL),
+			s.Background(p.Glass.Modal), s.BorderWidth(1), s.BorderColor(p.HairlineStrong), s.Radius(theme.RadiusL),
 			s.Shadow(
-				s.BoxShadow{Y: 16, Blur: 48, Color: p.ShadowKey},
-				s.BoxShadow{Y: 4, Blur: 12, Color: p.ShadowAmbient},
+				s.BoxShadow{Y: 12, Blur: 32, Color: p.ShadowKey},
+				s.BoxShadow{Y: 2, Blur: 8, Color: p.ShadowAmbient},
 			),
 			s.Overflow(s.Clip),
 		).

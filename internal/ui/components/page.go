@@ -29,7 +29,7 @@ func Page(spec PageSpec, body func()) ui.Element {
 					ui.Text(spec.Title).
 						Role(ui.RoleHeading).
 						Level(1).
-						Style(s.FontSize(theme.Title), s.FontWeight(s.Bold))
+						Style(s.FontSize(theme.Title), s.FontWeight(s.Semibold))
 					optionalText(spec.Description, s.TextColor(theme.Of().TextMuted))
 				})
 				if body != nil {

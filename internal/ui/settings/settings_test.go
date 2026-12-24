@@ -188,8 +188,8 @@ func TestThemeSelectorSwitchesLiveAndFollowsSystemWhenSelected(t *testing.T) {
 	if h.view.State().Settings().Theme != ThemeDark {
 		t.Fatalf("theme = %v, want Dark", h.view.State().Settings().Theme)
 	}
-	if got := tt.Image().RGBAAt(cardPixelX, cardPixelY); !sameRGB(got, theme.Dark().Card) {
-		t.Fatalf("dialog pixel in Dark = %+v, want %+v", got, theme.Dark().Card)
+	if got := tt.Image().RGBAAt(cardPixelX, cardPixelY); !sameRGB(got, dialogFill(theme.Dark())) {
+		t.Fatalf("dialog pixel in Dark = %+v, want %+v", got, dialogFill(theme.Dark()))
 	}
 
 	if err := tt.Click("Light"); err != nil {
@@ -198,19 +198,19 @@ func TestThemeSelectorSwitchesLiveAndFollowsSystemWhenSelected(t *testing.T) {
 	if h.view.State().Settings().Theme != ThemeLight {
 		t.Fatalf("theme = %v, want Light", h.view.State().Settings().Theme)
 	}
-	if got := tt.Image().RGBAAt(cardPixelX, cardPixelY); !sameRGB(got, theme.Light().Card) {
-		t.Fatalf("dialog pixel in Light = %+v, want %+v", got, theme.Light().Card)
+	if got := tt.Image().RGBAAt(cardPixelX, cardPixelY); !sameRGB(got, dialogFill(theme.Light())) {
+		t.Fatalf("dialog pixel in Light = %+v, want %+v", got, dialogFill(theme.Light()))
 	}
 
 	if err := tt.Click("System"); err != nil {
 		t.Fatalf("click System: %v", err)
 	}
 	tt.SetDark(true)
-	if got := tt.Image().RGBAAt(cardPixelX, cardPixelY); !sameRGB(got, theme.Dark().Card) {
+	if got := tt.Image().RGBAAt(cardPixelX, cardPixelY); !sameRGB(got, dialogFill(theme.Dark())) {
 		t.Fatalf("System theme did not follow SetDark(true): %+v", got)
 	}
 	tt.SetDark(false)
-	if got := tt.Image().RGBAAt(cardPixelX, cardPixelY); !sameRGB(got, theme.Light().Card) {
+	if got := tt.Image().RGBAAt(cardPixelX, cardPixelY); !sameRGB(got, dialogFill(theme.Light())) {
 		t.Fatalf("System theme did not follow SetDark(false): %+v", got)
 	}
 }
@@ -353,8 +353,8 @@ func TestSaveFailureBannerContrastAndRetentionInLightAndDark(t *testing.T) {
 
 			// The border is painted on the nearest whole pixel row.
 			borderPx := tt.Image().RGBAAt(int(alert.Bounds.X+alert.Bounds.W/2), int(math.Round(float64(alert.Bounds.Y))))
-			if !sameRGB(borderPx, colors.Border) {
-				t.Errorf("alert border pixel = %+v, want destructive border %+v", borderPx, colors.Border)
+			if want := colors.Border.Alpha(0.4).Over(fill); !sameRGB(borderPx, want) {
+				t.Errorf("alert border pixel = %+v, want destructive border at 40 %% %+v", borderPx, want)
 			}
 			if got := theme.ContrastRatio(colors.Text, fill); got < 4.5 {
 				t.Errorf("save-failure text contrast = %.2f:1, want >= 4.5", got)
@@ -517,6 +517,12 @@ func TestNarrowDialogSwitchesAcrossAllSectionsWithTheSectionStrip(t *testing.T) 
 			t.Fatalf("after %s tab missing %q; texts %q", tc.tab, tc.text, tt.Texts())
 		}
 	}
+}
+
+// dialogFill is the settings dialog's glass surface over the scrim and the
+// window's content.
+func dialogFill(p theme.Palette) style.Color {
+	return p.Glass.Modal.Over(p.Overlay.Over(p.Content))
 }
 
 func sameRGB(got color.RGBA, want style.Color) bool {

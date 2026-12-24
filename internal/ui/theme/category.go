@@ -69,9 +69,9 @@ func (p Palette) CategoryColors(preset int) CategoryColors {
 		return adaptive(Light().CategoryColors(preset), Dark().CategoryColors(preset))
 	}
 	family := categoryPresets[preset]
-	dotL, textL, fillAlpha := lightCategoryDotL[family.tone], lightCategoryTextL[family.tone], float32(0.16)
+	dotL, textL, fillAlpha := lightCategoryDotL[family.tone], lightCategoryTextL[family.tone], float32(0.14)
 	if p.dark {
-		dotL, textL, fillAlpha = darkCategoryDotL[family.tone], darkCategoryTextL[family.tone], 0.24
+		dotL, textL, fillAlpha = darkCategoryDotL[family.tone], darkCategoryTextL[family.tone], 0.20
 	}
 	dot := s.Oklch(dotL, family.chroma, family.hue).SRGB()
 	return CategoryColors{

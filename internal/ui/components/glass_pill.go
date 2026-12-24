@@ -18,6 +18,11 @@ const (
 	glassGlyphSize     float32 = 18
 	glassDividerHeight float32 = 16
 	glassSpinPeriod            = time.Second
+	// glassSoloButtonWidth is the width of the one button of a pill, which
+	// leaves the pill about as wide as it is high.
+	glassSoloButtonWidth float32 = 28
+	// toolbarButtonSize is the side of a [ToolbarIconButton].
+	toolbarButtonSize float32 = 36
 )
 
 type GlassPillAction struct {
@@ -55,17 +60,33 @@ func (a GlassPillAction) tooltip() string {
 	return tooltipText(a.Tooltip, a.Shortcut)
 }
 
+// GlassPillOptions tunes a [GlassPillGroupWith].
+type GlassPillOptions struct {
+	// NoDividers leaves out the rule between actions, as in the formatting
+	// bar of the composer.
+	NoDividers bool
+}
+
 // GlassPillGroup is a toolbar named label, hidden while it has no actions. It
 // fills with the palette's Glass.Pill, because MyGo's own glass material paints
-// a fixed lightened surface that ignores the palette and its contrast.
+// a fixed lightened surface that ignores the palette and its contrast. The
+// button of a pill of one action is narrower.
 func GlassPillGroup(id, label string, actions func() []GlassPillAction) ui.Element {
+	return GlassPillGroupWith(id, label, GlassPillOptions{}, actions)
+}
+
+// GlassPillGroupWith is [GlassPillGroup] with options.
+func GlassPillGroupWith(id, label string, opts GlassPillOptions, actions func() []GlassPillAction) ui.Element {
 	p := theme.Of()
 	first := firstID(actions, GlassPillAction.id)
+	solo := func() bool { return len(get(actions)) == 1 }
 	return ui.Toolbar(func() {
 		eachItem(actions, GlassPillAction.id, func(action func() GlassPillAction) {
 			id := ui.Untrack(action).ID
-			ui.Show(func() bool { return first.Get() != id }, glassDivider)
-			GlassIconButton(action)
+			if !opts.NoDividers {
+				ui.Show(func() bool { return first.Get() != id }, glassDivider)
+			}
+			glassButton(action, solo)
 		})
 	}).
 		Key(id).
@@ -89,7 +110,40 @@ func glassDivider() {
 	)
 }
 
+// GlassIconButton is a button for the inside of a glass pill.
 func GlassIconButton(action func() GlassPillAction) ui.Element {
+	return glassButton(action, nil)
+}
+
+func glassButton(action func() GlassPillAction, solo func() bool) ui.Element {
+	size := s.Of(
+		s.Width(theme.Length(glassButtonWidth)), s.Height(theme.Length(glassButtonHeight)), s.Radius(theme.RadiusPill),
+	)
+	if solo != nil {
+		size = s.Of(size, s.Dynamic(func() s.Attr {
+			if solo() {
+				return s.Width(theme.Scaled(glassSoloButtonWidth))
+			}
+			return s.Of()
+		}))
+	}
+	return iconButton(action, size, glassGlyphSize)
+}
+
+// ToolbarIconButton is a standalone icon button for a pane header: a square
+// with no surface of its own at rest. Inside a glass pill use [GlassIconButton].
+// glyph is the icon's size in pixels at the usual text size.
+func ToolbarIconButton(action func() GlassPillAction, glyph float32) ui.Element {
+	size := s.Of(
+		s.Width(theme.Length(toolbarButtonSize)), s.Height(theme.Length(toolbarButtonSize)),
+		s.Radius(theme.RadiusControl),
+	)
+	return iconButton(action, size, glyph)
+}
+
+// iconButton is the button of [GlassIconButton] and [ToolbarIconButton], which
+// differ in their size and corners.
+func iconButton(action func() GlassPillAction, size s.Attr, glyph float32) ui.Element {
 	p := theme.Of()
 	fixed := ui.Untrack(action)
 	active := func() bool { return action().Active }
@@ -104,15 +158,14 @@ func GlassIconButton(action func() GlassPillAction) ui.Element {
 		Disabled(func() bool { return action().Disabled }).
 		OnClick(click).
 		Style(
-			s.Width(theme.Length(glassButtonWidth)), s.Height(theme.Length(glassButtonHeight)),
-			s.NoShrink(true), s.Padding(0), s.Radius(theme.RadiusPill),
+			size, s.NoShrink(true), s.Padding(0),
 			s.TextColor(p.TextMuted),
 			s.Hover(s.Background(p.ListHover), s.TextColor(p.Text)),
 			s.When(active, activeGlass(p)),
 			s.Pressed(s.Background(p.Active), s.TextColor(p.Text)),
 			s.Disabled(s.Background(s.Transparent), s.TextColor(p.TextDisabled)),
 		).
-		Children(func() { glassGlyph(action) })
+		Children(func() { glassGlyph(action, glyph) })
 	if fixed.KeepFocus {
 		btn.KeepFocus()
 	}
@@ -137,10 +190,10 @@ func activeGlass(p theme.Palette) s.Attr {
 	return s.Of(wash, s.Hover(wash))
 }
 
-func glassGlyph(action func() GlassPillAction) {
+func glassGlyph(action func() GlassPillAction, size float32) {
 	icon := func(more ...s.Attr) {
 		ui.Icon(func() *ui.SVG { return action().Icon }).
-			Style(s.FontSize(theme.Length(glassGlyphSize)), s.Margin(0, s.AutoMargin)).
+			Style(s.FontSize(theme.Length(size)), s.Margin(0, s.AutoMargin)).
 			Style(more...)
 	}
 	ui.Show(func() bool { return action().Spin }, func() {

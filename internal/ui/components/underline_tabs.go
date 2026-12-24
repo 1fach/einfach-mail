@@ -59,7 +59,7 @@ func (t UnderlineTab) description() string {
 func underlineTab(el ui.Element, tab func() UnderlineTab, selected func() bool) {
 	p := theme.Of()
 	disabled := func() bool { return tab().Disabled }
-	chosen := s.Of(s.TextColor(p.Text), s.FontWeight(s.Bold))
+	chosen := s.Of(s.TextColor(p.Text), s.FontWeight(s.Semibold))
 	el.
 		Label(func() string { return tab().Label }).
 		Description(func() string { return tab().description() }).

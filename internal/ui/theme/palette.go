@@ -81,10 +81,10 @@ type Palette struct {
 	TextDisabled s.Color
 	TextAccent   s.Color
 
-	Secondary        s.Color
-	SecondaryHover   s.Color
-	SecondaryPressed s.Color
-
+	// AccentSoft is the translucent wash of the primary accent behind accent
+	// text. It differs from ListActive, the selected row tint, by a few alpha
+	// steps.
+	AccentSoft     s.Color
 	Primary        s.Color
 	PrimaryHover   s.Color
 	PrimaryPressed s.Color
@@ -151,10 +151,7 @@ func Light() Palette {
 		TextDisabled: s.Hex("#9A9EA6"),
 		TextAccent:   s.Hex("#1559C4"),
 
-		Secondary:        s.Hex("#F1F2F4"),
-		SecondaryHover:   s.Hex("#E6E8EC"),
-		SecondaryPressed: s.Hex("#DCE0E6"),
-
+		AccentSoft:     s.Hex("#1F6BE01F"),
 		Primary:        s.Hex("#1F6BE0"),
 		PrimaryHover:   s.Hex("#1859C0"),
 		PrimaryPressed: s.Hex("#144BA3"),
@@ -235,11 +232,8 @@ func Dark() Palette {
 		TextDisabled: s.Hex("#62656C"),
 		TextAccent:   s.Hex("#7CB2FF"),
 
-		Secondary:        s.Hex("#272A2F"),
-		SecondaryHover:   s.Hex("#2F3339"),
-		SecondaryPressed: s.Hex("#383C44"),
-
-		Primary: s.Hex("#1F6BE0"),
+		AccentSoft: s.Hex("#1F6BE033"),
+		Primary:    s.Hex("#1F6BE0"),
 		// The design's #3B7FF0 hover drops white text to 3.83:1, so the
 		// hover is the lighter step that still keeps 4.5:1.
 		PrimaryHover:   s.Hex("#2672E6"),

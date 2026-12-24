@@ -37,7 +37,8 @@ func (a *paneApp) view() {
 			IconOnly: a.iconOnly,
 			Disabled: Fixed(a.disabled),
 			OnClick:  func() { a.composes++ },
-		})
+			// The action's glow is not cut at the header's hairline above it.
+		}).Style(s.Margin(theme.SpaceL))
 		GroupHeader("today", Fixed("Today"))
 		ui.Text("Row")
 	})
@@ -131,8 +132,8 @@ func TestPaneActionLabeledAndIconOnly(t *testing.T) {
 			if tc.iconOnly && info.Description != "New mail" {
 				t.Errorf("icon-only tooltip = %q, want the label", info.Description)
 			}
-			if !tc.iconOnly && info.Bounds.W < 280 {
-				t.Errorf("a labeled action fills the pane width, got %v", info.Bounds.W)
+			if !tc.iconOnly && info.Bounds.W < 300-2*theme.SpaceL-1 {
+				t.Errorf("a labeled action fills the pane width inside its margin, got %v", info.Bounds.W)
 			}
 			if err := tt.Click("New mail"); err != nil {
 				t.Fatal(err)
@@ -168,10 +169,14 @@ func TestGroupHeaderLabelsRowsWithoutBecomingAHeading(t *testing.T) {
 		if _, isHeading := tt.AccessByRole(ui.RoleHeading, "Today"); isHeading {
 			t.Error("a group header band must have no heading role")
 		}
-		assertColor(t, "band fill", pixelAt(tt, 500, band.Y+band.H/2), p.ListHead)
+		assertColor(t, "bare header, no band fill", pixelAt(tt, 500, band.Y+band.H/2), p.Content)
 		row, _ := tt.Find("Row")
-		if got := row.Y - band.Y; got < 0 || got > GroupHeaderHeight {
-			t.Errorf("the row starts %v below the band's text, want within the %v px band height", got, GroupHeaderHeight)
+		// 4 px of padding under the 12 px text line box, and no fixed height.
+		if got := row.Y - (band.Y + band.H); got < 0 || got > theme.SpaceXS+1 {
+			t.Errorf("the row starts %v below the header text, want the 4 px bottom padding", got)
+		}
+		if above := band.Y; above < theme.SpaceM {
+			t.Errorf("the header text starts %v from the top, want at least its 12 px top padding", above)
 		}
 	}
 }

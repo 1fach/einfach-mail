@@ -116,6 +116,9 @@ func TestUIThemeCarriesThePaletteIntoMyGo(t *testing.T) {
 				{"success", got.Success, p.Success.Base},
 				{"focus", got.Focus, p.Ring},
 				{"border", got.Border, p.ControlBorder},
+				{"button surface", got.Surface, p.Card},
+				{"button hover", got.SurfaceHover, p.ListHover.Over(p.Card)},
+				{"button pressed", got.SurfacePressed, p.Active.Over(p.Card)},
 			}
 			for _, check := range checks {
 				if check.got != check.want {
@@ -124,6 +127,9 @@ func TestUIThemeCarriesThePaletteIntoMyGo(t *testing.T) {
 			}
 			if got.Dark != p.dark {
 				t.Errorf("Dark = %v, want %v", got.Dark, p.dark)
+			}
+			if got.Font != "Adwaita Sans" {
+				t.Errorf("Font = %q, want the design's Adwaita Sans", got.Font)
 			}
 			if got.Radius != RadiusControl || got.Spacing != SpaceXS || got.FontSize != fontBody {
 				t.Errorf("metrics radius=%v spacing=%v font=%v", got.Radius, got.Spacing, got.FontSize)
@@ -255,12 +261,13 @@ func TestStatusColors(t *testing.T) {
 		name string
 		tone Tone
 		want Status
+		soft style.Color
 	}{
-		{name: "info", tone: ToneInfo, want: p.Info},
-		{name: "success", tone: ToneSuccess, want: p.Success},
-		{name: "warning", tone: ToneWarning, want: p.Warning},
-		{name: "error", tone: ToneError, want: p.Danger},
-		{name: "unknown reads as info", tone: Tone(99), want: p.Info},
+		{name: "info", tone: ToneInfo, want: p.Info, soft: p.InfoSoft},
+		{name: "success", tone: ToneSuccess, want: p.Success, soft: p.SuccessSoft},
+		{name: "warning", tone: ToneWarning, want: p.Warning, soft: p.WarningSoft},
+		{name: "error", tone: ToneError, want: p.Danger, soft: p.DangerSoft},
+		{name: "unknown reads as info", tone: Tone(99), want: p.Info, soft: p.InfoSoft},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -271,8 +278,8 @@ func TestStatusColors(t *testing.T) {
 			if got.Text != p.Text {
 				t.Errorf("text %+v, want the primary text color", got.Text)
 			}
-			if got.Background.R != tc.want.Base.R || got.Background.A == 0 || got.Background.A > 40 {
-				t.Errorf("background %+v is not a light tint of %+v", got.Background, tc.want.Base)
+			if got.Background != tc.soft {
+				t.Errorf("background %+v, want the tone's soft token %+v", got.Background, tc.soft)
 			}
 		})
 	}
@@ -320,8 +327,8 @@ func TestScalesAreOrderedAndOnTheGrid(t *testing.T) {
 	if !(RadiusControl < RadiusCard && RadiusCard < RadiusPill) {
 		t.Error("radii are not ordered control < card < pill")
 	}
-	if !(fontCaption < fontBody && fontBody < fontBodyLarge && fontBodyLarge < fontSubhead &&
-		fontSubhead < fontSubtitle && fontSubtitle < fontTitle) {
+	if !(fontMicro < fontCaption && fontCaption < fontLabel && fontLabel < fontBody && fontBody < fontBodyLarge &&
+		fontBodyLarge < fontSubhead && fontSubhead < fontSubtitle && fontSubtitle < fontTitle) {
 		t.Error("type sizes are not ordered")
 	}
 }
@@ -353,6 +360,19 @@ func TestRadiiAndLayoutMetricsMatchTheLengthTokens(t *testing.T) {
 		{"AvatarMedium", AvatarMedium, 32},
 		{"AvatarLarge", AvatarLarge, 40},
 		{"AvatarXL", AvatarXL, 64},
+		{"ListWidth", ListWidth, 392},
+		{"DetailsWidth", DetailsWidth, 296},
+		{"WindowRadius", WindowRadius, 12},
+		{"RadiusRailItem", RadiusRailItem, 10},
+		{"RadiusBanner", RadiusBanner, 10},
+		{"IconM", IconM, 20},
+		{"IconS", IconS, 16},
+		{"IconXS", IconXS, 14},
+		{"Space5", Space5, 20},
+		{"Space10", Space10, 40},
+		{"LineTight", LineTight, 1.2},
+		{"LineBody", LineBody, 1.45},
+		{"LineReading", LineReading, 1.6},
 	} {
 		if tc.got != tc.want {
 			t.Errorf("%s = %v, want %v", tc.name, tc.got, tc.want)
@@ -393,12 +413,13 @@ func TestInstallScalesTheFontWithTheDesktopTextSize(t *testing.T) {
 func TestTypeTokensFollowTheTextSize(t *testing.T) {
 	for _, scale := range []float32{1, 1.25, 1.5} {
 		t.Run(fmt.Sprintf("%vx", scale), func(t *testing.T) {
-			var caption, body, bodyLarge, subhead, subtitle, title, length float32
+			var micro, caption, label, body, bodyLarge, subhead, subtitle, title, length float32
 			view := func() {
 				Install(system, opaque)
 				ui.Text(func() string {
 					caption, body, subtitle, title = Caption(), Body(), Subtitle(), Title()
 					bodyLarge, subhead = BodyLarge(), Subhead()
+					micro, label = Micro(), Label()
 					length = Scaled(48)
 					return "x"
 				})
@@ -408,7 +429,9 @@ func TestTypeTokensFollowTheTextSize(t *testing.T) {
 				token     string
 				got, want float32
 			}{
+				{"micro", micro, 11 * scale},
 				{"caption", caption, 12 * scale},
+				{"label", label, 13 * scale},
 				{"body", body, 14 * scale},
 				{"body large", bodyLarge, 15 * scale},
 				{"subhead", subhead, 17 * scale},
