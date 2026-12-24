@@ -47,9 +47,9 @@ func (p Palette) CalendarColors(token int) CalendarColors {
 	}
 	family := calendarHues[token]
 	if p.dark {
-		return calendarColorsFrom(family, 0.74, 0.26, 0.82, 0.90, 0.80, 0.22)
+		return calendarColorsFrom(family, 0.74, 0.20, 0.82, 0.90, 0.80, 0.22)
 	}
-	return calendarColorsFrom(family, 0.54, 0.16, 0.48, 0.32, 0.46, 0.99)
+	return calendarColorsFrom(family, 0.54, 0.14, 0.48, 0.32, 0.46, 0.99)
 }
 
 func calendarColorsFrom(family calendarHue, dotL, fillAlpha, accentL, textL, selectedL, onSelectedL float32) CalendarColors {

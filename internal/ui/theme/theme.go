@@ -12,9 +12,13 @@ func (p Palette) UITheme() *ui.Theme {
 	}
 	t.Dark = p.dark
 	t.Background = p.Content
-	t.Surface = p.Secondary
-	t.SurfaceHover = p.SecondaryHover
-	t.SurfacePressed = p.SecondaryPressed
+	t.Font = fontFamily
+	// The design's button is a card-colored face that washes with the hover and
+	// active tints. MyGo uses Surface for inputs too, and Border for both, so
+	// the outline stays the 3:1 ControlBorder.
+	t.Surface = p.Card
+	t.SurfaceHover = p.ListHover.Over(p.Card)
+	t.SurfacePressed = p.Active.Over(p.Card)
 	t.Border = p.ControlBorder
 	t.Text = p.Text
 	t.TextMuted = p.TextMuted
@@ -37,6 +41,10 @@ func (p Palette) UITheme() *ui.Theme {
 	t.FontSize = fontBody
 	return t
 }
+
+// fontFamily is the design's type family. MyGo falls back to the system font
+// where it is not installed.
+const fontFamily = "Adwaita Sans"
 
 type Appearance int
 
@@ -126,18 +134,18 @@ type StatusColors struct {
 }
 
 func (p Palette) StatusColors(tone Tone) StatusColors {
-	status := p.Info
+	status, soft := p.Info, p.InfoSoft
 	switch tone {
 	case ToneSuccess:
-		status = p.Success
+		status, soft = p.Success, p.SuccessSoft
 	case ToneWarning:
-		status = p.Warning
+		status, soft = p.Warning, p.WarningSoft
 	case ToneError:
-		status = p.Danger
+		status, soft = p.Danger, p.DangerSoft
 	case ToneInfo:
 	}
 	return StatusColors{
-		Background: status.Base.Alpha(StatusTintOpacity),
+		Background: soft,
 		Border:     status.Base,
 		Icon:       status.Base,
 		Text:       p.Text,

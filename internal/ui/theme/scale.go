@@ -28,7 +28,14 @@ func Length(px float32) func() float32 {
 	return func() float32 { return Scaled(px) }
 }
 
+// Micro is the size of a keycap hint or an avatar's initials.
+func Micro() float32 { return Scaled(fontMicro) }
+
 func Caption() float32 { return Scaled(fontCaption) }
+
+// Label is the size of chrome text: a title bar title, a toast, a banner
+// message and an action chip.
+func Label() float32 { return Scaled(fontLabel) }
 
 func Body() float32 { return Scaled(fontBody) }
 

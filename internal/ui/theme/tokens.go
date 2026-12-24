@@ -9,6 +9,10 @@ const (
 	SpaceL   float32 = 16
 	SpaceXL  float32 = 24
 	SpaceXXL float32 = 32
+
+	// Space5 and Space10 are the design's space-5 and space-10 steps.
+	Space5  float32 = 20
+	Space10 float32 = 40
 )
 
 // Corner radii. RadiusXS rounds a small chip or a segment thumb and RadiusL a
@@ -23,6 +27,12 @@ const (
 	RadiusControl         = RadiusS
 	RadiusCard            = RadiusM
 	RadiusPill    float32 = 999
+
+	// RadiusRailItem rounds an app rail tile and RadiusBanner a notice banner.
+	// WindowRadius is the corner of the window shell.
+	RadiusRailItem float32 = 10
+	RadiusBanner   float32 = 10
+	WindowRadius   float32 = 12
 )
 
 // Layout metrics in device-independent pixels at the usual text size. The
@@ -35,6 +45,8 @@ const (
 	AppRailWidth    float32 = 56
 	AppRailItemSize float32 = 40
 	SidebarWidth    float32 = 248
+	ListWidth       float32 = 392
+	DetailsWidth    float32 = 296
 
 	MenuWidth     float32 = 248
 	MenuRowHeight float32 = 30
@@ -47,13 +59,19 @@ const (
 	AvatarMedium float32 = 32
 	AvatarLarge  float32 = 40
 	AvatarXL     float32 = 64
+
+	IconM  float32 = 20
+	IconS  float32 = 16
+	IconXS float32 = 14
 )
 
-// Typography sizes at the usual text size. Read them through [Caption], [Body],
-// [BodyLarge], [Subhead], [Subtitle] and [Title], which follow the desktop's
-// text size. Weight, not size, separates body from strong body.
+// Typography sizes at the usual text size. Read them through [Micro], [Caption],
+// [Label], [Body], [BodyLarge], [Subhead], [Subtitle] and [Title], which follow
+// the desktop's text size. Weight, not size, separates body from strong body.
 const (
+	fontMicro     float32 = 11
 	fontCaption   float32 = 12
+	fontLabel     float32 = 13
 	fontBody      float32 = 14
 	fontBodyLarge float32 = 15
 	fontSubhead   float32 = 17
@@ -67,7 +85,12 @@ const (
 	FocusRingOffset float32 = 1
 )
 
-const StatusTintOpacity float32 = 0.12
+// Line heights as multiples of the font size.
+const (
+	LineTight   float32 = 1.2
+	LineBody    float32 = 1.45
+	LineReading float32 = 1.6
+)
 
 // NavigationTintOpacity applies only over a vibrancy material. Content panes
 // never use it.

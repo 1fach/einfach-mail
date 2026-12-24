@@ -41,9 +41,7 @@ func paletteTokens(p Palette) []token {
 			{"text subtle", p.TextSubtle, "#8F939B"},
 			{"text disabled", p.TextDisabled, "#62656C"},
 			{"text accent", p.TextAccent, "#7CB2FF"},
-			{"secondary", p.Secondary, "#272A2F"},
-			{"secondary hover", p.SecondaryHover, "#2F3339"},
-			{"secondary pressed", p.SecondaryPressed, "#383C44"},
+			{"accent soft", p.AccentSoft, "#1F6BE033"},
 			{"primary", p.Primary, "#1F6BE0"},
 			{"primary hover", p.PrimaryHover, "#2672E6"},
 			{"primary pressed", p.PrimaryPressed, "#1859C0"},
@@ -115,9 +113,7 @@ func paletteTokens(p Palette) []token {
 		{"text subtle", p.TextSubtle, "#5F636B"},
 		{"text disabled", p.TextDisabled, "#9A9EA6"},
 		{"text accent", p.TextAccent, "#1559C4"},
-		{"secondary", p.Secondary, "#F1F2F4"},
-		{"secondary hover", p.SecondaryHover, "#E6E8EC"},
-		{"secondary pressed", p.SecondaryPressed, "#DCE0E6"},
+		{"accent soft", p.AccentSoft, "#1F6BE01F"},
 		{"primary", p.Primary, "#1F6BE0"},
 		{"primary hover", p.PrimaryHover, "#1859C0"},
 		{"primary pressed", p.PrimaryPressed, "#144BA3"},
@@ -223,9 +219,9 @@ func TestPaletteTextAndControlsKeepTheirContrast(t *testing.T) {
 			assertContrast(t, "on-primary on primary hover", p.OnPrimary, p.PrimaryHover, 4.5)
 			assertContrast(t, "on-primary on primary pressed", p.OnPrimary, p.PrimaryPressed, 4.5)
 			assertContrast(t, "caption glyph on close hover", p.OnCaptionClose, p.CaptionClose, 4.5)
-			assertContrast(t, "text on secondary", p.Text, p.Secondary, 4.5)
-			assertContrast(t, "text on secondary hover", p.Text, p.SecondaryHover, 4.5)
-			assertContrast(t, "text on secondary pressed", p.Text, p.SecondaryPressed, 4.5)
+			assertContrast(t, "text on button", p.Text, p.Card, 4.5)
+			assertContrast(t, "text on hovered button", p.Text, p.ListHover.Over(p.Card), 4.5)
+			assertContrast(t, "text on pressed button", p.Text, p.Active.Over(p.Card), 4.5)
 			assertContrast(t, "control outline on content", p.ControlBorder, p.Content, 3)
 			assertContrast(t, "control outline on card", p.ControlBorder, p.Card, 3)
 			assertContrast(t, "control outline on input", p.ControlBorder, p.Input, 3)
