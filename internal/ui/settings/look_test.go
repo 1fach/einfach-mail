@@ -4,6 +4,7 @@ import (
 	"image/color"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"einfach-mail/internal/ui/theme"
@@ -98,5 +99,29 @@ func TestTheExperimentalSwitchTrackTurnsAccentWhenOn(t *testing.T) {
 	tt.ClickAt(ui.Point{X: sw.Bounds.X + sw.Bounds.W/2, Y: sw.Bounds.Y + sw.Bounds.H/2})
 	if got := trackAt(false); got != accent {
 		t.Errorf("the switch is on but its track is not the accent: %v", got)
+	}
+}
+
+func TestTheOffSwitchKnobStandsOutFromItsTrackInLightAndDark(t *testing.T) {
+	for _, mode := range []ThemePreference{ThemeLight, ThemeDark} {
+		h := newSettingsHarness(NewMemoryStore(AppearanceSettings{Theme: mode}))
+		tt := newTester(t, h.build, 1280, 800)
+		if err := tt.Click("Experimental"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		sw, ok := tt.AccessByRole(ui.RoleSwitch, "Translucent navigation pane")
+		if !ok || sw.Checked {
+			t.Fatalf("theme %v: want the switch off, got %+v", mode, sw)
+		}
+		img := tt.Image()
+		at := func(x float32) s.Color {
+			c := img.RGBAAt(int(sw.Bounds.X+x), int(sw.Bounds.Y+sw.Bounds.H/2))
+			return s.Color{R: c.R, G: c.G, B: c.B, A: 255}
+		}
+		knob, track := at(sw.Bounds.H/2), at(sw.Bounds.W-5)
+		if ratio := theme.ContrastRatio(knob, track); ratio < 3 {
+			t.Errorf("theme %v: the off knob is %.2f:1 on its track, want at least 3:1", mode, ratio)
+		}
 	}
 }

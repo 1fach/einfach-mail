@@ -358,7 +358,7 @@ func buildSwitch(on *ui.Signal[bool]) ui.Element {
 		Children(func() {
 			knob := theme.Length(switchKnob)
 			ui.Box().Style(
-				s.Width(knob), s.Height(knob), s.Radius(theme.RadiusPill), s.Background(p.ControlBorder),
+				s.Width(knob), s.Height(knob), s.Radius(theme.RadiusPill), s.Background(p.TextSubtle),
 				s.When(isOn, s.Background(p.OnPrimary)),
 			)
 		})
