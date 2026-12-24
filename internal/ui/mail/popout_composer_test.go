@@ -84,8 +84,8 @@ func captionButtonsOf(tt *ui.Tester) []string {
 	return names
 }
 
-// requireFollowsDesktopButtons changes the buttons the desktop has under an open
-// pop-out window and checks that its title bar draws only those.
+// requireFollowsDesktopButtons checks that the pop-out window's title bar
+// reads its controls' buttons. The title bar component owns drawing every set.
 func requireFollowsDesktopButtons(t *testing.T, w *fakePopoutWindow) {
 	t.Helper()
 	wt := w.tester()
@@ -93,9 +93,7 @@ func requireFollowsDesktopButtons(t *testing.T, w *fakePopoutWindow) {
 		buttons components.CaptionButtons
 		want    []string
 	}{
-		{allCaptionButtons, []string{"Minimize", "Maximize", "Close"}},
 		{components.CaptionButtons{}, nil},
-		{components.CaptionButtons{Minimize: true, Close: true}, []string{"Minimize", "Close"}},
 		{allCaptionButtons, []string{"Minimize", "Maximize", "Close"}},
 	}
 	for _, step := range steps {

@@ -53,7 +53,7 @@ func firstInkX(tt *ui.Tester, r ui.Rect, x0 float32, bg s.Color) float32 {
 	return -1
 }
 
-func TestPaneActionHasTheGlassRimTheGlowAndASemiboldLabel(t *testing.T) {
+func TestPaneActionIs36PxHighWithTheGlassRimAndTheGlow(t *testing.T) {
 	forEachAppearance(t, func(t *testing.T, a appearance) {
 		p := a.palette()
 		view := func() {

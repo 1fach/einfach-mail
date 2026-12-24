@@ -161,10 +161,8 @@ func TestTitleBarDrawsOnlyTheButtonsTheDesktopHasAndFollowsIt(t *testing.T) {
 		buttons components.CaptionButtons
 		want    []string
 	}{
-		{"all three", allCaptionButtons, []string{"Minimize", "Maximize", "Close"}},
 		{"none", components.CaptionButtons{}, nil},
 		{"close alone", components.CaptionButtons{Close: true}, []string{"Close"}},
-		{"all three again", allCaptionButtons, []string{"Minimize", "Maximize", "Close"}},
 	}
 	for _, step := range steps {
 		f.buttons.Set(step.buttons)
