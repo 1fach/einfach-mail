@@ -407,13 +407,15 @@ func TestCancellingAnExchangeSignInStaysOnTheExchangeCard(t *testing.T) {
 
 func TestThePermissionsTitleIsMediumWhereTheOtherCardTitlesAreSemibold(t *testing.T) {
 	f := newStateFixture(t, Hooks{}, func(v *View, acc appaccount.ConnectedAccount) { connectedState(v, acc) })
-	title, ok := f.tt.Find("Permissions")
+	card, ok := f.tt.AccessByRole(ui.RoleGroup, "Permissions")
 	if !ok {
-		t.Fatalf("no Permissions title; texts %q", f.tt.Texts())
+		t.Fatalf("no Permissions card; texts %q", f.tt.Texts())
 	}
+	// The title is the first text after the shield tile, in the middle of the row.
+	title := ui.Rect{X: card.Bounds.X + 56, Y: card.Bounds.Y + (card.Bounds.H-17)/2, W: 100, H: 17}
 	inkOf := func(tt *ui.Tester, at ui.Rect) float64 {
 		img := tt.Image()
-		area := image.Rect(int(at.X), int(at.Y), int(at.X)+90, int(at.Y+at.H))
+		area := image.Rect(int(at.X), int(at.Y), int(at.X+at.W), int(at.Y+at.H))
 		ground := img.RGBAAt(area.Min.X, area.Min.Y)
 		var ink float64
 		for y := area.Min.Y; y < area.Max.Y; y++ {
@@ -430,8 +432,7 @@ func TestThePermissionsTitleIsMediumWhereTheOtherCardTitlesAreSemibold(t *testin
 	probeInk := func(weight s.Weight) float64 {
 		probe := newTester(t, func() { installTheme(); ui.Text("Permissions").Style(s.FontWeight(weight)) }, 300, 60)
 		probe.Frame()
-		at, _ := probe.Find("Permissions")
-		return inkOf(probe, at)
+		return inkOf(probe, ui.Rect{W: 100, H: 17})
 	}
 	got, medium, semibold := inkOf(f.tt, title), probeInk(s.Medium), probeInk(s.Semibold)
 	if math.Abs(got-medium) >= math.Abs(got-semibold) {
