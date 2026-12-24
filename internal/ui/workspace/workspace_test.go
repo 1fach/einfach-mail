@@ -627,3 +627,37 @@ func TestClosingSettingsDuringTheCheckLeavesNoConfirmationForLater(t *testing.T)
 		t.Error("a confirmation opened by itself after Settings was closed and shown again")
 	}
 }
+
+func TestSwitchingSectionDuringTheCheckLeavesNoConfirmationForLater(t *testing.T) {
+	w, _, cacheFactory, _ := newConnectedTestWorkspace(t, false)
+	gate := make(chan struct{})
+	cacheFactory.checkGate.Store(&gate)
+	tt := newTester(t, w.Build, 1280, 800)
+	waitLaunchSession(t, tt)
+	if err := tt.Click("Sign out"); err != nil {
+		t.Fatalf("click Sign out: %v", err)
+	}
+
+	if err := tt.Click("Appearance"); err != nil {
+		t.Fatalf("click Appearance: %v", err)
+	}
+	close(gate)
+	waitWorkspaceUntil(t, tt, func() bool { return cacheFactory.checksEnded.Load() > 0 }, "the check to end")
+	marker := make(chan struct{})
+	w.postUI(func() { close(marker) })
+	waitWorkspaceUntil(t, tt, func() bool {
+		select {
+		case <-marker:
+			return true
+		default:
+			return false
+		}
+	}, "the result of the check to be applied")
+	if err := tt.Click("Accounts"); err != nil {
+		t.Fatalf("click Accounts: %v", err)
+	}
+	tt.Frame()
+	if tt.HasText(removalBodyText) {
+		t.Error("a confirmation opened by itself after another section was shown and Accounts came back")
+	}
+}

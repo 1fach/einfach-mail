@@ -42,6 +42,9 @@ func (v *View) HeaderDescription() string {
 // Settings can embed it in its own scroll container.
 func (v *View) BuildBody() {
 	v.attach()
+	// The body goes when Settings closes or shows another section. Nothing it
+	// asked is left to open later.
+	ui.OnCleanup(v.DeclineRemoval)
 	ui.DynamicOn(components.Derive(&v.rev, v.shownAccount).Get, v.buildAccountDetails)
 	ui.DynamicOn(components.Derive(&v.rev, v.primaryArea).Get, v.buildPrimaryArea)
 	v.buildDiscoveryConfirmationDialog()
