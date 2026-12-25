@@ -454,7 +454,7 @@ export mailComposerPoppedOut = frame : mailWorkspace {
 }
 
 export mailComposerSelection = frame : mailComposerInline {
-  doc: "Text selected: Thursday at 10 is bold, so Bold is on in the popup. Aa stays closed.",
+  doc: "Thursday at 10 is selected forward and bold, so Bold is on in the popup. Aa stays closed.",
   left: 0px,
   top: 6400px,
 
