@@ -322,3 +322,19 @@ func sign(y int, b ui.Rect) int {
 	}
 	return 1
 }
+
+func TestSaveSignatureIsAFullHeightButtonWithRoomAroundItsLabel(t *testing.T) {
+	h := newSignatureEditorHarness(t, "Hello")
+	h.waitLoaded(t)
+	save, ok := h.tt.AccessByRole(ui.RoleButton, "Save signature")
+	if !ok {
+		t.Fatalf("no Save signature button; texts %q", h.tt.Texts())
+	}
+	label, _ := h.tt.Find("Save")
+	if want := theme.ControlHeight; save.Bounds.H != want {
+		t.Errorf("Save signature is %v tall, want %v like the fields it sits under", save.Bounds.H, want)
+	}
+	if room := label.X - save.Bounds.X; room < theme.Space5 {
+		t.Errorf("the label starts %v in from the button's edge, want at least %v", room, theme.Space5)
+	}
+}

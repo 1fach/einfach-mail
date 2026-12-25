@@ -820,7 +820,7 @@ func (v *View) buildFolderCreateModal() {
 		v.folderCreate.open = v.folderCreatePending()
 	}, func() {
 		pending := live(v, v.folderCreatePending)
-		dialogHeading("Create folder")
+		components.DialogHeading("Create folder")
 		ui.Form(func() {
 			v.buildFolderNameField("mail-folder-create-name", v.folderCreate.input, pending, v.submitFolderCreate, func(name string) {
 				v.folderCreate.name = name
@@ -831,11 +831,11 @@ func (v *View) buildFolderCreateModal() {
 		v.buildFolderDialogStatus("mail-folder-create-feedback", func() folderDialogStatus {
 			return folderDialogStatus{v.folderCreate.status, v.folderCreate.errMessage, "Creating folder…"}
 		})
-		dialogButtons(func() {
-			ui.Button("Cancel").Key("mail-folder-create-cancel").
+		components.DialogButtons(func() {
+			components.DialogCancelButton("Cancel").Key("mail-folder-create-cancel").
 				Disabled(pending).
 				OnClick(v.act(func() { v.folderCreate.open = false }))
-			ui.PrimaryButton(func() string { return pendingLabel(pending(), "Creating…", "Create") }).
+			components.DialogPrimaryButton(func() string { return pendingLabel(pending(), "Creating…", "Create") }).
 				Key("mail-folder-create-submit").
 				Disabled(pending).
 				OnClick(v.act(v.submitFolderCreate))
@@ -893,7 +893,7 @@ func (v *View) buildFolderRenameModal() {
 	closeDialog := func() { v.folderRename.open = false }
 	v.dialog("mail-folder-rename-modal", func() bool { return v.folderRename.open }, closeDialog, func() {
 		pending := live(v, func() bool { return v.folderRename.status == folderMutPending })
-		dialogHeading("Rename folder")
+		components.DialogHeading("Rename folder")
 		ui.Form(func() {
 			v.buildFolderNameField("mail-folder-rename-name", v.folderRename.input, pending, v.submitFolderRename, func(name string) {
 				v.folderRename.name = name
@@ -906,10 +906,10 @@ func (v *View) buildFolderRenameModal() {
 				"Renaming folder… Closing this dialog will not cancel the request.",
 			}
 		})
-		dialogButtons(func() {
-			ui.Button(func() string { return closeLabel(pending()) }).Key("mail-folder-rename-cancel").
+		components.DialogButtons(func() {
+			components.DialogCancelButton(func() string { return closeLabel(pending()) }).Key("mail-folder-rename-cancel").
 				OnClick(v.act(closeDialog))
-			ui.PrimaryButton(func() string { return pendingLabel(pending(), "Renaming…", "Rename") }).
+			components.DialogPrimaryButton(func() string { return pendingLabel(pending(), "Renaming…", "Rename") }).
 				Key("mail-folder-rename-submit").
 				Disabled(pending).
 				OnClick(v.act(v.submitFolderRename))
@@ -921,7 +921,7 @@ func (v *View) buildFolderMoveModal() {
 	closeDialog := func() { v.folderMove.open = false }
 	v.dialog("mail-folder-move-modal", func() bool { return v.folderMove.open }, closeDialog, func() {
 		pending := live(v, func() bool { return v.folderMove.status == folderMutPending })
-		dialogHeading("Move folder")
+		components.DialogHeading("Move folder")
 		v.notice(func() (components.InfoBarSpec, bool) {
 			return components.InfoBarSpec{
 				ID:      "mail-folder-move-loading",
@@ -944,10 +944,10 @@ func (v *View) buildFolderMoveModal() {
 				"Moving folder… Closing this dialog will not cancel the request.",
 			}
 		})
-		dialogButtons(func() {
-			ui.Button(func() string { return closeLabel(pending()) }).Key("mail-folder-move-cancel").
+		components.DialogButtons(func() {
+			components.DialogCancelButton(func() string { return closeLabel(pending()) }).Key("mail-folder-move-cancel").
 				OnClick(v.act(closeDialog))
-			ui.PrimaryButton(func() string { return pendingLabel(pending(), "Moving…", "Move") }).
+			components.DialogPrimaryButton(func() string { return pendingLabel(pending(), "Moving…", "Move") }).
 				Key("mail-folder-move-submit").
 				Disabled(live(v, func() bool {
 					return v.folderMove.status != folderMutReady ||
