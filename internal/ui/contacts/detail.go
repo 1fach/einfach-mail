@@ -13,8 +13,10 @@ import (
 )
 
 const (
-	detailPadding   float32 = 40
-	detailMaxWidth  float32 = 640
+	detailPadding float32 = 40
+	// detailCardWidth is the widest the card of addresses grows to. The padding
+	// around it comes on top.
+	detailCardWidth float32 = 664
 	addressRowSize  float32 = 52
 	addressIconSize float32 = 18
 	copyButtonSize  float32 = 32
@@ -63,7 +65,7 @@ func (v *View) buildContact(id string) {
 
 	ui.Column().Key("contact-"+id).
 		Style(
-			s.Width(s.Fill), s.MaxWidth(detailMaxWidth),
+			s.Width(s.Fill), s.MaxWidth(detailCardWidth+2*detailPadding),
 			s.Padding(detailPadding), s.Gap(theme.SpaceXL), s.Align(s.Start),
 		).
 		Children(func() {
@@ -78,13 +80,15 @@ func (v *View) buildContact(id string) {
 }
 
 func (v *View) buildNewMailButton(address string) {
+	// The design pads the button by 16 inside its border, MyGo draws it outside.
 	components.PaneAction(components.PaneActionSpec{
 		ID:       "contact-new-mail",
+		Compact:  true,
 		Label:    components.Fixed(newMailLabel),
 		Icon:     icons.Compose,
 		Disabled: func() bool { return !v.canCompose() },
 		OnClick:  func() { v.compose(address) },
-	}).Tooltip(func() string {
+	}).Style(s.Padding(0, theme.SpaceL-1)).Tooltip(func() string {
 		if v.canCompose() {
 			return ""
 		}
