@@ -239,3 +239,22 @@ func TestAMoveThatStartedInTheMainReaderStillShowsItsCardWhileMailIsShown(t *tes
 		t.Errorf("the card does not say it: %q", h.tt.Texts())
 	}
 }
+
+func TestAMoveStartedInTheMainReaderThatEndsWhileMailIsHiddenLeavesNoCard(t *testing.T) {
+	h, _ := classifiedHarness(t)
+	gate := make(chan struct{})
+	h.provider.SetSenderOverrideFn = func(domainmail.SenderClassificationOverride) (domainmail.InferenceClassification, error) {
+		<-gate
+		return 0, errors.New("rule rejected")
+	}
+	h.view.commit(func() {
+		h.view.updateSelectedInferenceClassification(h.view.mainReader, domainmail.InferenceClassificationOther, true)
+	})
+	h.hide()
+	close(gate)
+	const failed = "Moved to Other, but the rule for future messages was not saved."
+	waitMailUntil(t, h.tt, func() bool { return h.view.classificationFeedback.message == failed }, "the failure kept as a notice")
+	if h.view.mainReader.detail.kind == detailClassificationCompleted {
+		t.Fatal("the failure went into a card nobody sees")
+	}
+}
