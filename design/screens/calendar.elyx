@@ -867,6 +867,7 @@ export calendarWorkspace = frame : shell.windowShell {
         }
 
         rangeTitle = text {
+          doc: "A range across months shortens them: Nov 30 – Dec 6, 2026. Across years both dates keep the year: Dec 28, 2026 – Jan 3, 2027.",
           fill: palette.colors.text-primary,
           contents: "January 11 – 15, 2027",
           font-size: typo.typeScale.body-large,
