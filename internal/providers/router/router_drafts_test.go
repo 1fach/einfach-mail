@@ -28,13 +28,13 @@ func TestRouter_ServerDraftsNeedTheirCapabilitiesBeforeDispatch(t *testing.T) {
 		if withFrom {
 			from = domainshared.Some(alias)
 		}
-		return applicationtest.Must(domainmail.NewDraftContent([]domainmail.Recipient{to}, nil, nil, "Subject", domainmail.NewPlainTextBody("body"), from))
+		return applicationtest.Must(domainmail.NewDraftContent([]domainmail.Recipient{to}, nil, nil, "Subject", domainmail.NewPlainOutgoingBody("body"), from))
 	}
 	draftFor := func(account domainshared.AccountID, withFrom bool) domainmail.VersionedServerDraft {
 		return applicationtest.ServerDraft(account, messageID, "v1", newContent(withFrom))
 	}
 	updateFor := func(account domainshared.AccountID, withFrom bool) domainmail.DraftUpdate {
-		changed := applicationtest.Must(domainmail.NewDraftContent([]domainmail.Recipient{to}, nil, nil, "Changed", domainmail.NewPlainTextBody("body"), newContent(withFrom).From()))
+		changed := applicationtest.Must(domainmail.NewDraftContent([]domainmail.Recipient{to}, nil, nil, "Changed", domainmail.NewPlainOutgoingBody("body"), newContent(withFrom).From()))
 		return applicationtest.Must(domainmail.NewDraftUpdate(draftFor(account, withFrom), changed))
 	}
 
@@ -153,4 +153,52 @@ func TestRouter_ServerDraftsNeedTheirCapabilitiesBeforeDispatch(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestRouter_HTMLDraftsNeedSendHTMLBeforeDispatch(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	accountID := applicationtest.AccountID("draft-acct")
+	to := applicationtest.Must(domainmail.ParseRecipient("bob@example.test"))
+	plain := applicationtest.Must(domainmail.NewDraftContent([]domainmail.Recipient{to}, nil, nil, "Subject",
+		domainmail.NewPlainOutgoingBody("body"), domainshared.None[domainmail.Recipient]()))
+	html := plain.WithBody(applicationtest.Must(domainmail.NewHTMLOutgoingBody("<p>body</p>", "body")))
+	held := applicationtest.ServerDraft(accountID, applicationtest.MessageID("draft-1"), "v1", plain)
+	calls := map[string]func(r *router.AccountProviderRouter) error{
+		"CreateServerDraft": func(r *router.AccountProviderRouter) error {
+			_, err := r.CreateServerDraft(ctx, accountID, domainmail.NewDraftOperationID(), html)
+			return err
+		},
+		"UpdateServerDraft": func(r *router.AccountProviderRouter) error {
+			_, err := r.UpdateServerDraft(ctx, accountID, applicationtest.Must(domainmail.NewDraftUpdate(held, html)))
+			return err
+		},
+	}
+	base := []domainaccount.MailAction{domainaccount.MailActionSaveDraft, domainaccount.MailActionSend}
+	for name, call := range calls {
+		for label, tc := range map[string]struct {
+			actions  []domainaccount.MailAction
+			wantErr  error
+			wantSent int
+		}{
+			"without SendHTML": {actions: base, wantErr: appshared.ErrUnsupportedOperation},
+			"with SendHTML":    {actions: append(base[:2:2], domainaccount.MailActionSendHTML), wantSent: 1},
+		} {
+			t.Run(name+"/"+label, func(t *testing.T) {
+				t.Parallel()
+				backend := newFakeBackend(appaccount.ProviderMicrosoftGraph, accountID,
+					domainaccount.NewCapabilities(domainaccount.NewMailCapabilities(tc.actions...), domainaccount.ViewOnlyCalendarCapabilities()))
+				r := router.NewAccountProviderRouter(backend, nil, true)
+				if _, err := r.ConnectAccount(ctx, appaccount.Microsoft365ConnectionRequest(), nil); err != nil {
+					t.Fatalf("ConnectAccount: %v", err)
+				}
+				if err := call(r); !errors.Is(err, tc.wantErr) || (tc.wantErr == nil && err != nil) {
+					t.Fatalf("error = %v, want %v", err, tc.wantErr)
+				}
+				if got := backend.MailProvider.Count(name); got != tc.wantSent {
+					t.Fatalf("backend saw %d calls, want %d", got, tc.wantSent)
+				}
+			})
+		}
+	}
 }

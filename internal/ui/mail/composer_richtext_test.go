@@ -117,18 +117,28 @@ func plainBodyLabelOf(mode composerMode) string {
 	return label
 }
 
-func TestBoundDraftStaysPlainTextWithoutASwitcher(t *testing.T) {
+func TestBoundDraftOpensInItsOwnFormat(t *testing.T) {
 	h, tt := newRichHarness(t, "")
-	content := draftContent(t, []string{"bob@example.test"}, "Plan", "Draft body")
-	draft := applicationtest.Must(domainmail.NewVersionedServerDraft(
-		h.accountID, applicationtest.MessageID("draft-1"), applicationtest.Must(domainmail.NewDraftVersion("v1")), content))
-	h.view.commit(func() { h.view.openBoundComposer(draft) })
+	plain := applicationtest.ServerDraft(h.accountID, applicationtest.MessageID("draft-1"), "v1",
+		draftContent(t, []string{"bob@example.test"}, "Plan", "Draft body"))
+	h.view.commit(func() { h.view.openBoundComposer(loadedFor(t, plain)) })
 	tt.Frame()
-	if h.view.composer == nil || !h.view.composer.bound {
-		t.Fatal("bound composer did not open")
+	cs := h.view.composer
+	if cs == nil || !cs.bound || cs.richMode || !tt.HasText("Rich text") {
+		t.Fatalf("a plain draft must open in Plain text with the switcher; texts=%q", tt.Texts())
 	}
-	if tt.HasText("Rich text") || h.view.composer.richMode {
-		t.Fatalf("a bound server draft offered Rich text; texts=%q", tt.Texts())
+	h.view.commit(h.view.closeComposer)
+
+	formatted := applicationtest.ServerDraft(h.accountID, applicationtest.MessageID("draft-2"), "v1",
+		draftContent(t, []string{"bob@example.test"}, "Plan", "").WithBody(richDraftBody(t, "<p><b>Bold</b> body</p>")))
+	h.view.commit(func() { h.view.openBoundComposer(loadedFor(t, formatted)) })
+	tt.Frame()
+	cs = h.view.composer
+	if cs == nil || !cs.richMode || cs.formatChoice.Peek() != formatRich {
+		t.Fatal("a formatted draft must open in Rich text")
+	}
+	if got := cs.richDoc.Text().PlainText(); got != "Bold body" || !cs.richDoc.Text().AttributesAt(0).Bold() {
+		t.Fatalf("rich editor holds %q, want the draft's bold text", got)
 	}
 }
 
@@ -370,30 +380,37 @@ func TestHasRichFormatting(t *testing.T) {
 	}
 }
 
-func TestSaveDraftIsOnlyForPlainText(t *testing.T) {
+func TestSaveDraftInRichTextSavesHTML(t *testing.T) {
 	h, tt := newRichHarness(t, "")
 	openComposer(t, h, tt, "New mail", composerNewMessage)
-	if !h.view.canSaveDraft() || tt.HasText(draftNote(false, true)) {
-		t.Fatal("Save draft must be available in Plain text mode")
-	}
 	cs := switchToRich(t, h, tt)
-	if h.view.canSaveDraft() {
-		t.Fatal("Save draft must be disabled in Rich text mode")
+	if !h.view.canSaveDraft() || tt.HasText(draftNote(false, true)) {
+		t.Fatalf("Save draft must be available in Rich text; texts=%q", tt.Texts())
 	}
-	if !tt.HasText("Save draft") || !tt.HasText(draftNote(false, true)) {
-		t.Fatalf("Save draft or its caption is missing in Rich text mode; texts=%q", tt.Texts())
-	}
-	before := countCalls(h, "CreateServerDraft")
+	cs.richDoc.SetText(richtext.NewText("Hello"))
+	cs.richDoc.SetSelection(0, 5)
+	cs.richDoc.ToggleBold()
 	h.view.commit(h.view.saveDraft)
-	if countCalls(h, "CreateServerDraft") != before || cs.inFlight {
-		t.Fatal("saveDraft ran in Rich text mode")
+	waitMailUntil(t, tt, func() bool { return cs.bound && !cs.inFlight }, "draft created")
+	created := h.provider.CreatedDrafts()
+	if len(created) != 1 || !created[0].Body().IsHTML() || created[0].Body().HTML() != "<p><b>Hello</b></p>" {
+		t.Fatalf("created drafts = %d, want one with the bold HTML", len(created))
 	}
-	if err := tt.Click("Plain text"); err != nil {
-		t.Fatal(err)
-	}
+}
+
+func TestRichTextDraftWithoutSendHTMLIsNotSaved(t *testing.T) {
+	h, tt := newRichHarness(t, "", domainaccount.MailActionSendHTML)
+	openComposer(t, h, tt, "New mail", composerNewMessage)
+	cs := h.view.composer
+	// Rich text cannot be chosen here. A composer already in it is held back.
+	h.view.commit(func() { cs.showRichText(richtext.NewText("Hello")) })
 	tt.Frame()
-	if !h.view.canSaveDraft() {
-		t.Fatal("Save draft did not return in Plain text mode")
+	if h.view.canSaveDraft() || !tt.HasText(draftNote(false, true)) {
+		t.Fatalf("Save draft must wait for Plain text; texts=%q", tt.Texts())
+	}
+	h.view.commit(h.view.saveDraft)
+	if countCalls(h, "CreateServerDraft") != 0 || cs.inFlight {
+		t.Fatal("saveDraft ran in Rich text without SendHTML")
 	}
 }
 
@@ -780,18 +797,27 @@ func TestClickingALinkWhileComposingOpensNothing(t *testing.T) {
 	}
 }
 
-func TestCheckDraftsLeavesRichModeForTheFoundDraft(t *testing.T) {
+// The message edited after its unknown save keeps the editor's text when Check
+// Drafts binds it, and the next save carries the edits.
+func TestCheckDraftsKeepsRichTextForTheFoundDraft(t *testing.T) {
 	h, tt := newSeededRichHarness(t, "", func(h *mailTestHarness) {
-		h.cache.SeedPendingDraftCreation(domainmail.NewPendingDraftCreation(
-			h.accountID, domainmail.NewDraftOperationID(), domainshared.None[string](), h.now))
+		h.provider.CreateServerDraftFn = func(domainmail.DraftOperationID, domainmail.DraftContent) (domainmail.VersionedServerDraft, error) {
+			return domainmail.VersionedServerDraft{}, appmail.ErrDraftSaveOutcomeUnknown
+		}
 	})
-	waitMailUntil(t, tt, func() bool { return h.view.pendingDraft != nil }, "creation marker loaded")
 	openComposer(t, h, tt, "New mail", composerNewMessage)
 	cs := h.view.composer
 	cs.to.Set("bob@example.test")
 	cs.subject.Set("Plan")
 	cs.body.Set("stale plain body")
 	switchToRich(t, h, tt)
+	cs.richDoc.SetText(richtext.NewText("Typed in rich text"))
+	tt.Frame()
+	if err := tt.Click("Save draft"); err != nil {
+		t.Fatalf("save draft: %v", err)
+	}
+	waitMailUntil(t, tt, func() bool { return h.view.pendingDraft != nil && !cs.inFlight }, "creation marker shown")
+
 	cs.richDoc.SetText(richtext.NewText("Edited in rich text"))
 	cs.richDoc.SetSelection(0, 6)
 	cs.richDoc.ToggleBold()
@@ -807,27 +833,16 @@ func TestCheckDraftsLeavesRichModeForTheFoundDraft(t *testing.T) {
 	waitMailUntil(t, tt, func() bool { return h.view.pendingDraft == nil && cs.bound }, "found draft bound")
 	tt.Frame()
 
-	if cs.richMode || cs.richDoc != nil || cs.formatChoice.Peek() != formatPlain {
-		t.Fatalf("a bound draft kept the rich editor: rich=%v doc=%v choice=%d", cs.richMode, cs.richDoc != nil, cs.formatChoice.Peek())
-	}
-	if cs.body.Peek() != "Edited in rich text" {
-		t.Fatalf("plain body = %q, want the text typed in rich mode", cs.body.Peek())
-	}
-	if _, ok := tt.AccessByRole(ui.RoleTextField, "Plain-text message"); !ok {
-		t.Errorf("the plain-text editor is not shown; texts=%q", tt.Texts())
-	}
-	for _, gone := range []string{"Bold", "Rich text", "Link"} {
-		if tt.HasText(gone) {
-			t.Errorf("%q is still shown after leaving rich mode", gone)
-		}
+	if !cs.richMode || cs.richDoc.Text().PlainText() != "Edited in rich text" {
+		t.Fatal("binding the found draft must keep the rich editor and its text")
 	}
 
 	if err := tt.Click("Save draft"); err != nil {
 		t.Fatalf("save draft: %v", err)
 	}
 	waitMailUntil(t, tt, func() bool { return len(h.provider.DraftUpdates()) == 1 }, "update of the found draft")
-	if got := h.provider.DraftUpdates()[0].Updated().Body().Value(); got != "Edited in rich text" {
-		t.Fatalf("saved body = %q, want the text typed in rich mode", got)
+	if got := h.provider.DraftUpdates()[0].Updated().Body(); !got.IsHTML() || got.HTML() != "<p><b>Edited</b> in rich text</p>" {
+		t.Fatalf("saved body = %q, want the HTML typed in rich mode", got.HTML())
 	}
 }
 
@@ -836,7 +851,9 @@ func TestFillFromDraftLeavesRichMode(t *testing.T) {
 	openComposer(t, h, tt, "New mail", composerNewMessage)
 	cs := switchToRich(t, h, tt)
 	cs.richDoc.SetText(richtext.NewText("rich text before the reload"))
-	h.view.commit(func() { cs.fillFromDraft(draftContent(t, []string{"bob@example.test"}, "Plan", "Reloaded body")) })
+	h.view.commit(func() {
+		cs.fillFromDraft(loadedFor(t, applicationtest.ServerDraft(h.accountID, applicationtest.MessageID("d1"), "v1", draftContent(t, []string{"bob@example.test"}, "Plan", "Reloaded body"))))
+	})
 	if cs.richMode || cs.richDoc != nil || cs.formatChoice.Peek() != formatPlain {
 		t.Fatalf("a reloaded draft kept the rich editor: rich=%v doc=%v choice=%d", cs.richMode, cs.richDoc != nil, cs.formatChoice.Peek())
 	}

@@ -827,6 +827,9 @@ func (r *AccountProviderRouter) CreateServerDraft(
 	if err != nil {
 		return domainmail.VersionedServerDraft{}, err
 	}
+	if err := r.requireOutgoingBody(ctx, accountID, content.Body()); err != nil {
+		return domainmail.VersionedServerDraft{}, err
+	}
 	return backend.CreateServerDraft(ctx, accountID, operationID, content)
 }
 
@@ -852,6 +855,9 @@ func (r *AccountProviderRouter) UpdateServerDraft(
 	}
 	backend, err := r.requireSendActions(ctx, accountID, domainaccount.MailActionSaveDraft, update.Updated().From())
 	if err != nil {
+		return domainmail.VersionedServerDraft{}, err
+	}
+	if err := r.requireOutgoingBody(ctx, accountID, update.Updated().Body()); err != nil {
 		return domainmail.VersionedServerDraft{}, err
 	}
 	return backend.UpdateServerDraft(ctx, accountID, update)

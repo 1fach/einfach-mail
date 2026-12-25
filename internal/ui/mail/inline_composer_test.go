@@ -157,31 +157,28 @@ func TestFooterNoteSaysWhatToChangeToSaveADraft(t *testing.T) {
 	h := newPopoutHarness(t)
 	cs := openInline(t, h)
 	note := func(attachments, rich bool) bool { return h.tt.HasText(draftNote(attachments, rich)) }
-	if note(true, false) || note(false, true) || note(true, true) {
+	noNote := func() bool { return !note(true, false) && !note(false, true) && !note(true, true) }
+	if !noNote() {
 		t.Fatal("a draft note shows although Save draft is available")
 	}
 	switchToRich(t, h.mailTestHarness, h.tt)
-	if !note(false, true) {
-		t.Fatalf("Rich text lacks its note; texts=%q", h.tt.Texts())
+	if !noNote() {
+		t.Fatalf("a draft note shows in Rich text, which drafts keep; texts=%q", h.tt.Texts())
 	}
-	if save, ok := h.tt.AccessByRole(ui.RoleButton, "Save draft"); !ok || !save.Disabled {
+	if save, ok := h.tt.AccessByRole(ui.RoleButton, "Save draft"); !ok || save.Disabled {
 		t.Errorf("Save draft in Rich text: found=%v disabled=%v", ok, save.Disabled)
 	}
 	h.view.commit(func() {
 		cs.attachments = []SelectedLocalFile{{Path: "/synthetic/a.txt", Name: "a.txt", ContentType: "text/plain", Size: 1}}
 	})
 	h.tt.Frame()
-	if !note(true, true) || note(false, true) {
-		t.Fatalf("Rich text with a file lacks the note for both; texts=%q", h.tt.Texts())
-	}
-	click(t, h.tt, "Plain text")
 	if !note(true, false) || note(true, true) {
-		t.Fatalf("a file in Plain text lacks its note; texts=%q", h.tt.Texts())
+		t.Fatalf("a file in Rich text lacks the attachments note; texts=%q", h.tt.Texts())
 	}
 	h.view.commit(func() { cs.attachments = nil })
 	h.tt.Frame()
-	if note(true, false) || note(false, true) || note(true, true) {
-		t.Fatal("a draft note stayed after both causes went")
+	if !noNote() {
+		t.Fatal("a draft note stayed after its cause went")
 	}
 }
 

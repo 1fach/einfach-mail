@@ -18,7 +18,7 @@ func draftContent(t *testing.T, to []string, subject, body string) mail.DraftCon
 	for _, address := range to {
 		list = append(list, recipient(t, address))
 	}
-	content, err := mail.NewDraftContent(list, nil, nil, subject, mail.NewPlainTextBody(body), shared.None[mail.Recipient]())
+	content, err := mail.NewDraftContent(list, nil, nil, subject, mail.NewPlainOutgoingBody(body), shared.None[mail.Recipient]())
 	if err != nil {
 		t.Fatalf("synthetic draft content: %v", err)
 	}
@@ -72,7 +72,7 @@ func TestNewDraftContentRules(t *testing.T) {
 		[]mail.Recipient{recipient(t, "a@example.test")},
 		nil,
 		"  Subject  ",
-		mail.NewPlainTextBody("body"),
+		mail.NewPlainOutgoingBody("body"),
 		shared.None[mail.Recipient](),
 	)
 	if err != nil {
@@ -107,7 +107,7 @@ func TestNewDraftContentRules(t *testing.T) {
 func TestNewDraftContentRejects(t *testing.T) {
 	t.Parallel()
 	for name, subject := range map[string]string{"line feed": "a\nb", "carriage return": "a\rb", "control": "a\x07b", "bad utf8": "a\xffb"} {
-		_, err := mail.NewDraftContent(nil, nil, nil, subject, mail.NewPlainTextBody(""), shared.None[mail.Recipient]())
+		_, err := mail.NewDraftContent(nil, nil, nil, subject, mail.NewPlainOutgoingBody(""), shared.None[mail.Recipient]())
 		if !errors.Is(err, mail.ErrInvalidDraftSubject) {
 			t.Errorf("%s: err = %v, want ErrInvalidDraftSubject", name, err)
 		}
@@ -119,10 +119,10 @@ func TestNewDraftContentRejects(t *testing.T) {
 		}
 		return list
 	}
-	if _, err := mail.NewDraftContent(many("t", 250), many("c", 150), many("b", 100), "", mail.NewPlainTextBody(""), shared.None[mail.Recipient]()); err != nil {
+	if _, err := mail.NewDraftContent(many("t", 250), many("c", 150), many("b", 100), "", mail.NewPlainOutgoingBody(""), shared.None[mail.Recipient]()); err != nil {
 		t.Errorf("exactly %d recipients were refused: %v", mail.MaxDraftRecipients, err)
 	}
-	if _, err := mail.NewDraftContent(many("t", 250), many("c", 150), many("b", 101), "", mail.NewPlainTextBody(""), shared.None[mail.Recipient]()); !errors.Is(err, mail.ErrTooManyDraftRecipients) {
+	if _, err := mail.NewDraftContent(many("t", 250), many("c", 150), many("b", 101), "", mail.NewPlainOutgoingBody(""), shared.None[mail.Recipient]()); !errors.Is(err, mail.ErrTooManyDraftRecipients) {
 		t.Errorf("err = %v, want ErrTooManyDraftRecipients across To, Cc and Bcc together", err)
 	}
 }
@@ -135,7 +135,7 @@ func TestDraftContentEqualComparesEveryPart(t *testing.T) {
 	}
 	alias := recipient(t, "alias@example.test")
 	build := func(to, cc, bcc []mail.Recipient, subject, body string, from shared.Option[mail.Recipient]) mail.DraftContent {
-		content, err := mail.NewDraftContent(to, cc, bcc, subject, mail.NewPlainTextBody(body), from)
+		content, err := mail.NewDraftContent(to, cc, bcc, subject, mail.NewPlainOutgoingBody(body), from)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -151,10 +151,33 @@ func TestDraftContentEqualComparesEveryPart(t *testing.T) {
 		"subject": build([]mail.Recipient{a}, nil, nil, "t", "b", none),
 		"body":    build([]mail.Recipient{a}, nil, nil, "s", "c", none),
 		"from":    build([]mail.Recipient{a}, nil, nil, "s", "b", shared.Some(alias)),
+		"format":  base.WithBody(htmlBody(t, "b", "b")),
 	} {
 		if base.Equal(other) {
 			t.Errorf("content differing in %s compares equal", name)
 		}
+	}
+}
+
+func htmlBody(t *testing.T, html, plain string) mail.OutgoingBody {
+	t.Helper()
+	body, err := mail.NewHTMLOutgoingBody(html, plain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return body
+}
+
+func TestDraftContentWithHTMLBodyKeepsTheRestAndComparesTheHTML(t *testing.T) {
+	t.Parallel()
+	base := draftContent(t, []string{"a@example.test"}, "s", "b")
+	html := htmlBody(t, "<p>b</p>", "b")
+	got := base.WithBody(html)
+	if got.Body() != html || got.Subject() != "s" || len(got.To()) != 1 {
+		t.Fatal("WithBody must replace the body and keep the rest")
+	}
+	if !got.Equal(base.WithBody(htmlBody(t, "<p>b</p>", "b"))) || got.Equal(base.WithBody(htmlBody(t, "<p><b>b</b></p>", "b"))) {
+		t.Error("Equal must compare the HTML")
 	}
 }
 
@@ -226,7 +249,7 @@ func TestServerDraftValuesHidePrivateText(t *testing.T) {
 	t.Parallel()
 	content, err := mail.NewDraftContent(
 		[]mail.Recipient{recipient(t, "private-to@example.test")}, nil, nil,
-		"Private subject text", mail.NewPlainTextBody("Private body text"),
+		"Private subject text", mail.NewPlainOutgoingBody("Private body text"),
 		shared.Some(recipient(t, "private-alias@example.test")),
 	)
 	if err != nil {

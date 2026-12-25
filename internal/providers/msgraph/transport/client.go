@@ -20,9 +20,15 @@ const (
 	DefaultRequestTimeout = 120 * time.Second
 	MaxActiveRequests     = 16
 
-	userAgentHeader            = "Einfach Mail/go"
-	preferImmutableID          = `IdType="ImmutableId"`
-	preferForwardSourceText    = `IdType="ImmutableId", outlook.body-content-type="text"`
+	userAgentHeader         = "Einfach Mail/go"
+	preferImmutableID       = `IdType="ImmutableId"`
+	preferForwardSourceText = `IdType="ImmutableId", outlook.body-content-type="text"`
+	// preferUnfilteredDraft asks for the stored HTML of a draft. By default
+	// Graph removes parts it deems unsafe before it answers, and a draft judged
+	// on that filtered copy could open for editing, then lose the removed parts
+	// on save. The draft's HTML is only parsed as data, never rendered,
+	// logged or cached.
+	preferUnfilteredDraft      = `IdType="ImmutableId", outlook.allow-unsafe-html`
 	contentTypeApplicationJSON = "application/json"
 )
 
@@ -897,10 +903,12 @@ func classifyPatchJSONResponse(
 
 func readPreferHeader(op ReadOperation) string {
 	switch op {
-	case ReadMessageBody, ReadCalendarEvent, ReadReplyContext, ReadServerDraft, ReadDraftByOperationID, ReadMessageAttachments:
+	case ReadMessageBody, ReadCalendarEvent, ReadReplyContext, ReadMessageAttachments:
 		// ReadSearchMessages is absent on purpose: Graph ignores the header on
 		// $search and returns REST ids, which the provider translates.
 		return preferImmutableID
+	case ReadServerDraft, ReadDraftByOperationID:
+		return preferUnfilteredDraft
 	case ReadForwardSource:
 		return preferForwardSourceText
 	default:
@@ -916,11 +924,12 @@ func postPreferHeader(op PostJSONOperation) string {
 		PostCalendarEventCreate,
 		PostReplyAllDraftCreate,
 		PostForwardDraftCreate,
-		PostServerDraftCreate,
 		PostAttachmentDraftCreate,
 		PostAttachmentCreate,
 		PostAttachmentUploadSession:
 		return preferImmutableID
+	case PostServerDraftCreate:
+		return preferUnfilteredDraft
 	default:
 		return ""
 	}
@@ -928,8 +937,10 @@ func postPreferHeader(op PostJSONOperation) string {
 
 func patchPreferHeader(op PatchOperation) string {
 	switch op {
-	case PatchMessageUpdate, PatchCalendarEventUpdate, PatchServerDraftUpdate:
+	case PatchMessageUpdate, PatchCalendarEventUpdate:
 		return preferImmutableID
+	case PatchServerDraftUpdate:
+		return preferUnfilteredDraft
 	default:
 		return ""
 	}

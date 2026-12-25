@@ -71,7 +71,7 @@ func newPaneWorkspace(t *testing.T, dest Destination, width, height float32) (*W
 	messages[draftsFolder] = []domainmail.Message{draft}
 	content := applicationtest.Must(domainmail.NewDraftContent(
 		[]domainmail.Recipient{applicationtest.Must(domainmail.ParseRecipient("bob@example.test"))}, nil, nil,
-		"Held draft", domainmail.NewPlainTextBody("Synthetic draft"), domainshared.None[domainmail.Recipient]()))
+		"Held draft", domainmail.NewPlainOutgoingBody("Synthetic draft"), domainshared.None[domainmail.Recipient]()))
 	release := make(chan struct{})
 	releaseDraft := sync.OnceFunc(func() { close(release) })
 	t.Cleanup(releaseDraft)

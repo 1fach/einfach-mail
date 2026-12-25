@@ -133,7 +133,7 @@ func draftContent(t *testing.T, subject, body string, to []string, bcc ...string
 	for _, address := range bcc {
 		bccList = append(bccList, mustRecipient(t, address))
 	}
-	content, err := domainmail.NewDraftContent(toList, nil, bccList, subject, domainmail.NewPlainTextBody(body), domainshared.None[domainmail.Recipient]())
+	content, err := domainmail.NewDraftContent(toList, nil, bccList, subject, domainmail.NewPlainOutgoingBody(body), domainshared.None[domainmail.Recipient]())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -293,19 +293,20 @@ func TestLoadServerDraftEnforcesTheEditableRules(t *testing.T) {
 		overrides map[string]string
 		want      error
 	}{
-		"editable text draft":        {nil, nil},
-		"empty html body":            {map[string]string{"body": `<t:Body BodyType="HTML"> </t:Body>`}, nil},
-		"html skeleton fails closed": {map[string]string{"body": `<t:Body BodyType="HTML"><![CDATA[<html><body> </body></html>]]></t:Body>`}, appmail.ErrDraftNotEditable},
-		"crlf body":                  {map[string]string{"body": "<t:Body BodyType=\"Text\">line one\r\nline two</t:Body>"}, nil},
-		"no subject":                 {map[string]string{"subject": ``}, nil},
-		"not a draft":                {map[string]string{"isdraft": `<t:IsDraft>false</t:IsDraft>`}, appmail.ErrDraftNotEditable},
-		"draft flag missing":         {map[string]string{"isdraft": ``}, appmail.ErrDraftNotEditable},
-		"draft flag invalid":         {map[string]string{"isdraft": `<t:IsDraft>maybe</t:IsDraft>`}, appmail.ErrDraftNotEditable},
-		"has attachments":            {map[string]string{"attachments": `<t:HasAttachments>true</t:HasAttachments>`}, appmail.ErrDraftNotEditable},
-		"attachments unknown":        {map[string]string{"attachments": ``}, appmail.ErrDraftNotEditable},
-		"html body":                  {map[string]string{"body": `<t:Body BodyType="HTML"><![CDATA[<p>Formatted</p>]]></t:Body>`}, appmail.ErrDraftNotEditable},
-		"meeting item":               {map[string]string{"class": `<t:ItemClass>IPM.Schedule.Meeting.Request</t:ItemClass>`}, appmail.ErrDraftNotEditable},
-		"unresolved EX":              {map[string]string{"to": `<t:ToRecipients>` + mailbox("/O=EX/CN=USER1", "EX") + `</t:ToRecipients>`}, appmail.ErrDraftNotEditable},
+		"editable text draft": {nil, nil},
+		"empty html body":     {map[string]string{"body": `<t:Body BodyType="HTML"> </t:Body>`}, nil},
+		"html skeleton":       {map[string]string{"body": `<t:Body BodyType="HTML"><![CDATA[<html><body> </body></html>]]></t:Body>`}, nil},
+		"truncated body":      {map[string]string{"body": `<t:Body BodyType="Text" IsTruncated="true">cut</t:Body>`}, appmail.ErrDraftNotEditable},
+		"crlf body":           {map[string]string{"body": "<t:Body BodyType=\"Text\">line one\r\nline two</t:Body>"}, nil},
+		"no subject":          {map[string]string{"subject": ``}, nil},
+		"not a draft":         {map[string]string{"isdraft": `<t:IsDraft>false</t:IsDraft>`}, appmail.ErrDraftNotEditable},
+		"draft flag missing":  {map[string]string{"isdraft": ``}, appmail.ErrDraftNotEditable},
+		"draft flag invalid":  {map[string]string{"isdraft": `<t:IsDraft>maybe</t:IsDraft>`}, appmail.ErrDraftNotEditable},
+		"has attachments":     {map[string]string{"attachments": `<t:HasAttachments>true</t:HasAttachments>`}, appmail.ErrDraftNotEditable},
+		"attachments unknown": {map[string]string{"attachments": ``}, appmail.ErrDraftNotEditable},
+		"html body":           {map[string]string{"body": `<t:Body BodyType="HTML"><![CDATA[<p>Formatted</p>]]></t:Body>`}, nil},
+		"meeting item":        {map[string]string{"class": `<t:ItemClass>IPM.Schedule.Meeting.Request</t:ItemClass>`}, appmail.ErrDraftNotEditable},
+		"unresolved EX":       {map[string]string{"to": `<t:ToRecipients>` + mailbox("/O=EX/CN=USER1", "EX") + `</t:ToRecipients>`}, appmail.ErrDraftNotEditable},
 		"EX routing with an SMTP-looking address": {map[string]string{"to": `<t:ToRecipients>` + mailbox("bob@example.test", "EX") + `</t:ToRecipients>`}, appmail.ErrDraftNotEditable},
 		"unparsable address":                      {map[string]string{"cc": `<t:CcRecipients>` + mailbox("not an address", "SMTP") + `</t:CcRecipients>`}, appmail.ErrDraftNotEditable},
 		"body missing":                            {map[string]string{"body": ``}, appshared.ErrInvalidResponse},
@@ -343,8 +344,11 @@ func TestLoadServerDraftEnforcesTheEditableRules(t *testing.T) {
 			if !strings.Contains(body, `<BodyType>Best</BodyType>`) || strings.Contains(body, `<BodyType>Text</BodyType>`) {
 				t.Errorf("GetItem must ask for BodyType Best and never Text:\n%s", body)
 			}
-			if name == "crlf body" && draft.Content().Body().Value() != "line one\nline two" {
-				t.Errorf("body = %q, want line endings normalized", draft.Content().Body().Value())
+			if name == "crlf body" && draft.Content().Body().PlainText() != "line one\nline two" {
+				t.Errorf("body = %q, want line endings normalized", draft.Content().Body().PlainText())
+			}
+			if name == "html body" && (!draft.Content().Body().IsHTML() || draft.Content().Body().HTML() != "<p>Formatted</p>") {
+				t.Errorf("body = %q, want the server's HTML unchanged for the application to check", draft.Content().Body().HTML())
 			}
 		})
 	}
@@ -682,9 +686,9 @@ func TestEWSDraftWritesClassifyPostDispatchUncertainThrottleAndConflictErrors(t 
 	}
 
 	type errCase struct {
-		name      string
-		respond   func(s *syntheticEWS, action string) (int, string)
-		check     func(t *testing.T, op opCase, err error)
+		name    string
+		respond func(s *syntheticEWS, action string) (int, string)
+		check   func(t *testing.T, op opCase, err error)
 	}
 	checkUnknown := func(t *testing.T, op opCase, err error) {
 		t.Helper()
@@ -713,14 +717,18 @@ func TestEWSDraftWritesClassifyPostDispatchUncertainThrottleAndConflictErrors(t 
 			check:   checkUnknown,
 		},
 		{
-			name:    "SOAP ErrorTimeoutExpired",
-			respond: func(s *syntheticEWS, _ string) (int, string) { return http.StatusInternalServerError, s.soapFault(wire.CodeTimeoutExpired) },
-			check:   checkUnknown,
+			name: "SOAP ErrorTimeoutExpired",
+			respond: func(s *syntheticEWS, _ string) (int, string) {
+				return http.StatusInternalServerError, s.soapFault(wire.CodeTimeoutExpired)
+			},
+			check: checkUnknown,
 		},
 		{
-			name:    "SOAP ErrorInternalServerError",
-			respond: func(s *syntheticEWS, action string) (int, string) { return http.StatusOK, s.envelope(errorMessage(action, wire.CodeInternalServerError)) },
-			check:   checkUnknown,
+			name: "SOAP ErrorInternalServerError",
+			respond: func(s *syntheticEWS, action string) (int, string) {
+				return http.StatusOK, s.envelope(errorMessage(action, wire.CodeInternalServerError))
+			},
+			check: checkUnknown,
 		},
 		{
 			name:    "HTTP 408",
@@ -743,18 +751,24 @@ func TestEWSDraftWritesClassifyPostDispatchUncertainThrottleAndConflictErrors(t 
 			check:   checkRateLimited,
 		},
 		{
-			name:    "SOAP ErrorServerBusy stays RateLimitedError",
-			respond: func(s *syntheticEWS, action string) (int, string) { return http.StatusOK, s.envelope(errorMessage(action, wire.CodeServerBusy)) },
-			check:   checkRateLimited,
+			name: "SOAP ErrorServerBusy stays RateLimitedError",
+			respond: func(s *syntheticEWS, action string) (int, string) {
+				return http.StatusOK, s.envelope(errorMessage(action, wire.CodeServerBusy))
+			},
+			check: checkRateLimited,
 		},
 		{
-			name:    "SOAP ErrorExceededConnectionCount stays RateLimitedError",
-			respond: func(s *syntheticEWS, action string) (int, string) { return http.StatusOK, s.envelope(errorMessage(action, wire.CodeExceededConnectionCount)) },
-			check:   checkRateLimited,
+			name: "SOAP ErrorExceededConnectionCount stays RateLimitedError",
+			respond: func(s *syntheticEWS, action string) (int, string) {
+				return http.StatusOK, s.envelope(errorMessage(action, wire.CodeExceededConnectionCount))
+			},
+			check: checkRateLimited,
 		},
 		{
-			name:    "SOAP ErrorInvalidChangeKey is conflict",
-			respond: func(s *syntheticEWS, action string) (int, string) { return http.StatusOK, s.envelope(errorMessage(action, "ErrorInvalidChangeKey")) },
+			name: "SOAP ErrorInvalidChangeKey is conflict",
+			respond: func(s *syntheticEWS, action string) (int, string) {
+				return http.StatusOK, s.envelope(errorMessage(action, "ErrorInvalidChangeKey"))
+			},
 			check: func(t *testing.T, op opCase, err error) {
 				t.Helper()
 				if !errors.Is(err, appmail.ErrDraftChanged) {
@@ -871,5 +885,59 @@ func TestEWSDraftWritesPreDispatchNetworkFailureMapsToServiceUnavailable(t *test
 				t.Fatalf("%s pre-dispatch network failure must not wrap %v: %v", name, run.unknown, err)
 			}
 		})
+	}
+}
+
+func TestHTMLDraftsWriteTheHTMLPartAndAnHTMLBody(t *testing.T) {
+	t.Parallel()
+	const fragment = "<p><b>Synthetic</b> body</p>"
+	var srv *syntheticEWS
+	prov, accountID, server, s := newDraftProvider(t, map[string]func(string) (int, string){
+		"CreateItem": func(string) (int, string) {
+			return http.StatusOK, srv.envelope(itemMessage("CreateItem", `<t:Message><t:ItemId Id="draft-1" ChangeKey="ck-1"/></t:Message>`))
+		},
+		"GetItem": func(string) (int, string) {
+			return http.StatusOK, srv.envelope(itemMessage("GetItem", draftItemXML(nil)))
+		},
+		"UpdateItem": func(string) (int, string) {
+			return http.StatusOK, srv.envelope(itemMessage("UpdateItem", `<t:Message><t:ItemId Id="draft-1" ChangeKey="ck-2"/></t:Message>`))
+		},
+	})
+	srv = s
+	html, err := domainmail.NewHTMLOutgoingBody(fragment, "Synthetic body")
+	if err != nil {
+		t.Fatal(err)
+	}
+	content := draftContent(t, "Synthetic subject", "", []string{"bob@example.test"}).WithBody(html)
+
+	if _, err := prov.CreateServerDraft(t.Context(), accountID, domainmail.NewDraftOperationID(), content); err != nil {
+		t.Fatalf("CreateServerDraft() error = %v", err)
+	}
+	mime, err := base64.StdEncoding.DecodeString(extractXMLText(server.last("CreateItem"), "MimeContent"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(mime), "multipart/alternative") ||
+		!strings.Contains(string(mime), base64.StdEncoding.EncodeToString([]byte("Synthetic body"))) {
+		t.Errorf("the MIME lacks the plain part:\n%s", mime)
+	}
+	htmlPart := regexp.MustCompile(`text/html; charset=utf-8\r?\nContent-Transfer-Encoding: base64\r?\n\r?\n([A-Za-z0-9+/=\r\n]+)`).FindSubmatch(mime)
+	if htmlPart == nil {
+		t.Fatalf("the MIME lacks the HTML part:\n%s", mime)
+	}
+	decoded, err := base64.StdEncoding.DecodeString(strings.NewReplacer("\r", "", "\n", "").Replace(string(htmlPart[1])))
+	if err != nil || !strings.Contains(string(decoded), "<body>"+fragment+"</body>") {
+		t.Errorf("the HTML part = %q, want the fragment in a document", decoded)
+	}
+
+	update, err := domainmail.NewDraftUpdate(heldDraft(t, accountID, "ck-1"), content)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := prov.UpdateServerDraft(t.Context(), accountID, update); err != nil {
+		t.Fatalf("UpdateServerDraft() error = %v", err)
+	}
+	if body := server.last("UpdateItem"); !strings.Contains(body, `<Body BodyType="HTML">&lt;p&gt;&lt;b&gt;Synthetic&lt;/b&gt; body&lt;/p&gt;</Body>`) {
+		t.Errorf("UpdateItem body lacks the HTML body\n%s", body)
 	}
 }

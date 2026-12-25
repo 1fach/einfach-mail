@@ -7,7 +7,7 @@ import (
 
 func TestUpdateDraftMessage_SetsChangedFieldsAndClearsEmptiedLists(t *testing.T) {
 	t.Parallel()
-	subject, body := "New subject", "New body"
+	subject, body := "New subject", Body{Type: "Text", Content: "New body"}
 	to := []Mailbox{{EmailAddress: "bob@example.test", RoutingType: "SMTP"}}
 	empty := []Mailbox{}
 	op, err := UpdateDraftMessage(ItemID{ID: "draft-1", ChangeKey: "ck-1"}, DraftPatch{Subject: &subject, Body: &body, To: &to, Cc: &empty})

@@ -18,6 +18,7 @@ import (
 
 // LoadServerDraft implements [appmail.MailProvider]. It reads the draft with BodyType "Best"
 // and refuses, with appmail.ErrDraftNotEditable, a draft whose server copy a save would damage.
+// An HTML body passes as the server sent it, for the application to check.
 func (p *Provider) LoadServerDraft(
 	ctx context.Context,
 	accountID domainshared.AccountID,
@@ -294,7 +295,7 @@ func decodeDraft(accountID domainshared.AccountID, it wire.Item) (readDraftResul
 	if !strings.EqualFold(strings.TrimSpace(it.ItemClass), "IPM.Note") {
 		return readDraftResult{}, errDraftNotEditable
 	}
-	text, ok := editableBodyText(it.Body)
+	body, ok := draftBody(it.Body)
 	if !ok {
 		return readDraftResult{}, errDraftNotEditable
 	}
@@ -310,7 +311,7 @@ func decodeDraft(accountID domainshared.AccountID, it wire.Item) (readDraftResul
 	if !ok {
 		return readDraftResult{}, errDraftNotEditable
 	}
-	content, err := domainmail.NewDraftContent(to, cc, bcc, it.Subject, domainmail.NewPlainTextBody(text), domainshared.None[domainmail.Recipient]())
+	content, err := domainmail.NewDraftContent(to, cc, bcc, it.Subject, body, domainshared.None[domainmail.Recipient]())
 	if err != nil {
 		return readDraftResult{}, errDraftNotEditable
 	}
@@ -333,16 +334,20 @@ func decodeDraft(accountID domainshared.AccountID, it wire.Item) (readDraftResul
 	return result, nil
 }
 
-// editableBodyText returns the body text of a plain-text body, or "" for an HTML body with no
-// content. A non-empty HTML body is refused so a save cannot strip its formatting.
-func editableBodyText(body *wire.Body) (string, bool) {
+// draftBody returns a text body, or an HTML body as the server sent it. A truncated body, or
+// an HTML body over the size bound, is refused, because a save would drop the rest.
+func draftBody(body *wire.Body) (domainmail.OutgoingBody, bool) {
+	if body.IsTruncated {
+		return domainmail.OutgoingBody{}, false
+	}
 	switch strings.ToLower(strings.TrimSpace(body.Type)) {
 	case "text":
-		return strings.ReplaceAll(body.Content, "\r\n", "\n"), true
+		return domainmail.NewPlainOutgoingBody(strings.ReplaceAll(body.Content, "\r\n", "\n")), true
 	case "html":
-		return "", strings.TrimSpace(body.Content) == ""
+		html, err := domainmail.NewHTMLOutgoingBody(body.Content, "")
+		return html, err == nil
 	default:
-		return "", false
+		return domainmail.OutgoingBody{}, false
 	}
 }
 
@@ -418,11 +423,13 @@ func confirmedDraft(
 
 func draftMIME(session *accountSession, content domainmail.DraftContent) []byte {
 	return buildComposeMIME(mimeComposeParams{
-		From:    session.settings.MailboxAddress(),
-		To:      recipientAddresses(content.To()),
-		Cc:      recipientAddresses(content.Cc()),
-		Subject: content.Subject(),
-		Body:    content.Body().Value(),
+		From:     session.settings.MailboxAddress(),
+		To:       recipientAddresses(content.To()),
+		Cc:       recipientAddresses(content.Cc()),
+		Subject:  content.Subject(),
+		Body:     content.Body().PlainText(),
+		HTMLBody: content.Body().HTML(),
+		IsHTML:   content.Body().IsHTML(),
 	}, nil)
 }
 
@@ -442,8 +449,11 @@ func draftPatch(source, updated domainmail.DraftContent) wire.DraftPatch {
 		subject := updated.Subject()
 		patch.Subject = &subject
 	}
-	if source.Body().Value() != updated.Body().Value() {
-		body := updated.Body().Value()
+	if source.Body() != updated.Body() {
+		body := wire.Body{Type: "Text", Content: updated.Body().PlainText()}
+		if updated.Body().IsHTML() {
+			body = wire.Body{Type: "HTML", Content: updated.Body().HTML()}
+		}
 		patch.Body = &body
 	}
 	changed := func(a, b []domainmail.Recipient) *[]wire.Mailbox {

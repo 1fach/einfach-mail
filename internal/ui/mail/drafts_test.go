@@ -50,7 +50,7 @@ func mustRecipients(t *testing.T, addresses ...string) []domainmail.Recipient {
 func draftContent(t *testing.T, to []string, subject, body string) domainmail.DraftContent {
 	t.Helper()
 	return applicationtest.Must(domainmail.NewDraftContent(
-		mustRecipients(t, to...), nil, nil, subject, domainmail.NewPlainTextBody(body), domainshared.None[domainmail.Recipient]()))
+		mustRecipients(t, to...), nil, nil, subject, domainmail.NewPlainOutgoingBody(body), domainshared.None[domainmail.Recipient]()))
 }
 
 func seedDraftMessage(h *mailTestHarness, idName, subject string, isDraft domainshared.Option[bool]) domainmail.Message {
@@ -344,7 +344,7 @@ func TestEditDraftLoadsFromServerAndRefusesNonEditable(t *testing.T) {
 	if h.view.composer != nil {
 		t.Fatal("no composer may open for a non-editable draft")
 	}
-	if !tt.HasText("This draft can't be edited here because it has attachments, rich formatting or other parts the app would lose. Open it in another mail app.") {
+	if !tt.HasText("This draft can't be edited here because it has attachments or formatting the app would lose. Open it in another mail app.") {
 		t.Fatalf("missing refusal copy; texts=%q", tt.Texts())
 	}
 	if len(h.provider.DraftUpdates()) != 0 {

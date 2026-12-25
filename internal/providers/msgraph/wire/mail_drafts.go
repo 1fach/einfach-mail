@@ -42,7 +42,8 @@ type decodedDraft struct {
 }
 
 // LoadServerDraft reads one draft for editing with a single safe GET. It returns
-// transport.ErrDraftNotEditable when the server copy holds more than the composer can show.
+// transport.ErrDraftNotEditable when the server copy holds more than the composer can show,
+// except for an HTML body, which the application checks.
 func (a *API) LoadServerDraft(
 	ctx context.Context,
 	accountID shared.AccountID,
@@ -271,9 +272,9 @@ func decodeDraftAnswer(raw []byte, accountID shared.AccountID) (decodedDraft, er
 }
 
 // decode applies the fail-closed editable-draft rules. It returns transport.ErrDraftNotEditable
-// for a message that is not known to be an attachment-free draft with a plain-text or empty
-// body and strictly valid addresses, and transport.ErrInvalidResponse for a record that lacks
-// a required field.
+// for a message that is not known to be an attachment-free draft with a text or HTML body and
+// strictly valid addresses, and transport.ErrInvalidResponse for a record that lacks a required
+// field. An HTML body passes as the server sent it, for the application to check.
 func (m wireServerDraft) decode(accountID shared.AccountID) (decodedDraft, error) {
 	if m.ID == nil || m.ChangeKey == nil || m.Body == nil || m.Body.ContentType == nil ||
 		m.To == nil || m.Cc == nil || m.Bcc == nil {
@@ -290,11 +291,11 @@ func (m wireServerDraft) decode(accountID shared.AccountID) (decodedDraft, error
 	if m.IsDraft == nil || !*m.IsDraft || m.HasAttachments == nil || *m.HasAttachments {
 		return decodedDraft{}, transport.ErrDraftNotEditable
 	}
-	text, ok := editableDraftText(m.Body)
+	body, ok := draftBody(m.Body)
 	if !ok {
 		return decodedDraft{}, transport.ErrDraftNotEditable
 	}
-	content, ok := m.content(text)
+	content, ok := m.content(body)
 	if !ok {
 		return decodedDraft{}, transport.ErrDraftNotEditable
 	}
@@ -314,24 +315,25 @@ func (m wireServerDraft) decode(accountID shared.AccountID) (decodedDraft, error
 	return read, nil
 }
 
-// editableDraftText returns the body text when the body is plain text or is HTML with no
-// content. Non-empty HTML is refused so a save cannot strip its formatting.
-func editableDraftText(body *wireBodyContent) (string, bool) {
-	text := ""
+// draftBody returns a text body, or an HTML body as the server sent it. An HTML body over
+// the size bound is refused.
+func draftBody(body *wireBodyContent) (mail.OutgoingBody, bool) {
+	content := ""
 	if body.Content != nil {
-		text = *body.Content
+		content = *body.Content
 	}
 	switch strings.ToLower(*body.ContentType) {
 	case "text":
-		return text, true
+		return mail.NewPlainOutgoingBody(content), true
 	case "html":
-		return "", strings.TrimSpace(text) == ""
+		html, err := mail.NewHTMLOutgoingBody(content, "")
+		return html, err == nil
 	default:
-		return "", false
+		return mail.OutgoingBody{}, false
 	}
 }
 
-func (m wireServerDraft) content(text string) (mail.DraftContent, bool) {
+func (m wireServerDraft) content(body mail.OutgoingBody) (mail.DraftContent, bool) {
 	to, ok := strictRecipients(m.To)
 	if !ok {
 		return mail.DraftContent{}, false
@@ -356,7 +358,7 @@ func (m wireServerDraft) content(text string) (mail.DraftContent, bool) {
 	if m.Subject != nil {
 		subject = *m.Subject
 	}
-	content, err := mail.NewDraftContent(to, cc, bcc, subject, mail.NewPlainTextBody(text), from)
+	content, err := mail.NewDraftContent(to, cc, bcc, subject, body, from)
 	return content, err == nil
 }
 
@@ -378,11 +380,10 @@ func strictRecipients(list []WireRecipient) ([]mail.Recipient, bool) {
 }
 
 // sameDraftContent compares what the server echoed with what was sent. Addresses compare
-// ignoring case and the body ignoring line-ending style, which servers may normalize. A
-// draft sent without a From address matches whichever From the server chose.
+// ignoring case. A draft sent without a From address matches whichever From the server
+// chose. The application compares the body, because the server wraps HTML.
 func sameDraftContent(got, want mail.DraftContent) bool {
 	if got.Subject() != want.Subject() ||
-		normalizeLineEndings(got.Body().Value()) != normalizeLineEndings(want.Body().Value()) ||
 		!sameAddressList(got.To(), want.To()) ||
 		!sameAddressList(got.Cc(), want.Cc()) ||
 		!sameAddressList(got.Bcc(), want.Bcc()) {
@@ -408,13 +409,16 @@ func sameAddressList(got, want []mail.Recipient) bool {
 	return true
 }
 
-func normalizeLineEndings(text string) string {
-	return strings.ReplaceAll(text, "\r\n", "\n")
-}
-
 type wireDraftBody struct {
 	ContentType string `json:"contentType"`
 	Content     string `json:"content"`
+}
+
+func newWireDraftBody(body mail.OutgoingBody) wireDraftBody {
+	if body.IsHTML() {
+		return wireDraftBody{ContentType: "HTML", Content: body.HTML()}
+	}
+	return wireDraftBody{ContentType: "Text", Content: body.PlainText()}
 }
 
 func encodeServerDraftCreate(operationID mail.DraftOperationID, content mail.DraftContent) ([]byte, error) {
@@ -428,7 +432,7 @@ func encodeServerDraftCreate(operationID mail.DraftOperationID, content mail.Dra
 		ExtendedProps []wireDraftProperty `json:"singleValueExtendedProperties"`
 	}{
 		Subject:       content.Subject(),
-		Body:          wireDraftBody{ContentType: "Text", Content: content.Body().Value()},
+		Body:          newWireDraftBody(content.Body()),
 		To:            wireSendRecipients(content.To()),
 		Cc:            wireSendRecipients(content.Cc()),
 		Bcc:           wireSendRecipients(content.Bcc()),
@@ -448,8 +452,8 @@ func encodeServerDraftPatch(source, updated mail.DraftContent) ([]byte, bool, er
 	if source.Subject() != updated.Subject() {
 		fields["subject"] = updated.Subject()
 	}
-	if source.Body().Value() != updated.Body().Value() {
-		fields["body"] = wireDraftBody{ContentType: "Text", Content: updated.Body().Value()}
+	if source.Body() != updated.Body() {
+		fields["body"] = newWireDraftBody(updated.Body())
 	}
 	if !sameRecipientList(source.To(), updated.To()) {
 		fields["toRecipients"] = wireSendRecipients(updated.To())

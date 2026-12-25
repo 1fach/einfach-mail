@@ -252,7 +252,7 @@ func TestPopOutFocusFollowsWhetherToIsFilled(t *testing.T) {
 func TestSavedDraftWithToFilledStillFocusesTo(t *testing.T) {
 	h := newPopoutHarness(t)
 	draft := newOpenedDraft(t, h)
-	h.view.commit(func() { h.view.openBoundComposer(draft) })
+	h.view.commit(func() { h.view.openBoundComposer(loadedFor(t, draft)) })
 	clearPendingSend(h.view)
 	h.tt.Frame()
 	if got := h.view.composer.to.Peek(); got == "" {

@@ -9,6 +9,7 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/richtext"
 
 	appmail "einfach-mail/internal/application/mail"
 	appshared "einfach-mail/internal/application/shared"
@@ -97,6 +98,7 @@ func (v *View) openEditDraft(pane *readerPane) {
 	folder, id := msg.Folder(), msg.ID()
 	go func() {
 		draft, err := workflow.LoadServerDraft(ctx, folder, id)
+		loaded := newLoadedDraft(draft)
 		v.postUI(func() {
 			v.draftBusy = false
 			if err != nil {
@@ -104,7 +106,7 @@ func (v *View) openEditDraft(pane *readerPane) {
 				return
 			}
 			if v.composer == nil {
-				v.openBoundComposer(draft)
+				v.openBoundComposer(loaded)
 			}
 		})
 	}()
@@ -112,33 +114,56 @@ func (v *View) openEditDraft(pane *readerPane) {
 
 func draftLoadMessage(err error) string {
 	if errors.Is(err, appmail.ErrDraftNotEditable) {
-		return "This draft can't be edited here because it has attachments, rich formatting or other parts the app would lose. Open it in another mail app."
+		return "This draft can't be edited here because it has attachments or formatting the app would lose. Open it in another mail app."
 	}
 	return draftErrorMessage(err, "The draft could not be opened. Check your connection and try again.")
 }
 
-func (v *View) openBoundComposer(draft domainmail.VersionedServerDraft) {
+// loadedDraft is a server draft ready for the composer. newLoadedDraft builds
+// the editor's text from the paragraphs the workflow read, off the UI thread,
+// so a large draft does not stall the window.
+type loadedDraft struct {
+	draft  domainmail.VersionedServerDraft
+	rich   richtext.Text
+	isRich bool
+}
+
+func newLoadedDraft(draft appmail.EditableDraft) loadedDraft {
+	loaded := loadedDraft{draft: draft.VersionedServerDraft}
+	if draft.Rich != nil {
+		loaded.rich, loaded.isRich = draftEditorText(draft.Rich), true
+	}
+	return loaded
+}
+
+func (v *View) openBoundComposer(loaded loadedDraft) {
 	cs := newComposerState(composerNewMessage, v.nextComposerSession())
-	cs.bindDraft(draft)
-	cs.fillFromDraft(draft.Content())
+	cs.bindDraft(loaded.draft)
+	cs.fillFromDraft(loaded)
 	v.openComposerState(cs)
-	cs.chooseSenderOf(draft.Content())
+	cs.chooseSenderOf(loaded.draft.Content())
 }
 
 // bindDraft makes a later save update the server draft and a send send it.
 func (cs *composerState) bindDraft(draft domainmail.VersionedServerDraft) {
-	cs.leaveRichMode()
 	cs.draft = draft
 	cs.bound = true
 }
 
-func (cs *composerState) fillFromDraft(content domainmail.DraftContent) {
-	cs.leaveRichMode()
+// fillFromDraft shows a formatted draft in Rich text and any other in Plain
+// text.
+func (cs *composerState) fillFromDraft(loaded loadedDraft) {
+	content := loaded.draft.Content()
 	cs.to.Set(joinRecipients(content.To()))
 	cs.cc.Set(joinRecipients(content.Cc()))
 	cs.bcc.Set(joinRecipients(content.Bcc()))
 	cs.subject.Set(content.Subject())
-	cs.body.Set(content.Body().Value())
+	if !loaded.isRich {
+		cs.leaveRichMode()
+		cs.body.Set(content.Body().PlainText())
+		return
+	}
+	cs.showRichText(loaded.rich)
 }
 
 func (cs *composerState) chooseSenderOf(content domainmail.DraftContent) {
@@ -189,7 +214,11 @@ func (cs *composerState) draftContentFromForm() (domainmail.DraftContent, string
 	if err != nil {
 		return domainmail.DraftContent{}, "Enter valid Bcc email addresses or leave Bcc empty."
 	}
-	content, err := domainmail.NewDraftContent(to, cc, bcc, cs.subject.Peek(), domainmail.NewPlainTextBody(cs.body.Peek()), cs.draftFrom())
+	body, msg := cs.draftBody()
+	if msg != "" {
+		return domainmail.DraftContent{}, msg
+	}
+	content, err := domainmail.NewDraftContent(to, cc, bcc, cs.subject.Peek(), body, cs.draftFrom())
 	switch {
 	case errors.Is(err, domainmail.ErrInvalidDraftSubject):
 		return domainmail.DraftContent{}, "Keep the subject on one line."
@@ -201,6 +230,28 @@ func (cs *composerState) draftContentFromForm() (domainmail.DraftContent, string
 	return content, ""
 }
 
+// draftBody is the plain text, or the rich text as a draft keeps it. It refuses
+// rich text that a draft would not keep in full.
+func (cs *composerState) draftBody() (domainmail.OutgoingBody, string) {
+	if !cs.richMode {
+		return domainmail.NewPlainOutgoingBody(cs.body.Peek()), ""
+	}
+	paragraphs, ok := draftRichParagraphs(cs.richDoc.Text())
+	if !ok {
+		return domainmail.OutgoingBody{}, "Drafts can't keep images, checklists, tables, colors or alignment. Remove them to save."
+	}
+	body, err := appmail.NewRichDraftBody(paragraphs)
+	switch {
+	case errors.Is(err, appmail.ErrRichTextLink):
+		return domainmail.OutgoingBody{}, "Links must start with https:// or mailto:."
+	case errors.Is(err, domainmail.ErrOutgoingBodyTooLarge):
+		return domainmail.OutgoingBody{}, "The draft is too large to save as rich text. Shorten it or switch to plain text."
+	case err != nil:
+		return domainmail.OutgoingBody{}, "Drafts can't keep some of this text. Remove tabs and special characters to save."
+	}
+	return body, ""
+}
+
 func parseOptionalRecipients(raw string) ([]domainmail.Recipient, error) {
 	if strings.TrimSpace(strings.NewReplacer(",", "", ";", "").Replace(raw)) == "" {
 		return nil, nil
@@ -208,14 +259,22 @@ func parseOptionalRecipients(raw string) ([]domainmail.Recipient, error) {
 	return parseRecipientList(raw)
 }
 
-// canSaveDraft is false in Rich text, since a server draft is plain text, and
-// while a draft that may exist has an unresolved creation marker.
+// canSaveDraft is false with attachments, in Rich text on an account that
+// cannot save HTML drafts, and while a draft that may exist has an unresolved
+// creation marker.
 func (v *View) canSaveDraft() bool {
 	cs := v.composer
-	if cs == nil || cs.mode != composerNewMessage || cs.richMode || len(cs.attachments) > 0 || !v.draftWritesSupported() || !v.canComposerSend() {
+	if cs == nil || cs.mode != composerNewMessage || v.richDraftBlocked(cs) || len(cs.attachments) > 0 ||
+		!v.draftWritesSupported() || !v.canComposerSend() {
 		return false
 	}
 	return cs.bound || v.pendingDraft == nil
+}
+
+// richDraftBlocked is true in Rich text on an account that cannot save HTML
+// drafts.
+func (v *View) richDraftBlocked(cs *composerState) bool {
+	return cs.richMode && !v.mailCaps().Supports(domainaccount.MailActionSendHTML)
 }
 
 func (v *View) canDiscardDraft() bool {
@@ -227,6 +286,9 @@ type draftWrite struct {
 	ok       bool
 	cacheErr error
 	err      error
+	// attempt is the marker an unknown create left. The workflow allows one
+	// marker at a time, so it is this save's own.
+	attempt domainshared.Option[domainmail.DraftOperationID]
 }
 
 // saveDraft sends one request and never repeats it: an uncertain create leaves
@@ -268,6 +330,9 @@ func (v *View) saveDraft() {
 			res = draftWrite{draft: out.Draft, ok: err == nil, cacheErr: out.MarkerErr, err: err}
 		}
 		pending, pendingErr := loadPendingDraft(ctx, workflow)
+		if !bound && errors.Is(res.err, appmail.ErrDraftSaveOutcomeUnknown) && pending != nil {
+			res.attempt = domainshared.Some(pending.OperationID())
+		}
 		v.postUI(func() {
 			v.applyPendingDraft(pending, pendingErr)
 			v.finishDraftWrite(cs, res)
@@ -285,6 +350,7 @@ func (v *View) finishDraftWrite(cs *composerState, res draftWrite) {
 		return
 	}
 	cs.status, cs.statusErr = draftFailureStatus(res.err), res.err
+	cs.createAttempt = res.attempt
 }
 
 func draftFailureStatus(err error) composerStatus {
@@ -413,6 +479,7 @@ func (v *View) reloadDraft() {
 	workflow, ctx := v.workflow, v.rootCtx
 	go func() {
 		draft, err := workflow.ReloadServerDraft(ctx, id)
+		loaded := newLoadedDraft(draft)
 		v.postUI(func() {
 			cs.inFlight = false
 			cs.statusErr = nil
@@ -420,9 +487,9 @@ func (v *View) reloadDraft() {
 				cs.status, cs.statusErr = composerDraftFailed, err
 				return
 			}
-			cs.bindDraft(draft)
-			cs.fillFromDraft(draft.Content())
-			cs.chooseSenderOf(draft.Content())
+			cs.fillFromDraft(loaded)
+			cs.bindDraft(loaded.draft)
+			cs.chooseSenderOf(loaded.draft.Content())
 			cs.status = composerDraftReloaded
 		})
 	}()
@@ -498,19 +565,23 @@ func (v *View) recoverPendingDraft() {
 	workflow, ctx := v.workflow, v.rootCtx
 	go func() {
 		recovery, err := workflow.RecoverPendingDraftCreation(ctx, operationID)
+		loaded := newLoadedDraft(recovery.Draft)
 		pending, pendingErr := loadPendingDraft(ctx, workflow)
 		v.postUI(func() {
 			v.draftBusy = false
 			v.applyPendingDraft(pending, pendingErr)
-			v.finishRecovery(recovery, err)
+			v.finishRecovery(operationID, recovery, loaded, err)
 		})
 	}()
 }
 
 // finishRecovery binds a found draft to the composer that tried to create it,
-// so the next save updates it in place.
-func (v *View) finishRecovery(recovery appmail.DraftRecovery, err error) {
+// so the next save updates it in place. Another open message is left alone,
+// because binding it would let its next save overwrite the found draft. With no
+// message open, the found draft opens.
+func (v *View) finishRecovery(operationID domainmail.DraftOperationID, recovery appmail.DraftRecovery, loaded loadedDraft, err error) {
 	cs := v.composer
+	made := cs != nil && cs.madeCreate(operationID)
 	retryNote := ""
 	if err == nil && recovery.MarkerErr != nil {
 		retryNote = " It will be checked again."
@@ -524,21 +595,27 @@ func (v *View) finishRecovery(recovery appmail.DraftRecovery, err error) {
 			alert: true,
 		}
 	case recovery.Kind == appmail.DraftRecoveryFound && cs == nil:
-		v.openBoundComposer(recovery.Draft)
+		v.openBoundComposer(loaded)
 		v.composer.serverDirty = true
 		v.composer.status, v.composer.statusCacheErr = composerDraftSaved, recovery.MarkerErr
-	case recovery.Kind == appmail.DraftRecoveryFound && !cs.bound:
-		cs.bindDraft(recovery.Draft)
+	case recovery.Kind == appmail.DraftRecoveryFound && made:
+		cs.bindDraft(loaded.draft)
 		cs.serverDirty = true
 		cs.status, cs.statusCacheErr = composerDraftSaved, recovery.MarkerErr
 	case recovery.Kind == appmail.DraftRecoveryFound:
 		v.draftNotice = draftNotice{msg: "The draft was found in Drafts. Sync mail to list it." + retryNote, tone: theme.ToneSuccess}
 	default:
-		if cs != nil && !cs.bound {
+		if made {
 			cs.status = composerDraftNotCreated
 		}
 		v.draftNotice = draftNotice{msg: "No draft was created. You can save it again." + retryNote, tone: theme.ToneInfo}
 	}
+}
+
+// madeCreate reports whether this message made the create of operationID.
+func (cs *composerState) madeCreate(operationID domainmail.DraftOperationID) bool {
+	attempt, ok := cs.createAttempt.Get()
+	return ok && attempt == operationID
 }
 
 // dismissPendingDraft drops the marker on the user's word that they checked
