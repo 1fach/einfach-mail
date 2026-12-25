@@ -339,6 +339,8 @@ func sendErrorMessage(err error) string {
 		return "Your sign-in needs attention. Open Accounts in Settings and reconnect."
 	case errors.Is(err, appshared.ErrAccountMismatch):
 		return "The active account changed. Open Accounts in Settings before sending."
+	case errors.Is(err, appmail.ErrReplyQuoteUnavailable):
+		return "The original could not be read. Nothing was sent."
 	case errors.Is(err, appmail.ErrSendPermissionRequired), errors.Is(err, appshared.ErrAccessDenied):
 		return "The mail service denied send permission."
 	case errors.Is(err, appshared.ErrUnsupportedOperation):

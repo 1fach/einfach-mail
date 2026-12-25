@@ -97,6 +97,9 @@ var (
 	// ErrWellKnownFolderUnavailable is returned inside a *WellKnownFolderError.
 	ErrWellKnownFolderUnavailable = errors.New("the requested well-known folder is unavailable")
 	ErrReplySourceNotCached       = errors.New("the reply source is no longer available in the local mail cache")
+	// ErrReplyQuoteUnavailable means the original could not be read to quote it. It
+	// wraps the cause and is returned before any reservation, marker or write.
+	ErrReplyQuoteUnavailable = errors.New("the original message could not be read to quote it")
 )
 
 // WellKnownFolderError unwraps to ErrAlreadyInWellKnownFolder or
