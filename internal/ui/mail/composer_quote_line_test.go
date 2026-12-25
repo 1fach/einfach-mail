@@ -346,3 +346,35 @@ func waitFor(t *testing.T, cond func() bool, desc string) {
 	}
 	t.Fatalf("timed out waiting for %s", desc)
 }
+
+// In the compact pane the line still fits the composer on one line.
+func TestTheLineFitsTheCompactComposerOnOneLine(t *testing.T) {
+	for _, tc := range quotedActions {
+		for _, text := range []struct{ original, line string }{
+			{"Hello first", replyQuoteAddedText},
+			{longOriginal, replyQuoteShortenedText},
+		} {
+			t.Run(tc.action+"/"+text.line, func(t *testing.T) {
+				h := newQuoteHarness(t, text.original)
+				h.tt.Resize(480, 720)
+				h.tt.Frame()
+				openQuoted(t, h, tc.action, tc.mode)
+
+				composer, ok := h.tt.AccessByRole(ui.RoleGroup, "Composer")
+				if !ok {
+					t.Fatal("no composer")
+				}
+				line, found := h.tt.Find(text.line)
+				if !found {
+					t.Fatalf("the line is not on screen; texts=%q", h.tt.Texts())
+				}
+				if line.X < composer.Bounds.X || line.X+line.W > composer.Bounds.X+composer.Bounds.W {
+					t.Errorf("the line %v runs out of the composer %v", line, composer.Bounds)
+				}
+				if line.H > 20 {
+					t.Errorf("the line wraps: height %v", line.H)
+				}
+			})
+		}
+	}
+}
