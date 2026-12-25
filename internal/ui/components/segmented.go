@@ -167,8 +167,10 @@ func raisedShadow(p theme.Palette) s.Attr {
 	)
 }
 
+// chosenLabel marks the chosen segment. It paints under its siblings, so the
+// thumb inside it passes below their labels as it moves, whichever way.
 func chosenLabel(p theme.Palette) s.Attr {
-	return s.Of(s.TextColor(p.Text), s.FontWeight(s.Semibold))
+	return s.Of(s.TextColor(p.Text), s.FontWeight(s.Semibold), s.ZIndex(-1))
 }
 
 // raisedThumb is the pill behind the chosen label. It fills its segment, goes

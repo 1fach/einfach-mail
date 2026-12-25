@@ -1,6 +1,7 @@
 package components
 
 import (
+	"image"
 	"image/color"
 	"testing"
 
@@ -190,5 +191,61 @@ func TestPillSegmentedSlidesInAPaneBesideASidebar(t *testing.T) {
 	left, _ := thumbSpan(t, tt, a)
 	if left <= first.X+1 || left >= second.X-1 {
 		t.Errorf("halfway, the thumb starts at %v, want between %v and %v", left, first.X, second.X)
+	}
+}
+
+// inkIn counts the pixels of a segment's label: those in its middle that are
+// neither the track's color nor the thumb's.
+func inkIn(img *image.RGBA, r ui.Rect, a appearance) int {
+	p := a.palette()
+	far := func(got color.RGBA, bg s.Color) bool {
+		d := func(x, y uint8) bool { return x-y > 40 || y-x > 40 }
+		return d(got.R, bg.R) || d(got.G, bg.G) || d(got.B, bg.B)
+	}
+	n := 0
+	for y := int(r.Y + r.H/4); y < int(r.Y+3*r.H/4); y++ {
+		for x := int(r.X + r.W/4); x < int(r.X+3*r.W/4); x++ {
+			if got := img.RGBAAt(x, y); far(got, p.SegmentThumb) && far(got, p.Active) {
+				n++
+			}
+		}
+	}
+	return n
+}
+
+// The thumb is below every label for the whole move, so a label it passes stays
+// drawn: the one it leaves, the ones it crosses and the one it comes to. A label
+// over the thumb has fewer pixels than over the track, but never nearly none.
+func TestPillSegmentedThumbPassesUnderTheLabelsItCrosses(t *testing.T) {
+	for _, move := range []struct{ name, from, to string }{
+		{"right", "Plain text", "Markdown"},
+		{"left", "Markdown", "Plain text"},
+	} {
+		forEachAppearance(t, func(t *testing.T, a appearance) {
+			app := &segmentedApp{}
+			if move.from == "Markdown" {
+				app.selected = 2
+			}
+			tt := newTester(t, app.view, 500, 200, a.options())
+			labels := []string{"Plain text", "Rich text", "Markdown"}
+			rest := map[string]int{}
+			for _, name := range labels {
+				rest[name] = inkIn(tt.Image(), radio(t, tt, name).Bounds, a)
+				if rest[name] == 0 {
+					t.Fatalf("%s shows no label at rest, so the test cannot tell it is covered", name)
+				}
+			}
+			if err := tt.Click(move.to); err != nil {
+				t.Fatal(err)
+			}
+			for step := 0; step < 12; step++ {
+				for _, name := range labels {
+					if got := inkIn(tt.Image(), radio(t, tt, name).Bounds, a); got < rest[name]/4 {
+						t.Errorf("moving %s, %q shows %d label pixels %d steps in, from %d at rest", move.name, name, got, step+1, rest[name])
+					}
+				}
+				tt.Advance(theme.MotionMove.Duration / 12)
+			}
+		})
 	}
 }
