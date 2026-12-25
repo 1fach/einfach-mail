@@ -255,15 +255,18 @@ var senderRejectionCodes = []string{
 }
 
 // sendBlockCodes are the error codes that mean the service blocks this account from sending.
-// ErrorAccountDisabled, ErrorQuotaExceeded and ErrorSubmissionQuotaExceeded are in the
-// Exchange Web Services response code reference. ErrorAccountSuspend is only known from
-// reports of Outlook.com refusing a send with 403.
+// ErrorAccountDisabled and ErrorSubmissionQuotaExceeded are in the Exchange Web Services
+// response code reference. ErrorAccountSuspend is only known from reports of Outlook.com
+// refusing a send with 403.
 var sendBlockCodes = []string{
 	"ErrorAccountSuspend",
 	"ErrorAccountDisabled",
-	"ErrorQuotaExceeded",
 	"ErrorSubmissionQuotaExceeded",
 }
+
+// mailboxFullCode is in the Exchange Web Services response code reference as the mailbox
+// quota being exceeded.
+const mailboxFullCode = "ErrorQuotaExceeded"
 
 // sendPermissionCodes are the error codes that mean the signed-in account lacks the right
 // to send. ErrorAccessDenied is in the Exchange Web Services response code reference.
@@ -280,9 +283,10 @@ func hasCode(codes []string, code string) bool {
 // classifySendDenial classifies a client-error response to a request that sends or prepares
 // a message by the Graph error code alone. The message text is never read into the result.
 // A refused sender is ErrSenderRejected and a blocked account is ErrSendBlocked, whatever the
-// status. A 403 is ErrAccessDenied only for a known permission code. Any other 403, and one
-// whose body cannot be read or does not validate, is ErrSendRefused, because the reason is
-// not known. A client error with another status is the given rejection.
+// status, and a full mailbox is ErrMailboxFull. A 403 is ErrAccessDenied only for a known
+// permission code. Any other 403, and one whose body cannot be read or does not validate, is
+// ErrSendRefused, because the reason is not known. A client error with another status is the
+// given rejection.
 func classifySendDenial(resp *http.Response, maxBytes int64, rejection error) error {
 	var code string
 	if body, err := readLimitedBody(resp, min(maxBytes, MaxErrorBodyBytes)); err == nil {
@@ -293,6 +297,8 @@ func classifySendDenial(resp *http.Response, maxBytes int64, rejection error) er
 		return ErrSenderRejected
 	case hasCode(sendBlockCodes, code):
 		return ErrSendBlocked
+	case strings.EqualFold(code, mailboxFullCode):
+		return ErrMailboxFull
 	case resp.StatusCode != http.StatusForbidden:
 		return rejection
 	case hasCode(sendPermissionCodes, code):

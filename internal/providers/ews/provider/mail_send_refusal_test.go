@@ -50,7 +50,7 @@ func TestMailSend_RefusalMeansTheSameInEveryPath(t *testing.T) {
 		{"send as denied", byCode("ErrorSendAsDenied"), appmail.ErrSendPermissionRequired, []error{appmail.ErrSendBlocked, appmail.ErrSendRefused}},
 		{"insufficient privilege", byCode("ErrorInsufficientPrivilege"), appmail.ErrSendPermissionRequired, []error{appmail.ErrSendBlocked, appmail.ErrSendRefused}},
 		{"account disabled", byCode("ErrorAccountDisabled"), appmail.ErrSendBlocked, append(notPermission, appmail.ErrSendRefused)},
-		{"mailbox quota exceeded", byCode("ErrorQuotaExceeded"), appmail.ErrSendBlocked, append(notPermission, appmail.ErrSendRefused)},
+		{"mailbox quota exceeded", byCode("ErrorQuotaExceeded"), appmail.ErrMailboxFull, append(notPermission, appmail.ErrSendBlocked, appmail.ErrSendRefused)},
 		{"submission quota exceeded", byCode("ErrorSubmissionQuotaExceeded"), appmail.ErrSendBlocked, append(notPermission, appmail.ErrSendRefused)},
 		{"unknown code", byCode("ErrorSomethingNew"), appmail.ErrSendRefused, append(notPermission, appmail.ErrSendBlocked, appmail.ErrSendRejected)},
 		{"access denied by another code", byCode("ErrorMailboxConfiguration"), appmail.ErrSendRefused, append(notPermission, appmail.ErrSendBlocked)},

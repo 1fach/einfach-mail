@@ -40,6 +40,7 @@ func TestMapSendGraphErrorKeepsEachRefusalApart(t *testing.T) {
 	}{
 		{"missing permission", transport.ErrAccessDenied, appmail.ErrSendPermissionRequired},
 		{"blocked account", transport.ErrSendBlocked, appmail.ErrSendBlocked},
+		{"full mailbox", transport.ErrMailboxFull, appmail.ErrMailboxFull},
 		{"unknown refusal", transport.ErrSendRefused, appmail.ErrSendRefused},
 		{"refused sender", transport.ErrSenderRejected, appmail.ErrSenderRejected},
 	}

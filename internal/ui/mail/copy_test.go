@@ -45,6 +45,10 @@ func TestSendErrorMessageTellsAPermissionFromABlockFromAnUnknownRefusal(t *testi
 			"Microsoft is not letting this account send right now. Nothing was sent. Sign in to Outlook on the web to check."},
 		{"graph unknown refusal", appaccount.ProviderMicrosoftGraph, appmail.ErrSendRefused,
 			"Microsoft refused to send this message for a reason Einfach Mail does not know. Nothing was sent."},
+		{"graph full mailbox", appaccount.ProviderMicrosoftGraph, appmail.ErrMailboxFull,
+			"The mailbox is full. Nothing was sent. Make room, then send again."},
+		{"exchange full mailbox", appaccount.ProviderExchangeEws, appmail.ErrMailboxFull,
+			"The mailbox is full. Nothing was sent. Make room, then send again."},
 		{"exchange block", appaccount.ProviderExchangeEws, appmail.ErrSendBlocked,
 			"The mail server is not letting this account send right now. Nothing was sent. Ask whoever runs your mail."},
 		{"exchange unknown refusal", appaccount.ProviderExchangeEws, appmail.ErrSendRefused,
@@ -63,7 +67,7 @@ func TestSendErrorMessageTellsAPermissionFromABlockFromAnUnknownRefusal(t *testi
 			t.Errorf("%s: %q names a service an Exchange account does not have", tc.name, got)
 		}
 	}
-	for _, err := range []error{appmail.ErrSendBlocked, appmail.ErrSendRefused} {
+	for _, err := range []error{appmail.ErrSendBlocked, appmail.ErrSendRefused, appmail.ErrMailboxFull} {
 		for _, provider := range []appaccount.ProviderKind{appaccount.ProviderMicrosoftGraph, appaccount.ProviderExchangeEws} {
 			if got := sendErrorMessage(provider, err); strings.Contains(got, "permission") {
 				t.Errorf("%v on %v: %q claims a permission problem", err, provider, got)

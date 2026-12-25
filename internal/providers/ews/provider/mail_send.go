@@ -743,27 +743,33 @@ func isBlockBreakTag(tag string) bool {
 }
 
 // sendBlockCodes are the EWS response codes that mean the server blocks this account from
-// sending. All three are in the Exchange Web Services response code reference.
+// sending. Both are in the Exchange Web Services response code reference.
 var sendBlockCodes = []string{
 	"ErrorAccountDisabled",
-	"ErrorQuotaExceeded",
 	"ErrorSubmissionQuotaExceeded",
 }
 
-// sendPermissionCodes are the EWS response codes that mean the account may not send. All
-// three are in the Exchange Web Services response code reference.
+// sendPermissionCodes are the EWS response codes that mean the account may not send.
+// ErrorAccessDenied and ErrorSendAsDenied are in the Exchange Web Services response code
+// reference. ErrorInsufficientPrivilege is not, and is kept from before.
 var sendPermissionCodes = []string{
 	"ErrorAccessDenied",
 	"ErrorSendAsDenied",
 	"ErrorInsufficientPrivilege",
 }
 
+// mailboxFullCode is in the Exchange Web Services response code reference as the mailbox
+// quota being exceeded.
+const mailboxFullCode = "ErrorQuotaExceeded"
+
 // sendRefusalByCode returns the refusal a known response code means, or nil. An HTTP 403 has
-// no code and a code outside both lists is not known, so neither is a permission problem.
+// no code and a code outside the lists is not known, so neither is a permission problem.
 func sendRefusalByCode(err error) error {
 	switch {
 	case wire.HasCode(err, sendBlockCodes...):
 		return fmt.Errorf("%w: %w", appmail.ErrSendBlocked, err)
+	case wire.HasCode(err, mailboxFullCode):
+		return fmt.Errorf("%w: %w", appmail.ErrMailboxFull, err)
 	case wire.HasCode(err, sendPermissionCodes...):
 		return fmt.Errorf("%w: %w", appmail.ErrSendPermissionRequired, err)
 	default:
@@ -780,18 +786,10 @@ func mapSendPreflightError(err error) error {
 	}
 	mapped := mapCommonError(err)
 	if errors.Is(mapped, appshared.ErrAccessDenied) {
-		return refusedSend(err, mapped)
-	}
-	return mapped
-}
-
-// refusedSend is ErrSendRefused for a refusal whose reason is not known. It leaves out
-// appshared.ErrAccessDenied, which the composer reads as a missing permission.
-func refusedSend(err, mapped error) error {
-	if errors.Is(mapped, appshared.ErrAccessDenied) {
+		// The composer reads ErrAccessDenied as a missing permission, so it is left out.
 		return fmt.Errorf("%w: %w", appmail.ErrSendRefused, err)
 	}
-	return fmt.Errorf("%w: %w", appmail.ErrSendRefused, mapped)
+	return mapped
 }
 
 func mapSendWriteError(err error) error {
@@ -816,5 +814,15 @@ func mapSendResponseError(err error) error {
 	if wire.HasCode(err, "ErrorInvalidRecipients", "ErrorNonExistentMailbox", wire.CodeItemNotFound, "ErrorInvalidOperation") {
 		return fmt.Errorf("%w: %w", appmail.ErrSendRejected, err)
 	}
-	return refusedSend(err, mapCommonError(err))
+	return refusedSend(err)
+}
+
+// refusedSend is ErrSendRefused for a response code that is not known. It carries the common
+// mapping of the error, except appshared.ErrAccessDenied, which the composer reads as a
+// missing permission.
+func refusedSend(err error) error {
+	if mapped := mapCommonError(err); !errors.Is(mapped, appshared.ErrAccessDenied) {
+		return fmt.Errorf("%w: %w", appmail.ErrSendRefused, mapped)
+	}
+	return fmt.Errorf("%w: %w", appmail.ErrSendRefused, err)
 }

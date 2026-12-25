@@ -343,6 +343,8 @@ func sendErrorMessage(provider appaccount.ProviderKind, err error) string {
 		return sendBlockedMessage(provider)
 	case errors.Is(err, appmail.ErrSendRefused):
 		return sendRefusedMessage(provider)
+	case errors.Is(err, appmail.ErrMailboxFull):
+		return mailboxFullSendMessage
 	case errors.Is(err, appmail.ErrSendPermissionRequired), errors.Is(err, appshared.ErrAccessDenied):
 		return "The mail service denied send permission."
 	case errors.Is(err, appshared.ErrUnsupportedOperation):
@@ -370,6 +372,11 @@ func sendErrorMessage(provider appaccount.ProviderKind, err error) string {
 		return "The mail send failed. Your message remains in this composer."
 	}
 }
+
+const (
+	mailboxFullSendMessage  = "The mailbox is full. Nothing was sent. Make room, then send again."
+	mailboxFullDraftMessage = "The mailbox is full. Your edits remain in this composer."
+)
 
 // sendBlockedMessage says where to look only where the place exists. An Exchange server has
 // no web page of the service, so its owner is the one to ask.

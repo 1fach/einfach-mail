@@ -727,6 +727,8 @@ func mapMailGraphError(err error) error {
 		return appshared.ErrAccessDenied
 	case errors.Is(err, transport.ErrSendBlocked):
 		return appmail.ErrSendBlocked
+	case errors.Is(err, transport.ErrMailboxFull):
+		return appmail.ErrMailboxFull
 	case errors.Is(err, transport.ErrSendRefused):
 		return appmail.ErrSendRefused
 	case errors.Is(err, transport.ErrSearchRejected):
@@ -790,6 +792,8 @@ func mapSendGraphError(err error) error {
 		return appmail.ErrSenderRejected
 	case errors.Is(err, transport.ErrSendBlocked):
 		return appmail.ErrSendBlocked
+	case errors.Is(err, transport.ErrMailboxFull):
+		return appmail.ErrMailboxFull
 	case errors.Is(err, transport.ErrSendRefused):
 		return appmail.ErrSendRefused
 	case errors.Is(err, transport.ErrSendRejected):

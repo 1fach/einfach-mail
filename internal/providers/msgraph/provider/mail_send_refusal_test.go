@@ -78,6 +78,8 @@ func TestProvider_SendRefusalMeansTheSameInEveryPath(t *testing.T) {
 			[]error{appmail.ErrSendPermissionRequired, appmail.ErrSendRefused}},
 		{"sending quota reached", http.StatusForbidden, "ErrorSubmissionQuotaExceeded", appmail.ErrSendBlocked,
 			[]error{appmail.ErrSendPermissionRequired, appmail.ErrSendRefused}},
+		{"full mailbox", http.StatusForbidden, "ErrorQuotaExceeded", appmail.ErrMailboxFull,
+			[]error{appmail.ErrSendPermissionRequired, appmail.ErrSendBlocked, appmail.ErrSendRefused}},
 		{"unknown code", http.StatusForbidden, "ErrorSomethingNew", appmail.ErrSendRefused,
 			[]error{appmail.ErrSendPermissionRequired, appmail.ErrSendBlocked, appmail.ErrSendRejected}},
 		{"no code", http.StatusForbidden, "", appmail.ErrSendRefused,
@@ -122,6 +124,7 @@ func TestProvider_SendRefusalWhileAttachingIsTheSameAsAtTheSend(t *testing.T) {
 	}{
 		"missing permission": {`{"error":{"code":"ErrorAccessDenied","message":"x"}}`, appmail.ErrSendPermissionRequired},
 		"blocked account":    {`{"error":{"code":"ErrorAccountSuspend","message":"x"}}`, appmail.ErrSendBlocked},
+		"full mailbox":       {`{"error":{"code":"ErrorQuotaExceeded","message":"x"}}`, appmail.ErrMailboxFull},
 		"unknown code":       {`{"error":{"code":"ErrorSomethingNew","message":"x"}}`, appmail.ErrSendRefused},
 		"no body":            {``, appmail.ErrSendRefused},
 	} {

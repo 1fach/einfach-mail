@@ -23,6 +23,8 @@ func TestRefusedSendSaysWhyAndOffersReviewOnlyForAMissingPermission(t *testing.T
 			"The mail service denied send permission. Review the permission, then press Send again.", true},
 		{"blocked account", appmail.ErrSendBlocked,
 			"Microsoft is not letting this account send right now. Nothing was sent. Sign in to Outlook on the web to check.", false},
+		{"full mailbox", appmail.ErrMailboxFull,
+			"The mailbox is full. Nothing was sent. Make room, then send again.", false},
 		{"unknown refusal", appmail.ErrSendRefused,
 			"Microsoft refused to send this message for a reason Einfach Mail does not know. Nothing was sent.", false},
 	} {
@@ -59,9 +61,36 @@ func TestRefusedSendSaysWhyAndOffersReviewOnlyForAMissingPermission(t *testing.T
 
 func TestPendingSendCopyNamesTheRefusalOfAStatusThatCouldNotBeCleared(t *testing.T) {
 	t.Parallel()
-	got, action := pendingSendCopy(appaccount.ProviderMicrosoftGraph, domainmail.PendingSend{}, certaintyRejected, appmail.ErrSendBlocked)
-	want := "Microsoft is not letting this account send right now. Nothing was sent. Sign in to Outlook on the web to check. Its status could not be cleared."
-	if got != want || action != "Clear status" {
-		t.Errorf("pendingSendCopy = (%q, %q), want (%q, %q)", got, action, want, "Clear status")
+	for _, tc := range []struct {
+		name     string
+		provider appaccount.ProviderKind
+		err      error
+		want     string
+	}{
+		{"graph block", appaccount.ProviderMicrosoftGraph, appmail.ErrSendBlocked,
+			"Microsoft is not letting this account send right now. Nothing was sent. Sign in to Outlook on the web to check. The status of the message could not be cleared."},
+		{"exchange block", appaccount.ProviderExchangeEws, appmail.ErrSendBlocked,
+			"The mail server is not letting this account send right now. Nothing was sent. Ask whoever runs your mail. The status of the message could not be cleared."},
+		{"exchange unknown refusal", appaccount.ProviderExchangeEws, appmail.ErrSendRefused,
+			"The mail server refused to send this message for a reason Einfach Mail does not know. Nothing was sent. The status of the message could not be cleared."},
+		{"full mailbox", appaccount.ProviderExchangeEws, appmail.ErrMailboxFull,
+			"The mailbox is full. Nothing was sent. Make room, then send again. The status of the message could not be cleared."},
+	} {
+		got, action := pendingSendCopy(tc.provider, domainmail.PendingSend{}, certaintyRejected, tc.err)
+		if got != tc.want || action != "Clear status" {
+			t.Errorf("%s: pendingSendCopy = (%q, %q), want (%q, %q)", tc.name, got, action, tc.want, "Clear status")
+		}
+	}
+}
+
+// A draft save refused for a full mailbox keeps the edits where they are.
+func TestDraftSaveRefusedForAFullMailboxSaysSo(t *testing.T) {
+	t.Parallel()
+	const want = "The mailbox is full. Your edits remain in this composer."
+	if got := draftErrorMessage(appmail.ErrMailboxFull, "fallback"); got != want {
+		t.Errorf("draftErrorMessage = %q, want %q", got, want)
+	}
+	if got := draftErrorMessage(appmail.ErrDraftSaveRejected, "fallback"); got == want {
+		t.Errorf("a plain rejection read as a full mailbox: %q", got)
 	}
 }

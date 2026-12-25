@@ -47,6 +47,9 @@ var (
 	// ErrSendBlocked reports that Graph definitively refused the send because it blocks the
 	// account from sending, by a code from a fixed list. Nothing was sent.
 	ErrSendBlocked = errors.New("graph blocked this account from sending")
+	// ErrMailboxFull reports that Graph definitively refused a send or a draft save because
+	// the mailbox is full. Nothing was sent or written.
+	ErrMailboxFull = errors.New("graph mailbox full")
 	// ErrSendRefused reports a 403 for a send whose error code is not on any fixed list.
 	// Nothing was sent. The reason is not known, so it is not ErrAccessDenied.
 	ErrSendRefused                                                    = errors.New("graph refused the send for an unknown reason")

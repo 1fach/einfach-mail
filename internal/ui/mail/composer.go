@@ -757,9 +757,10 @@ func (v *View) composerStatusDetails(cs *composerState) (msg string, tone theme.
 			" Review the permission, then press Send again.", theme.ToneError, true, "permission"
 	case composerProviderFailed:
 		text := sendErrorMessage(v.account.ProviderKind, cs.statusErr)
-		// These two already say nothing was sent, and they hold for a send of the prepared
+		// These already say nothing was sent, and they hold for a send of the prepared
 		// forward as well as for its preparation.
-		refusal := errors.Is(cs.statusErr, appmail.ErrSendBlocked) || errors.Is(cs.statusErr, appmail.ErrSendRefused)
+		refusal := errors.Is(cs.statusErr, appmail.ErrSendBlocked) || errors.Is(cs.statusErr, appmail.ErrSendRefused) ||
+			errors.Is(cs.statusErr, appmail.ErrMailboxFull)
 		if cs.mode == composerForward && !refusal {
 			detail := text
 			if errors.Is(cs.statusErr, appmail.ErrSendOutcomeUnknown) {
@@ -1269,7 +1270,7 @@ func pendingSendCopy(provider appaccount.ProviderKind, pending domainmail.Pendin
 	case certaintyAccepted:
 		return "Message sent, but its status could not be cleared.", "Clear status"
 	case certaintyRejected:
-		return sendErrorMessage(provider, rejectedErr) + " Its status could not be cleared.", "Clear status"
+		return sendErrorMessage(provider, rejectedErr) + " The status of the message could not be cleared.", "Clear status"
 	default:
 		if isDraftSendTarget(pending.Target().Kind()) {
 			return draftUnknownSendCopy(pending.Phase()), "I checked Drafts and Sent Items"
