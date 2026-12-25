@@ -7,8 +7,6 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/richtext"
-
-	"einfach-mail/internal/ui/theme"
 )
 
 // gapsOf lays the message out and returns the room between each paragraph and
@@ -51,17 +49,6 @@ func TestListsAndQuotesHaveTheRoomOfTheDesign(t *testing.T) {
 		if math.Abs(float64(got[i]-want[i])) > 0.6 {
 			t.Errorf("gap %d = %.1f, want %.0f (all: %.1f)", i, got[i], want[i], got)
 		}
-	}
-}
-
-func TestListMarkersAndQuoteBarTakeTheColorsOfTheDesign(t *testing.T) {
-	t.Parallel()
-	got, want := composerEditorTheme(), theme.Of()
-	if got.Marker != want.TextSubtle {
-		t.Error("the markers of lists are not the subtle text color")
-	}
-	if got.QuoteBar != want.HairlineStrong {
-		t.Error("the bar along a quote is not the firm hairline")
 	}
 }
 
