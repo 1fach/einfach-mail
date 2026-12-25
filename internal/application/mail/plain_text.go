@@ -56,8 +56,13 @@ func htmlText(fragment string, limit int) string {
 		case nethtml.TextToken:
 			r.text(string(tokenizer.Text()))
 		case nethtml.StartTagToken, nethtml.SelfClosingTagToken:
-			name, _ := tokenizer.TagName()
-			r.start(atom.Lookup(name))
+			name, hasAttributes := tokenizer.TagName()
+			tag := atom.Lookup(name)
+			if tag == atom.Ol {
+				r.pushList(true, listStart(tokenizer, hasAttributes))
+				continue
+			}
+			r.start(tag)
 		case nethtml.EndTagToken:
 			name, _ := tokenizer.TagName()
 			r.end(atom.Lookup(name))
@@ -85,7 +90,8 @@ type textRenderer struct {
 
 type listLevel struct {
 	ordered bool
-	items   int
+	// next is the number of the next item of an ordered list.
+	next int
 	// indent is the columns before a marker, itemIndent those before the text of
 	// the current item.
 	indent, itemIndent int
@@ -104,9 +110,8 @@ type cellSpan struct{ start, end int }
 
 func (r *textRenderer) start(tag atom.Atom) {
 	switch tag {
-	case atom.Ul, atom.Ol:
-		r.ensureLineStart()
-		r.pushList(tag == atom.Ol)
+	case atom.Ul:
+		r.pushList(false, 1)
 	case atom.Li:
 		r.ensureLineStart()
 		r.startItem()
@@ -215,12 +220,15 @@ func (r *textRenderer) lineBreak() {
 	}
 }
 
-func (r *textRenderer) pushList(ordered bool) {
+// pushList opens a list. first is the number of its first item, which only an
+// ordered list shows.
+func (r *textRenderer) pushList(ordered bool, first int) {
+	r.ensureLineStart()
 	indent := 0
 	if n := len(r.lists); n > 0 {
 		indent = min(r.lists[n-1].itemIndent, maxListIndent)
 	}
-	r.lists = append(r.lists, listLevel{ordered: ordered, indent: indent, itemIndent: indent})
+	r.lists = append(r.lists, listLevel{ordered: ordered, next: first, indent: indent, itemIndent: indent})
 }
 
 func (r *textRenderer) startItem() {
@@ -230,8 +238,8 @@ func (r *textRenderer) startItem() {
 	}
 	mark := "- "
 	if level.ordered {
-		level.items++
-		mark = strconv.Itoa(level.items) + ". "
+		mark = strconv.Itoa(level.next) + ". "
+		level.next++
 	}
 	level.itemIndent = level.indent + len(mark)
 	r.marker = strings.Repeat(" ", level.indent) + mark
@@ -337,6 +345,22 @@ func trimCell(cell []byte, first bool) []byte {
 		return bytes.TrimLeft(cell, "\n")
 	}
 	return bytes.TrimLeft(cell, " ")
+}
+
+// listStart is the number an ol starts at: its start attribute when it is a
+// number of the form the sanitizers let through, else 1.
+func listStart(tokenizer *nethtml.Tokenizer, hasAttributes bool) int {
+	for more := hasAttributes; more; {
+		var key, value []byte
+		key, value, more = tokenizer.TagAttr()
+		if string(key) != "start" || !listStartPattern.Match(value) {
+			continue
+		}
+		if number, err := strconv.Atoi(string(value)); err == nil {
+			return number
+		}
+	}
+	return 1
 }
 
 // tidyLines drops the spaces that end a line, the empty lines at the start and

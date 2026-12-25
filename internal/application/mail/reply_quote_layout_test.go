@@ -134,3 +134,34 @@ func TestReplyQuoteOfAMiBOfNestedTablesStaysWithinTheLimitsAndTheQuote(t *testin
 		})
 	}
 }
+
+func TestReplyQuoteKeepsTheNumbersOfAListThatAParagraphSplits(t *testing.T) {
+	t.Parallel()
+	const original = `<ol><li>ORIG a</li><li>ORIG b</li></ol><p>ORIG between</p><ol start="3"><li>ORIG c</li></ol>`
+	for name, typed := range map[string]domainmail.OutgoingBody{
+		"plain typed text":     domainmail.NewPlainOutgoingBody("typed"),
+		"formatted typed text": formattedTyped(t, "<p>typed</p>", "typed"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newMailFixture(t).synced(t)
+			f.cacheOriginal(t, domainmail.NewMessageBody(domainmail.BodyTypeHTML, original), domainmail.MessageRecipients{})
+
+			if _, err := reply(f, "reply", typed); err != nil {
+				t.Fatal(err)
+			}
+
+			sent := onlySent(t, f)
+			const wantPlain = "> 1. ORIG a\n> 2. ORIG b\n>\n> ORIG between\n> 3. ORIG c"
+			if !strings.HasSuffix(sent.PlainText(), wantPlain) {
+				t.Errorf("sent plain =\n%s\nwant suffix\n%s", sent.PlainText(), wantPlain)
+			}
+			if typed.IsHTML() {
+				const wantHTML = `<ol><li>ORIG a</li><li>ORIG b</li></ol><p>ORIG between</p><ol start="3"><li>ORIG c</li></ol></blockquote>`
+				if !strings.HasSuffix(sent.HTML(), wantHTML) {
+					t.Errorf("sent html = %q, want suffix %q", sent.HTML(), wantHTML)
+				}
+			}
+		})
+	}
+}

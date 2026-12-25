@@ -45,6 +45,11 @@ var directionElements = []string{
 // the HTML standard defines, so the attribute can only set a text direction.
 var directionPattern = regexp.MustCompile(`^(?i)(ltr|rtl|auto)$`)
 
+// listStartPattern is the whole of what start may hold on an ol, as in the rich
+// policy. It is a number a person wrote, so a list that a paragraph splits
+// keeps counting. reversed, type and value are not allowed.
+var listStartPattern = regexp.MustCompile(`^[0-9]{1,6}$`)
+
 // removeContentTags are removed together with everything inside them. Void
 // elements such as input, embed, frame, source, and track are absent on
 // purpose: they never close, so skipping their content would swallow the rest of
@@ -61,6 +66,7 @@ var emailPolicy = sync.OnceValue(func() *bluemonday.Policy {
 	policy.AllowElements(allowedTags...)
 	policy.AllowAttrs("href").OnElements("a")
 	policy.AllowAttrs("dir").Matching(directionPattern).OnElements(directionElements...)
+	policy.AllowAttrs("start").Matching(listStartPattern).OnElements("ol")
 	policy.AllowURLSchemes("https", "mailto")
 	policy.RequireParseableURLs(true)
 	policy.AllowRelativeURLs(false)

@@ -19,10 +19,11 @@ var outgoingHTMLPolicy = sync.OnceValue(func() *bluemonday.Policy {
 	policy := bluemonday.NewPolicy()
 	// The tags are the display policy's, so a quote the reader shows is sent as
 	// shown. Images, forms, styles and every active or remote-loading element
-	// stay out, and no attribute passes but href and a plain dir.
+	// stay out, and no attribute passes but href, a plain dir and the start of a numbered list.
 	policy.AllowElements(allowedTags...)
 	policy.AllowAttrs("href").OnElements("a")
 	policy.AllowAttrs("dir").Matching(directionPattern).OnElements(directionElements...)
+	policy.AllowAttrs("start").Matching(listStartPattern).OnElements("ol")
 	policy.RequireParseableURLs(true)
 	policy.AllowRelativeURLs(false)
 	allowExternalLink := func(link *url.URL) bool {

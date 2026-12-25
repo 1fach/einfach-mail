@@ -1,6 +1,7 @@
 package mail
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -36,10 +37,21 @@ func TestHTMLTextLaysOutListsAndTables(t *testing.T) {
 			"<ol>" + strings.Repeat("<li>x</li>", 9) + `<li>ten<ul><li>in</li></ul></li></ol>`,
 			"1. x\n2. x\n3. x\n4. x\n5. x\n6. x\n7. x\n8. x\n9. x\n10. ten\n    - in",
 		},
-		"list between paragraphs": {`<p>intro</p><ul><li>x</li></ul><p>outro</p>`, "intro\n- x\n\noutro"},
-		"item outside a list":     {`<li>one</li><li>two</li>`, "- one\n- two"},
-		"list that is not closed": {`<ul><li>one<li>two`, "- one\n- two"},
-		"stray list end tags":     {`</ul></li>text</ol>`, "text"},
+		"text after an item starts a new line": {`<ul><li>a</li>b</ul>`, "- a\n  b"},
+		"numbered list from a start":           {`<ol start="5"><li>five</li><li>six</li></ol>`, "5. five\n6. six"},
+		"numbered list from zero":              {`<ol start="0"><li>a</li><li>b</li></ol>`, "0. a\n1. b"},
+		"a list that a paragraph splits keeps counting": {
+			`<ol><li>a</li><li>b</li></ol><p>x</p><ol start="3"><li>c</li></ol>`,
+			"1. a\n2. b\n\nx\n3. c",
+		},
+		"start that is not a number":     {`<ol start="x"><li>a</li></ol><ol start="-1"><li>b</li></ol><ol start="1000000"><li>c</li></ol>`, "1. a\n1. b\n1. c"},
+		"start on a bulleted list":       {`<ul start="5"><li>a</li></ul>`, "- a"},
+		"start only counts for its list": {`<ol start="7"><li>a<ol><li>b</li></ol></li><li>c</li></ol>`, "7. a\n   1. b\n8. c"},
+		"cell that starts with a space":  {`<table><tr><td>a</td><td> b</td></tr></table>`, "a | b"},
+		"list between paragraphs":        {`<p>intro</p><ul><li>x</li></ul><p>outro</p>`, "intro\n- x\n\noutro"},
+		"item outside a list":            {`<li>one</li><li>two</li>`, "- one\n- two"},
+		"list that is not closed":        {`<ul><li>one<li>two`, "- one\n- two"},
+		"stray list end tags":            {`</ul></li>text</ol>`, "text"},
 		"data table": {
 			`<table><tr><th>Name</th><th>Amount</th></tr><tr><td>Ana</td><td>10</td></tr></table>`,
 			"Name | Amount\nAna | 10",
@@ -118,6 +130,48 @@ func TestHTMLTextNestingNeverGrowsTheOutputWithoutBound(t *testing.T) {
 	tables := strings.Repeat("<table><tr><td>a</td><td>b</td><td>", depth) + "deep"
 	if got := htmlText(tables, 1<<20); !strings.Contains(got, "deep") {
 		t.Errorf("text of the innermost cell is lost: %.80q", got)
+	}
+}
+
+func TestHTMLTextLaysOutOnlyTheFirstTablesOfANest(t *testing.T) {
+	t.Parallel()
+	// The ninth table is too deep to lay out, so its cells read as running text.
+	// Every table that is laid out rewrites its rows once more, and the bound
+	// keeps that rework from growing with the depth of the nest.
+	const depth = maxTableNesting + 1
+	var nest strings.Builder
+	for level := 1; level <= depth; level++ {
+		fmt.Fprintf(&nest, "<table><tr><td>A%d</td><td>", level)
+	}
+	nest.WriteString("B")
+	nest.WriteString(strings.Repeat("</td></tr></table>", depth))
+
+	const want = "A1 | A2 | A3 | A4 | A5 | A6 | A7 | A8 | A9B"
+	if got := htmlText(nest.String(), 1<<20); got != want {
+		t.Errorf("htmlText = %q\nwant %q", got, want)
+	}
+}
+
+func TestHTMLTextCountsFromAStartThatIsBoundedInSizeAndIndent(t *testing.T) {
+	t.Parallel()
+	const items = 100_000
+	long := htmlText(`<ol start="999999">`+strings.Repeat("<li>x</li>", items)+"</ol>", 1<<22)
+	lines := strings.Split(long, "\n")
+	if len(lines) != items || lines[0] != "999999. x" || lines[items-1] != "1099998. x" {
+		t.Errorf("%d lines from %q to %q", len(lines), lines[0], lines[len(lines)-1])
+	}
+	if len(long) > items*len("1099998. x\n") {
+		t.Errorf("text of %d bytes for %d items", len(long), items)
+	}
+
+	const depth = 50_000
+	nested := htmlText(strings.Repeat(`<ol start="999999"><li>x`, depth), 1<<22)
+	longest := 0
+	for _, line := range strings.Split(nested, "\n") {
+		longest = max(longest, len(line))
+	}
+	if limit := maxListIndent + len("999999. x"); longest > limit {
+		t.Errorf("a line is %d bytes long, want at most %d", longest, limit)
 	}
 }
 

@@ -98,3 +98,33 @@ func TestBothPoliciesKeepOnlyATextDirectionOnABlock(t *testing.T) {
 		}
 	}
 }
+
+func TestBothPoliciesKeepOnlyTheStartOfANumberedList(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct{ in, want string }{
+		"start":                    {`<ol start="5"><li>a</li></ol>`, `<ol start="5"><li>a</li></ol>`},
+		"start of zero":            {`<ol start="0"><li>a</li></ol>`, `<ol start="0"><li>a</li></ol>`},
+		"largest start":            {`<ol start="999999"><li>a</li></ol>`, `<ol start="999999"><li>a</li></ol>`},
+		"one digit too many":       {`<ol start="1000000"><li>a</li></ol>`, `<ol><li>a</li></ol>`},
+		"negative":                 {`<ol start="-1"><li>a</li></ol>`, `<ol><li>a</li></ol>`},
+		"not a number":             {`<ol start="5x"><li>a</li></ol>`, `<ol><li>a</li></ol>`},
+		"with a space":             {`<ol start=" 5"><li>a</li></ol>`, `<ol><li>a</li></ol>`},
+		"empty":                    {`<ol start=""><li>a</li></ol>`, `<ol><li>a</li></ol>`},
+		"closing the attribute":    {`<ol start="5&quot; onclick=&quot;x()"><li>a</li></ol>`, `<ol><li>a</li></ol>`},
+		"reversed":                 {`<ol reversed><li>a</li></ol>`, `<ol><li>a</li></ol>`},
+		"type":                     {`<ol type="a"><li>a</li></ol>`, `<ol><li>a</li></ol>`},
+		"value of an item":         {`<ol><li value="9">a</li></ol>`, `<ol><li>a</li></ol>`},
+		"start on a bulleted list": {`<ul start="5"><li>a</li></ul>`, `<ul><li>a</li></ul>`},
+		"start on an item":         {`<ol><li start="5">a</li></ol>`, `<ol><li>a</li></ol>`},
+		"start on a paragraph":     {`<p start="5">a</p>`, `<p>a</p>`},
+	} {
+		for policy, through := range sanitizers {
+			t.Run(policy+"/"+name, func(t *testing.T) {
+				t.Parallel()
+				if got := through(t, tc.in); got != tc.want {
+					t.Errorf("sanitized %q\n = %q\nwant %q", tc.in, got, tc.want)
+				}
+			})
+		}
+	}
+}

@@ -202,6 +202,7 @@ func FuzzSanitizeOutgoingHTMLNeverEmitsActiveContent(f *testing.F) {
 		`<p dir="javascript:x">a</p><span dir="rtl">b</span><a dir="rtl" href="https://example.test">c</a>`,
 		`<div dir="rtl&#x22; onclick=&#x22;x">a</div>`,
 		`<<script>script>x<</script>/script>`,
+		`<ol start="3" reversed type="a"><li value="9" start="2">a</li></ol><ul start="1"><li>b</li></ul>`,
 	} {
 		f.Add(seed)
 	}

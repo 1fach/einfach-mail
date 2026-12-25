@@ -2,6 +2,7 @@ package mail_test
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -242,6 +243,7 @@ func FuzzSanitizerNeverEmitsActiveContent(f *testing.F) {
 		`<table dir="rtl" onclick="x"><tr><td dir="auto" style="x">a</td></tr></table>`,
 		`<p dir="javascript:x">a</p><span dir="rtl">b</span><a dir="rtl" href="https://example.test">c</a>`,
 		`<div dir="rtl&#x22; onclick=&#x22;x">a</div>`,
+		`<ol start="3" reversed type="a"><li value="9" start="2">a</li></ol><ul start="1"><li>b</li></ul>`,
 	} {
 		f.Add(seed)
 	}
@@ -279,6 +281,7 @@ var (
 		"ol": true, "p": true, "pre": true, "table": true, "td": true, "th": true, "ul": true,
 	}
 	directionValues = map[string]bool{"ltr": true, "rtl": true, "auto": true}
+	listStartValue  = regexp.MustCompile(`^[0-9]{1,6}$`)
 )
 
 func assertOnlyAllowedMarkup(t *testing.T, fragment string) {
@@ -300,6 +303,7 @@ func assertOnlyAllowedMarkup(t *testing.T, fragment string) {
 						t.Fatal("sanitized output contains a disallowed href")
 					}
 				case attribute.Key == "dir" && directionTags[token.Data] && directionValues[strings.ToLower(attribute.Val)]:
+				case attribute.Key == "start" && token.Data == "ol" && listStartValue.MatchString(attribute.Val):
 				default:
 					t.Fatalf("sanitized output contains attribute %s=%q on <%s>", attribute.Key, attribute.Val, token.Data)
 				}
