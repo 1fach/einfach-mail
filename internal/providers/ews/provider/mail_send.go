@@ -184,7 +184,7 @@ func (p *Provider) ReadForwardSourceText(
 	if err != nil {
 		return domainmail.ForwardSourceText{}, mapMessageReadError(err)
 	}
-	body, err := p.FetchMessageBody(ctx, source.Folder(), source.MessageID())
+	body, err := p.fetchMessageBody(ctx, source.Folder(), source.MessageID())
 	if err != nil {
 		return domainmail.ForwardSourceText{}, err
 	}

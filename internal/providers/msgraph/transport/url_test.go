@@ -258,3 +258,40 @@ func TestAuthority_FolderDeltaURLs(t *testing.T) {
 		t.Fatalf("link of exactly the cap error = %v, want accepted", err)
 	}
 }
+
+func TestAuthority_MessageContentURLSelectsBodyAndRecipients(t *testing.T) {
+	t.Parallel()
+
+	got, err := mustProdAuthority(t).MessageContentURL("message-1")
+	want := "https://graph.microsoft.com/v1.0/me/messages/message-1?$select=body%2CtoRecipients%2CccRecipients%2CbccRecipients"
+	if err != nil || got.Raw() != want {
+		t.Fatalf("MessageContentURL = (%q, %v), want %q", got.Raw(), err, want)
+	}
+}
+
+// Recipients are read when a message opens. The sync $select must stay as it
+// is, because a change makes every stored delta link and reset link stale.
+func TestMessageSyncSelectCarriesNoRecipientsAndTheResetLinkRefusesTheContentSelect(t *testing.T) {
+	t.Parallel()
+
+	for _, field := range []string{"toRecipients", "ccRecipients", "bccRecipients", "body,"} {
+		if strings.Contains(transport.MessageSelect, field) {
+			t.Errorf("MessageSelect = %q must not contain %q", transport.MessageSelect, field)
+		}
+	}
+	const wantSelect = "id,subject,from,sender,receivedDateTime,isRead,flag,bodyPreview,hasAttachments,importance,inferenceClassification,categories,isDraft"
+	if transport.MessageSelect != wantSelect {
+		t.Errorf("MessageSelect = %q, want %q", transport.MessageSelect, wantSelect)
+	}
+	prod := mustProdAuthority(t)
+	base := "https://graph.microsoft.com/v1.0/me/mailFolders/folder/messages/delta?$deltatoken=&$select="
+	if _, err := prod.MessageDeltaResetLink("folder", base+transport.MessageSelect); err != nil {
+		t.Errorf("reset link with the sync select: %v", err)
+	}
+	if _, err := prod.MessageDeltaResetLink("folder", base+transport.MessageSelect+",toRecipients,ccRecipients"); !errors.Is(err, transport.ErrUnsafeLink) {
+		t.Errorf("reset link with recipients added: err = %v, want ErrUnsafeLink", err)
+	}
+	if _, err := prod.MessageDeltaResetLink("folder", base+transport.MessageContentSelect); !errors.Is(err, transport.ErrUnsafeLink) {
+		t.Errorf("reset link with the content select: err = %v, want ErrUnsafeLink", err)
+	}
+}

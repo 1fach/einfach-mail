@@ -467,8 +467,8 @@ func TestOpeningAServerSearchHitChangesNothingInTheCache(t *testing.T) {
 			t.Fatalf("LoadSearchHitHTML failed: %v", err)
 		}
 	}
-	if want := 2 * len(remoteHits); provider.Count("FetchMessageBody") != want {
-		t.Fatalf("the provider fetched %d bodies, want %d, one per open", provider.Count("FetchMessageBody"), want)
+	if want := 2 * len(remoteHits); provider.Count("FetchMessageContent") != want {
+		t.Fatalf("the provider fetched %d bodies, want %d, one per open", provider.Count("FetchMessageContent"), want)
 	}
 
 	after := dumpEveryTable(t, env)

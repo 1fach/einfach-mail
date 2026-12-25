@@ -241,8 +241,8 @@ func TestLoadMessageHTMLReadsRawBodyWithoutStoringSanitizedOutput(t *testing.T) 
 			t.Fatalf("LoadMessageHTML() fragment = %q, %t", rich.Fragment(), ok)
 		}
 	}
-	if got := f.provider.Count("FetchMessageBody"); got != 1 {
-		t.Fatalf("FetchMessageBody calls = %d, want 1", got)
+	if got := f.provider.Count("FetchMessageContent"); got != 1 {
+		t.Fatalf("FetchMessageContent calls = %d, want 1", got)
 	}
 	_, body, _ := f.cache.Entry(f.inbox, f.message)
 	if cached, ok := body.Get(); !ok || cached.Content() != raw {

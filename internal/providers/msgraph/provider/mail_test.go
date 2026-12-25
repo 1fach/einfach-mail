@@ -142,9 +142,9 @@ func TestProvider_MailReadsFoldersDeltaAndMessages(t *testing.T) {
 	}
 
 	msgID, _ := shared.NewMessageID("msg-1")
-	body, err := p.FetchMessageBody(context.Background(), inboxRef, msgID)
-	if err != nil || body.Content() != "<p>Hello</p>" {
-		t.Fatalf("FetchMessageBody = (%v, %v)", body, err)
+	content, err := p.FetchMessageContent(context.Background(), inboxRef, msgID)
+	if err != nil || content.Body().Content() != "<p>Hello</p>" {
+		t.Fatalf("FetchMessageContent = (%v, %v)", content, err)
 	}
 
 	src := domainmail.NewReplySource(inboxRef, msgID)

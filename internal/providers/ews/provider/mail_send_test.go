@@ -178,6 +178,13 @@ func TestMailSend_SendReplyReplyAllForwardAndBcc(t *testing.T) {
 	if !didSendItem {
 		t.Fatal("expected SendItem call for SendDraft")
 	}
+	// Reply all and forward read their recipients from the server as they did
+	// before the reader learned to show them, and ask for no Bcc.
+	for _, request := range srv.recorded() {
+		if request.Action == "GetItem" && strings.Contains(request.Body, "message:BccRecipients") {
+			t.Fatalf("a compose read asked for Bcc recipients:\n%s", request.Body)
+		}
+	}
 }
 
 func TestMailSend_UncertainSendNeverRetries(t *testing.T) {

@@ -456,8 +456,8 @@ func TestOpenMessageFetchesBodyOnceAndCaches(t *testing.T) {
 		t.Fatal("fetched body was not cached")
 	}
 	opened, err = f.workflow.OpenMessage(context.Background(), f.inbox, f.message)
-	if err != nil || !opened.LoadedFromCache() || f.provider.Count("FetchMessageBody") != 1 {
-		t.Fatalf("second OpenMessage() cached %t, fetches %d, error %v", opened.LoadedFromCache(), f.provider.Count("FetchMessageBody"), err)
+	if err != nil || !opened.LoadedFromCache() || f.provider.Count("FetchMessageContent") != 1 {
+		t.Fatalf("second OpenMessage() cached %t, fetches %d, error %v", opened.LoadedFromCache(), f.provider.Count("FetchMessageContent"), err)
 	}
 	if _, err := f.workflow.OpenMessage(context.Background(), f.inbox, applicationtest.MessageID("missing")); !errors.Is(err, appmail.ErrMessageNotCached) {
 		t.Fatalf("OpenMessage(missing) error = %v", err)

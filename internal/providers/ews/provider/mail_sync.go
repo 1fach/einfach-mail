@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"mime"
@@ -311,14 +312,16 @@ func (p *Provider) resolveWireMailbox(
 }
 
 func (p *Provider) lookupEXAddress(ctx context.Context, session *accountSession, ex string) (string, bool) {
-	key := strings.ToLower(ex)
-	session.stateMu.Lock()
-	cached, ok := session.exToSMTP[key]
-	session.stateMu.Unlock()
-	if ok {
-		return cached, cached != ""
+	if smtp, cached := session.cachedEXAddress(ex); cached {
+		return smtp, smtp != ""
 	}
+	return p.resolveEXAddress(ctx, session, ex)
+}
 
+// resolveEXAddress asks the server and remembers an answer, including that
+// there is none. A failed call is not remembered.
+func (p *Provider) resolveEXAddress(ctx context.Context, session *accountSession, ex string) (string, bool) {
+	key := strings.ToLower(ex)
 	resp, err := ews.Call[wire.ResolveNamesResponse](ctx, session.ews, wire.ResolveNames{Entry: ex})
 	if err != nil {
 		return "", false
@@ -345,10 +348,33 @@ func (p *Provider) lookupEXAddress(ctx context.Context, session *accountSession,
 	return "", false
 }
 
-// FetchMessageBody implements [appmail.MailProvider]. It tries
-// IncludeMimeContent first and falls back to GetItem(BodyType=Best), treating
-// an empty <Body/> as "".
-func (p *Provider) FetchMessageBody(
+// FetchMessageContent implements [appmail.MailProvider]. It reads the body and
+// the To, Cc and Bcc recipients in the same request. A server that rejects the
+// recipient properties still opens the message, with no recipients.
+//
+// Looking up a legacy Exchange address costs one ResolveNames call. At most
+// [maxNewRecipientLookups] new addresses are looked up, within
+// [recipientLookupWindow] in total. Past that, an entry keeps its name and has
+// no address. The body never waits longer than that for a lookup.
+func (p *Provider) FetchMessageContent(
+	ctx context.Context,
+	folder domainmail.FolderReference,
+	messageID domainshared.MessageID,
+) (domainmail.MessageContent, error) {
+	session, err := p.requireSession(folder.AccountID())
+	if err != nil {
+		return domainmail.MessageContent{}, err
+	}
+	read, err := p.readMessage(ctx, session, messageID, true)
+	if err != nil {
+		return domainmail.MessageContent{}, err
+	}
+	return domainmail.NewMessageContent(read.body, p.mapRecipients(ctx, session, read.item)), nil
+}
+
+// fetchMessageBody reads only the body. A reply or forward asks the server for
+// its own recipients.
+func (p *Provider) fetchMessageBody(
 	ctx context.Context,
 	folder domainmail.FolderReference,
 	messageID domainshared.MessageID,
@@ -357,83 +383,170 @@ func (p *Provider) FetchMessageBody(
 	if err != nil {
 		return domainmail.MessageBody{}, err
 	}
+	read, err := p.readMessage(ctx, session, messageID, false)
+	return read.body, err
+}
 
-	mimeResp, err := ews.Call[wire.ItemResponse](ctx, session.ews, wire.GetMimeContent{
-		IDs: wire.ItemIDs{wire.ItemID{ID: messageID.Value()}},
-	})
+// messageRead is what one message read returned: the body and the item that
+// carried it, which holds the recipients when they were asked for.
+type messageRead struct {
+	body domainmail.MessageBody
+	item wire.Item
+}
+
+// readMessage reads the body, and with recipients also the To, Cc and Bcc
+// properties. If the server rejected those properties, and the read failed
+// for it, it reads once more without them: a message that opened before must
+// still open. A message that changed or is gone, a denied mailbox, a lost
+// connection and throttling are not retried, because asking for less does not
+// help.
+func (p *Provider) readMessage(
+	ctx context.Context,
+	session *accountSession,
+	messageID domainshared.MessageID,
+	recipients bool,
+) (messageRead, error) {
+	read, rejected, err := p.readMessageOnce(ctx, session, messageID, recipients)
+	if err != nil && recipients && (recipientsRejected(err) || rejected && failedAtTheServer(err)) {
+		read, _, err = p.readMessageOnce(ctx, session, messageID, false)
+	}
+	return read, err
+}
+
+// readMessageOnce tries IncludeMimeContent first and falls back to
+// GetItem(BodyType=Best), treating an empty <Body/> as "". It reports whether
+// the MIME request was rejected because of the recipient properties.
+func (p *Provider) readMessageOnce(
+	ctx context.Context,
+	session *accountSession,
+	messageID domainshared.MessageID,
+	recipients bool,
+) (read messageRead, rejected bool, err error) {
+	ids := wire.ItemIDs{wire.ItemID{ID: messageID.Value()}}
+	mimeResp, err := ews.Call[wire.ItemResponse](ctx, session.ews, wire.GetMimeContent{IDs: ids, Recipients: recipients})
 	if err == nil {
-		if body, ok, mimeErr := extractMimeBody(session, mimeResp, messageID); mimeErr != nil {
-			return domainmail.MessageBody{}, mimeErr
-		} else if ok {
-			return body, nil
+		mime, mimeErr := extractMimeBody(session, mimeResp)
+		switch {
+		case mimeErr != nil:
+			return messageRead{}, false, mimeErr
+		case mime.outcome == mimeRead:
+			return mime.read, false, nil
 		}
+		rejected = mime.outcome == mimeRejected
 	} else if !shouldFallbackFromMime(err) {
-		return domainmail.MessageBody{}, mapMessageReadError(err)
+		return messageRead{}, false, mapMessageReadError(err)
+	} else {
+		rejected = recipientsRejected(err)
 	}
 
-	bodyResp, err := ews.Call[wire.ItemResponse](ctx, session.ews, wire.GetItemBody{
-		IDs: wire.ItemIDs{wire.ItemID{ID: messageID.Value()}},
-	})
+	read, err = p.readBodyFallback(ctx, session, ids, recipients)
+	return read, rejected, err
+}
+
+func (p *Provider) readBodyFallback(
+	ctx context.Context,
+	session *accountSession,
+	ids wire.ItemIDs,
+	recipients bool,
+) (messageRead, error) {
+	bodyResp, err := ews.Call[wire.ItemResponse](ctx, session.ews, wire.GetItemBody{IDs: ids, Recipients: recipients})
 	if err != nil {
-		return domainmail.MessageBody{}, mapMessageReadError(err)
+		return messageRead{}, mapMessageReadError(err)
 	}
 	msg, err := bodyResp.Messages.Single()
 	if err != nil {
-		return domainmail.MessageBody{}, appshared.ErrInvalidResponse
+		return messageRead{}, appshared.ErrInvalidResponse
 	}
 	if msgErr := msg.Err(); msgErr != nil {
-		return domainmail.MessageBody{}, mapMessageReadError(msgErr)
+		return messageRead{}, mapMessageReadError(msgErr)
 	}
 	it, err := msg.Items.Single()
 	if err != nil {
-		return domainmail.MessageBody{}, appshared.ErrInvalidResponse
+		return messageRead{}, appshared.ErrInvalidResponse
 	}
 	session.rememberItemID(it.ItemID)
 	if it.Body == nil {
-		return domainmail.NewMessageBody(domainmail.BodyTypeText, ""), nil
+		return messageRead{body: domainmail.NewMessageBody(domainmail.BodyTypeText, ""), item: it}, nil
 	}
 	if len(it.Body.Content) > maxMimeBodyBytes {
-		return domainmail.MessageBody{}, appshared.ErrResourceLimitExceeded
+		return messageRead{}, appshared.ErrResourceLimitExceeded
 	}
 	bodyType := domainmail.BodyTypeText
 	if strings.EqualFold(it.Body.Type, "HTML") {
 		bodyType = domainmail.BodyTypeHTML
 	}
-	return domainmail.NewMessageBody(bodyType, it.Body.Content), nil
+	return messageRead{body: domainmail.NewMessageBody(bodyType, it.Body.Content), item: it}, nil
 }
 
-func extractMimeBody(
-	session *accountSession,
-	resp wire.ItemResponse,
-	_ domainshared.MessageID,
-) (domainmail.MessageBody, bool, error) {
+// recipientsRejected reports whether err is the server refusing a property of
+// the request.
+func recipientsRejected(err error) bool {
+	return wire.HasCode(err, wire.CodeSchemaValidation, wire.CodeInvalidPropertyRequest, wire.CodeInvalidPropertyForOperation)
+}
+
+// failedAtTheServer reports whether a read failed because of what the server
+// answered, and not because the message changed, the mailbox denied it, the
+// connection was lost or the server was busy. Only the first can come from a
+// request the server could not serve with the recipient properties.
+func failedAtTheServer(err error) bool {
+	var limited *appshared.RateLimitedError
+	return !(errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) ||
+		errors.Is(err, appmail.ErrMessageChanged) || errors.Is(err, appmail.ErrFolderNotFound) ||
+		errors.Is(err, appshared.ErrSignInRequired) || errors.Is(err, appshared.ErrAccessDenied) ||
+		errors.Is(err, appshared.ErrServiceUnavailable) || errors.As(err, &limited))
+}
+
+type mimeOutcome int
+
+const (
+	// mimeUnusable means the response held no MIME body, so the fallback runs.
+	mimeUnusable mimeOutcome = iota
+	// mimeRead means the response held the body.
+	mimeRead
+	// mimeRejected means the server refused the recipient properties for this
+	// item, so the fallback runs.
+	mimeRejected
+)
+
+type mimeAttempt struct {
+	read    messageRead
+	outcome mimeOutcome
+}
+
+func extractMimeBody(session *accountSession, resp wire.ItemResponse) (mimeAttempt, error) {
 	msg, err := resp.Messages.Single()
 	if err != nil {
-		return domainmail.MessageBody{}, false, nil
+		return mimeAttempt{}, nil
 	}
 	if msgErr := msg.Err(); msgErr != nil {
 		if wire.HasCode(msgErr, wire.CodeItemNotFound) {
-			return domainmail.MessageBody{}, false, appmail.ErrMessageChanged
+			return mimeAttempt{}, appmail.ErrMessageChanged
 		}
-		return domainmail.MessageBody{}, false, nil
+		if recipientsRejected(msgErr) {
+			return mimeAttempt{outcome: mimeRejected}, nil
+		}
+		return mimeAttempt{}, nil
 	}
 	it, err := msg.Items.Single()
 	if err != nil {
-		return domainmail.MessageBody{}, false, nil
+		return mimeAttempt{}, nil
 	}
 	session.rememberItemID(it.ItemID)
 	if it.MimeContent == nil || strings.TrimSpace(it.MimeContent.Content) == "" {
-		return domainmail.MessageBody{}, false, nil
+		return mimeAttempt{}, nil
 	}
 	rawMIME, err := it.MimeContent.Decode()
 	if err != nil {
-		return domainmail.MessageBody{}, false, nil
+		return mimeAttempt{}, nil
 	}
 	if len(rawMIME) > maxMimeBodyBytes {
-		return domainmail.MessageBody{}, false, appshared.ErrResourceLimitExceeded
+		return mimeAttempt{}, appshared.ErrResourceLimitExceeded
 	}
 	body, ok := parseRFC5322Body(rawMIME)
-	return body, ok, nil
+	if !ok {
+		return mimeAttempt{}, nil
+	}
+	return mimeAttempt{read: messageRead{body: body, item: it}, outcome: mimeRead}, nil
 }
 
 func shouldFallbackFromMime(err error) bool {

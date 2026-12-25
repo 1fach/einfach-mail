@@ -395,8 +395,21 @@ func (op GetMessageMetadata) Body(v Version) (any, error) {
 	return GetItem{IDs: op.IDs, Shape: ItemShape{BaseShape: ShapeIDOnly, AdditionalProperties: paths}}.Body(v)
 }
 
+// recipientPaths are the To, Cc and Bcc recipients, which opening a message
+// reads. Microsoft documents that a property that does not exist for an item is
+// left out of the response, and Bcc is only there on mail the user sent or
+// drafted.
+var recipientPaths = Paths{
+	FieldURI{FieldURI: "message:ToRecipients"},
+	FieldURI{FieldURI: "message:CcRecipients"},
+	FieldURI{FieldURI: "message:BccRecipients"},
+}
+
+// GetMimeContent reads the MIME content of an item, and with Recipients also
+// its To, Cc and Bcc recipients.
 type GetMimeContent struct {
-	IDs ItemIDs
+	IDs        ItemIDs
+	Recipients bool
 }
 
 func (GetMimeContent) Action() string      { return "GetItem" }
@@ -404,12 +417,18 @@ func (GetMimeContent) MinVersion() Version { return Exchange2007SP1 }
 func (GetMimeContent) ReadOnly() bool      { return true }
 
 func (op GetMimeContent) Body(v Version) (any, error) {
-	return GetItem{IDs: op.IDs, Shape: ItemShape{BaseShape: ShapeIDOnly, IncludeMimeContent: true}}.Body(v)
+	shape := ItemShape{BaseShape: ShapeIDOnly, IncludeMimeContent: true}
+	if op.Recipients {
+		shape.AdditionalProperties = recipientPaths
+	}
+	return GetItem{IDs: op.IDs, Shape: shape}.Body(v)
 }
 
-// GetItemBody is the MIME fallback: BodyType=Best with body and attachments.
+// GetItemBody is the MIME fallback: BodyType=Best with body and attachments,
+// and with Recipients also the To, Cc and Bcc recipients.
 type GetItemBody struct {
-	IDs ItemIDs
+	IDs        ItemIDs
+	Recipients bool
 }
 
 func (GetItemBody) Action() string      { return "GetItem" }
@@ -417,9 +436,9 @@ func (GetItemBody) MinVersion() Version { return Exchange2007SP1 }
 func (GetItemBody) ReadOnly() bool      { return true }
 
 func (op GetItemBody) Body(v Version) (any, error) {
-	return GetItem{IDs: op.IDs, Shape: ItemShape{
-		BaseShape:            ShapeIDOnly,
-		BodyType:             "Best",
-		AdditionalProperties: Paths{FieldURI{FieldURI: "item:Body"}, FieldURI{FieldURI: "item:Attachments"}},
-	}}.Body(v)
+	paths := Paths{FieldURI{FieldURI: "item:Body"}, FieldURI{FieldURI: "item:Attachments"}}
+	if op.Recipients {
+		paths = append(paths, recipientPaths...)
+	}
+	return GetItem{IDs: op.IDs, Shape: ItemShape{BaseShape: ShapeIDOnly, BodyType: "Best", AdditionalProperties: paths}}.Body(v)
 }

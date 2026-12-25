@@ -67,7 +67,7 @@ func TestAnUncachedResultOpensItsServerBody(t *testing.T) {
 	if h.view.mainReader.detail.opened.LoadedFromCache() {
 		t.Error("the uncached result claims its body came from the cache")
 	}
-	if got := h.provider.Count("FetchMessageBody"); got != 1 {
+	if got := h.provider.Count("FetchMessageContent"); got != 1 {
 		t.Errorf("the body was fetched %d times, want once", got)
 	}
 	for _, call := range h.cache.Calls() {
@@ -170,14 +170,14 @@ func TestACachedResultKeepsItsActionsAndShowsNoReason(t *testing.T) {
 	if info, ok := h.tt.AccessByRole(ui.RoleButton, "Delete"); !ok || info.Disabled {
 		t.Errorf("Delete on a cached result = %+v, ok=%v, want enabled", info, ok)
 	}
-	if !h.view.mainReader.detail.opened.LoadedFromCache() && h.provider.Count("FetchMessageBody") == 0 {
+	if !h.view.mainReader.detail.opened.LoadedFromCache() && h.provider.Count("FetchMessageContent") == 0 {
 		t.Error("a cached result did not open through the cache")
 	}
 }
 
 func TestAnUncachedResultThatCannotBeFetchedShowsAFailureWithoutTheCause(t *testing.T) {
 	h := newServerHitHarness(t)
-	h.provider.FetchBodyFn = func(context.Context) (domainmail.MessageBody, error) {
+	h.provider.ContentBodyFn = func(context.Context) (domainmail.MessageBody, error) {
 		return domainmail.MessageBody{}, appshared.ErrRateLimited
 	}
 	if err := h.tt.Click(rowServerOnly); err != nil {
@@ -195,7 +195,7 @@ func TestAnUncachedResultThatCannotBeFetchedShowsAFailureWithoutTheCause(t *test
 func TestChangingTheSearchWhileAServerBodyLoadsDropsTheLateBody(t *testing.T) {
 	h := newServerHitHarness(t)
 	gate := make(chan struct{})
-	h.provider.FetchBodyFn = func(context.Context) (domainmail.MessageBody, error) {
+	h.provider.ContentBodyFn = func(context.Context) (domainmail.MessageBody, error) {
 		<-gate
 		return domainmail.NewMessageBody(domainmail.BodyTypeText, serverBodyMarker), nil
 	}
