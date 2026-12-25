@@ -603,3 +603,32 @@ func TestAnUnclassifiedMessageNeverShowsAFocusedBadge(t *testing.T) {
 		}
 	})
 }
+
+func TestInboxTabsSitOnAHairlineThatRunsPastThem(t *testing.T) {
+	for name, dark := range map[string]bool{"light": false, "dark": true} {
+		t.Run(name, func(t *testing.T) {
+			h := newClassificationHarness(t, fullCaps())
+			h.tt.SetDark(dark)
+			h.tt.Frame()
+			focused, ok := h.tab("Focused")
+			if !ok {
+				t.Fatal("no Focused tab")
+			}
+			other, _ := h.tab("Other")
+			img := h.tt.Image()
+			// A point to the right of the tabs shows only the list and the line.
+			x := int(other.Bounds.X+other.Bounds.W) + 40
+			bg := img.RGBAAt(x, int(focused.Bounds.Y)-1)
+			var lines []int
+			for y := int(focused.Bounds.Y); y < int(focused.Bounds.Y+focused.Bounds.H)+4; y++ {
+				if img.RGBAAt(x, y) != bg {
+					lines = append(lines, y)
+				}
+			}
+			bottom := int(focused.Bounds.Y + focused.Bounds.H)
+			if len(lines) != 1 || lines[0] < bottom-2 || lines[0] > bottom {
+				t.Errorf("rows drawn right of the tabs = %v, want one hairline at the foot of the tabs (y %d)", lines, bottom)
+			}
+		})
+	}
+}

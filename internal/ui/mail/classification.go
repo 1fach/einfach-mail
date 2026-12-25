@@ -132,15 +132,26 @@ func pluralMessages(n int) string {
 	return fmt.Sprintf("%d messages", n)
 }
 
+// inboxTabsGap is the space the list's column puts between its header, the
+// tabs and the first day heading.
+const inboxTabsGap float32 = 2
+
 func (v *View) buildInboxTabs() {
 	v.show(v.showingInboxTabs, func() {
-		ui.Row().Key("mail-inbox-tabs").Style(s.Padding(0, theme.SpaceM, 0, theme.SpaceM), s.NoShrink(true)).Children(func() {
-			components.UnderlineTabs(components.UnderlineTabsSpec{
-				ID:       "mail-inbox-view",
-				Label:    "Inbox view",
-				Selected: v.inboxTabIndex,
-				Tabs:     live(v, v.inboxTabSpecs),
-			}).OnChange(v.act(func() { v.selectInboxTab(inboxTab(v.inboxTabIndex.Peek())) }))
+		// The row sits in the list's inset, so the tabs start further in than
+		// the row's own padding, and the hairline runs under them.
+		ui.Column().Key("mail-inbox-tabs-slot").Style(s.Padding(inboxTabsGap, theme.SpaceS), s.NoShrink(true)).Children(func() {
+			ui.Row().Key("mail-inbox-tabs").Style(
+				s.Padding(0, theme.SpaceM), s.Height(theme.Length(theme.ControlHeight)),
+				s.BorderWidth(0, 0, 1, 0), s.BorderColor(theme.Of().Divider),
+			).Children(func() {
+				components.UnderlineTabs(components.UnderlineTabsSpec{
+					ID:       "mail-inbox-view",
+					Label:    "Inbox view",
+					Selected: v.inboxTabIndex,
+					Tabs:     live(v, v.inboxTabSpecs),
+				}).OnChange(v.act(func() { v.selectInboxTab(inboxTab(v.inboxTabIndex.Peek())) }))
+			})
 		})
 	})
 }
