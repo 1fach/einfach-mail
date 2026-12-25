@@ -391,3 +391,32 @@ func TestOpaqueGlassPillIsTheSameOverAnySurface(t *testing.T) {
 		}
 	})
 }
+
+// A pill without rules between its actions still sets groups apart where an
+// action asks for a rule before it.
+func TestGlassPillDividerBeforeSetsGroupsApart(t *testing.T) {
+	tt := newTester(t, func() {
+		ui.Column().Children(func() {
+			GlassPillGroupWith("grouped", "Groups", GlassPillOptions{NoDividers: true, Compact: true}, func() []GlassPillAction {
+				return []GlassPillAction{
+					{ID: "a", Label: "A", Icon: icons.Reply},
+					{ID: "b", Label: "B", Icon: icons.Reply},
+					{ID: "c", Label: "C", Icon: icons.Reply, DividerBefore: true},
+				}
+			})
+			GlassPillGroupWith("plain", "Plain", GlassPillOptions{NoDividers: true, Compact: true}, func() []GlassPillAction {
+				return []GlassPillAction{{ID: "x", Label: "X", Icon: icons.Reply}, {ID: "y", Label: "Y", Icon: icons.Reply}}
+			})
+		})
+	}, 400, 200)
+	gap := func(left, right string) float32 {
+		l, r := mustRole(t, tt, ui.RoleButton, left).Bounds, mustRole(t, tt, ui.RoleButton, right).Bounds
+		return r.X - (l.X + l.W)
+	}
+	if apart, joined := gap("B", "C"), gap("A", "B"); apart <= joined+1 {
+		t.Errorf("the gap before a divider is %v, want more than the %v between neighbors", apart, joined)
+	}
+	if got, want := gap("X", "Y"), gap("A", "B"); got != want {
+		t.Errorf("a pill with no divider asked for has gap %v, want %v", got, want)
+	}
+}

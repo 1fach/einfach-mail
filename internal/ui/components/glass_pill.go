@@ -58,6 +58,10 @@ type GlassPillAction struct {
 	Static bool
 	// Menu, when set, opens a menu instead of running OnClick.
 	Menu func(m *ui.Menu)
+	// DividerBefore draws a rule before the action in a pill that has
+	// [GlassPillOptions.NoDividers], so that it sets groups of actions apart. It
+	// never changes for an ID.
+	DividerBefore bool
 }
 
 func (a GlassPillAction) id() string { return a.ID }
@@ -131,6 +135,8 @@ func GlassPillGroupWith(id, label string, opts GlassPillOptions, actions func() 
 			id := ui.Untrack(action).ID
 			if !opts.NoDividers {
 				ui.Show(func() bool { return first.Get() != id }, glassDivider)
+			} else if ui.Untrack(action).DividerBefore {
+				glassDivider()
 			}
 			button(action)
 		})

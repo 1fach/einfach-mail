@@ -144,11 +144,14 @@ type composerState struct {
 	loadedVersion uint64
 	// signed is the text as the signature was inserted, so a body that is
 	// still only that holds nothing the person wrote.
-	signed   richtext.Text
-	gate     *selectionGate
-	linkOpen bool
-	linkURL  *ui.Signal[string]
-	linkErr  string
+	signed richtext.Text
+	gate   *selectionGate
+	// toolbarOpen is the floating toolbar behind Aa. It starts closed in every
+	// message.
+	toolbarOpen bool
+	linkOpen    bool
+	linkURL     *ui.Signal[string]
+	linkErr     string
 }
 
 func newComposerState(mode composerMode, session uint64) *composerState {
@@ -785,6 +788,7 @@ func (v *View) buildComposerActions(cs *composerState) {
 		Children(func() {
 			ui.Row().Key("mail-composer-footer-lead").Style(s.Grow(1), s.MinWidth(0), s.Align(s.Center), s.Gap(theme.SpaceS), s.Wrap(true)).Children(func() {
 				v.buildAttachButton(cs)
+				v.buildFormatToggle(cs)
 				for _, note := range v.composerFooterNotes(cs) {
 					v.show(note.visible, func() {
 						ui.Text(live(v, note.text)).Key(note.key).
@@ -827,7 +831,7 @@ const (
 )
 
 // composerFooterButton is a button of the footer in the design's three looks:
-// Discard and Close with no surface, Save draft on the active fill, and Send in
+// Discard and Close with no surface, Save draft on the card fill with a firm hairline, and Send in
 // the accent with its paper plane.
 func composerFooterButton(key string, label func() string, kind footerButtonKind) ui.Element {
 	p := theme.Of()
@@ -843,8 +847,8 @@ func composerFooterButton(key string, label func() string, kind footerButtonKind
 			s.Disabled(s.TextColor(p.TextDisabled)))
 	case footerSecondary:
 		weight = s.FontWeight(s.Medium)
-		look = s.Of(look, s.Padding(0, theme.SpaceM), s.Background(p.Active), s.BorderColor(p.Divider),
-			s.Hover(s.Background(p.ListHover.Over(p.Active))), s.Pressed(s.Background(p.Active)),
+		look = s.Of(look, s.Padding(0, theme.SpaceM), s.Background(p.Card), s.BorderColor(p.HairlineStrong),
+			s.Hover(s.Background(p.ListHover.Over(p.Card))), s.Pressed(s.Background(p.Active)),
 			s.Disabled(s.TextColor(p.TextDisabled), s.Opacity(0.6)))
 	case footerPrimary:
 		weight = s.FontWeight(s.Semibold)

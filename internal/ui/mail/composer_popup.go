@@ -85,7 +85,7 @@ func (b *composerBody) popupVisible() bool {
 	if anchor == caret || cs.gate.isDismissed(anchor, caret) {
 		return false
 	}
-	if !v.richTextAvailable() || b.disabled() || cs.linkOpen || !b.focusIn.Get() || !cs.gate.settled() || !b.geom.Get().ok {
+	if !v.richTextAvailable() || b.disabled() || cs.linkOpen || cs.toolbarOpen || !b.focusIn.Get() || !cs.gate.settled() || !b.geom.Get().ok {
 		return false
 	}
 	// A Shift that is held in the text means the next arrow extends the
@@ -145,4 +145,100 @@ func (b *composerBody) popupActions() []components.GlassPillAction {
 		pill("code", "Code", icons.Code, f.Code == richtext.FormatOn, doc.ToggleCode),
 		pill("link", "Link", icons.Link, f.Link != "" || cs.linkOpen, b.v.act(cs.toggleLink)),
 	}
+}
+
+// Sizes of the toolbar at the usual text size, which centers it on the text
+// column.
+const toolbarBottomGap float32 = 12
+
+// buildToolbar is the toolbar behind Aa, floating over the foot of the page,
+// centered on the text column. While it is open the popup stays away.
+func (b *composerBody) buildToolbar() {
+	v, cs := b.v, b.cs
+	ui.Row().Key(fmt.Sprintf("mail-format-toolbar-row-%d", cs.session)).
+		Hidden(live(v, func() bool { return !cs.toolbarOpen || !v.richTextAvailable() })).
+		Style(
+			s.Position(s.Absolute), s.Left(0), s.Right(0), s.Bottom(toolbarBottomGap),
+			s.MaxWidth(composerColumnWidth+2*theme.SpaceXL), s.Padding(0, theme.SpaceXL), s.Justify(s.Center),
+		).
+		Children(func() {
+			components.GlassPillGroupWith(fmt.Sprintf("mail-format-toolbar-%d", cs.session), "Text formatting",
+				components.GlassPillOptions{NoDividers: true, Compact: true, Opaque: true}, live(v, b.toolbarActions)).
+				KeepFocus().
+				OnKey(func(k ui.KeyEvent) bool {
+					if k.Key != ui.KeyEscape {
+						return false
+					}
+					b.editor.Focus()
+					return true
+				})
+		})
+}
+
+func (b *composerBody) toolbarActions() []components.GlassPillAction {
+	cs, doc := b.cs, b.cs.doc
+	f := doc.Formatting()
+	off := b.disabled()
+	pill := func(id, label string, icon *ui.SVG, active bool, run func()) components.GlassPillAction {
+		return components.GlassPillAction{
+			ID: fmt.Sprintf("mail-toolbar-%s-%d", id, cs.session), Label: label, Icon: icon, Active: active, Toggle: true,
+			Disabled: off, KeepFocus: true, OnClick: run,
+		}
+	}
+	heading := pill("heading", "Heading", icons.TextHeading, f.Paragraph.Heading == composerHeadingLevel, func() {
+		if doc.Formatting().Paragraph.Heading == composerHeadingLevel {
+			doc.SetHeading(0)
+			return
+		}
+		doc.SetHeading(composerHeadingLevel)
+	})
+	heading.DividerBefore = true
+	bullets := pill("bullets", "Bulleted list", icons.ListBullets, f.Paragraph.List == richtext.Bullets, func() { doc.ToggleList(richtext.Bullets) })
+	link := pill("link", "Link", icons.Link, f.Link != "" || cs.linkOpen, b.v.act(cs.toggleLink))
+	link.DividerBefore = true
+	return []components.GlassPillAction{
+		pill("bold", "Bold", icons.TextBold, f.Bold == richtext.FormatOn, doc.ToggleBold),
+		pill("italic", "Italic", icons.TextItalic, f.Italic == richtext.FormatOn, doc.ToggleItalic),
+		pill("underline", "Underline", icons.TextUnderline, f.Underline == richtext.FormatOn, doc.ToggleUnderline),
+		pill("strike", "Strikethrough", icons.TextStrikethrough, f.Strikethrough == richtext.FormatOn, doc.ToggleStrikethrough),
+		pill("code", "Code", icons.Code, f.Code == richtext.FormatOn, doc.ToggleCode),
+		heading,
+		bullets,
+		pill("numbers", "Numbered list", icons.ListNumbers, f.Paragraph.List == richtext.Numbers, func() { doc.ToggleList(richtext.Numbers) }),
+		pill("quote", "Quote", icons.Quotes, f.Paragraph.Quote, doc.ToggleQuote),
+		link,
+	}
+}
+
+// composerHeadingLevel is the level the Heading button makes: a message has
+// one size of heading.
+const composerHeadingLevel = 2
+
+func (cs *composerState) toggleToolbar() { cs.toolbarOpen = !cs.toolbarOpen }
+
+// buildFormatToggle is Aa in the footer, which opens and closes the toolbar. It
+// shows only where the account can send formatting.
+func (v *View) buildFormatToggle(cs *composerState) {
+	p := theme.Of()
+	size := theme.Length(theme.ControlHeight)
+	v.show(v.richTextAvailable, func() {
+		ui.ButtonBase().Key(fmt.Sprintf("mail-format-toggle-%d", cs.session)).
+			// The name holds the text the button shows.
+			Label("Aa formatting").
+			Tooltip("Formatting").
+			Checked(live(v, func() bool { return cs.toolbarOpen })).
+			Disabled(live(v, v.composerFieldsDisabled)).
+			OnClick(v.act(cs.toggleToolbar)).
+			Style(
+				s.Width(size), s.Height(size), s.NoShrink(true), s.Padding(0), s.Radius(theme.RadiusS),
+				s.Align(s.Center), s.Justify(s.Center),
+				s.TextColor(p.TextMuted), s.Hover(s.Background(p.ListHover), s.TextColor(p.Text)),
+				s.Pressed(s.Background(p.Active)),
+				s.Checked(s.Background(p.ListActive), s.TextColor(p.TextAccent)),
+				s.Disabled(s.TextColor(p.TextDisabled)),
+			).
+			Children(func() {
+				ui.Text("Aa").Style(s.FontSize(theme.Body), s.FontWeight(s.Medium))
+			})
+	})
 }

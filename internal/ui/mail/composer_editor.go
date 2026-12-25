@@ -116,6 +116,7 @@ func (v *View) buildComposerBody(cs *composerState) {
 		Children(func() {
 			b.buildEditor()
 			b.buildPopup()
+			b.buildToolbar()
 		})
 	b.followFocus()
 }
