@@ -250,9 +250,14 @@ type Hooks struct {
 	OnSignOutFinished func(SignOutDisposition)
 	// SignOutBlock runs on the main thread when a sign-out is asked for. It may
 	// return a check that runs off it and returns the error that already blocks
-	// the removal, so the person is told before any confirmation opens. The
-	// removal itself still refuses by the same rule.
+	// the removal. It runs before the confirmation opens, and again once the
+	// person confirmed and before anything is closed, so a refusal leaves the
+	// panes as they were. The removal itself still refuses by the same rule.
 	SignOutBlock func() func(context.Context) error
+	// UnsavedInput reports whether signing out would close a message that was
+	// being written and not saved. The confirmation says so, so it is read in a
+	// binding and must follow the workspace's own state.
+	UnsavedInput func() bool
 	// CacheOpenError is the error that kept the account's cache from opening, or
 	// nil. OpeningLabel names what the workspace is opening, or is empty. Both
 	// are read in bindings, so they must follow the workspace's own state.

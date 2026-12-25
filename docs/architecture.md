@@ -986,3 +986,8 @@ Every domain, application, wire, and transport type holding attachment names, ID
    - Never auto-retry uncertain POST/PATCH/DELETE/Move/Create/Rename/Copy/MarkAsJunk calls.
    - Graph follows opaque `@odata.nextLink`/`@odata.deltaLink` only after verifying HTTPS and configured Graph authority; redirects are disabled on bearer-authenticated requests.
    - EWS follows [docs/ews-design.md](ews-design.md): HTTPS endpoint validation, challenge-first origin-confirmed Autodiscover, per-operation server version negotiation (`Exchange2007_SP1` baseline upgraded from `ServerVersionInfo`), full EPA NTLMv2 / pluggable auth, safe `401` re-auth before dispatch, and batched/no-replay write semantics.
+5. **Sign-out order:**
+   - A confirmed sign-out first runs a read-only check of the unresolved-send and unresolved-calendar-creation markers, off the main thread (`Hooks.SignOutBlock`). A refusal at this point is said on the account card and leaves every pane, composer and pop-out window open with its content.
+   - Only when the check passes does the workspace close the panes. From then on nothing reads or writes the cache, and the removal runs under the account reservation. The cache's own check under its lock (`verifyRemovable`) stays the one that counts, so a marker that appeared after the read-only check still refuses the removal.
+   - The Settings dialog is modal, so no send or event creation can start between the two checks. A send already running has its marker, and the read-only check refuses it.
+   - The confirmation adds "The message you are writing is closed and not saved." while the Mail pane's composer holds input a draft would not keep (`View.HasUnsavedComposer`).

@@ -42,6 +42,13 @@ func (p removalPrompt) action() string {
 
 const removalBody = "The saved sign-in, the local mail and calendar, and your signature are removed from this device."
 
+// unsavedMessageNotice is added while a composer holds input that is not saved.
+const unsavedMessageNotice = "The message you are writing is closed and not saved."
+
+func (v *View) holdsUnsavedInput() bool {
+	return v.hooks.UnsavedInput != nil && v.hooks.UnsavedInput()
+}
+
 // removalPromptFor is the confirmation the current status offers, or the zero
 // value when it offers none.
 func (v *View) removalPromptFor() removalPrompt {
@@ -62,28 +69,42 @@ func (v *View) AskSignOut() {
 	if prompt.kind == removalNone || !v.canSignOut() {
 		return
 	}
-	var check func(context.Context) error
-	if v.hooks.SignOutBlock != nil {
-		check = v.hooks.SignOutBlock()
-	}
+	check := v.signOutCheck()
 	if check == nil {
 		v.commit(func() { v.openRemoval(prompt) })
 		return
 	}
 	v.askSeq++
 	asked := v.askSeq
+	v.runSignOutCheck(check, func(blocked error) {
+		switch {
+		case asked != v.askSeq:
+		case blocked != nil:
+			v.cacheRemovalError = blocked
+		case v.removalPromptFor() == prompt:
+			v.openRemoval(prompt)
+		}
+	})
+}
+
+// signOutCheck is the workspace's check for a refusal that is already known, or
+// nil when it has none.
+func (v *View) signOutCheck() func(context.Context) error {
+	if v.hooks.SignOutBlock == nil {
+		return nil
+	}
+	return v.hooks.SignOutBlock()
+}
+
+// runSignOutCheck runs check off the main thread, keeps the view busy meanwhile
+// and calls decide with its result on the main thread.
+func (v *View) runSignOutCheck(check func(context.Context) error, decide func(blocked error)) {
 	v.commit(func() { v.busy = true })
 	go func() {
 		blocked := check(context.Background())
 		v.postUI(func() {
 			v.busy = false
-			switch {
-			case asked != v.askSeq:
-			case blocked != nil:
-				v.cacheRemovalError = blocked
-			case v.removalPromptFor() == prompt:
-				v.openRemoval(prompt)
-			}
+			decide(blocked)
 		})
 	}()
 }
@@ -122,6 +143,7 @@ func (v *View) buildRemovalDialog() {
 		components.ConfirmPanel(panel).Key("remove-confirm-modal").Role(ui.RoleAlertDialog).Label(prompt.heading())
 		components.DialogHeading(prompt.heading())
 		components.DialogBody(removalBody)
+		ui.Show(v.holdsUnsavedInput, func() { components.DialogBody(unsavedMessageNotice) })
 		components.DialogButtons(func() {
 			components.DialogCancelButton("Cancel").Key("cancel-removal").
 				AutoFocus().
