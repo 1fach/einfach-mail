@@ -4,8 +4,6 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/egoist/mygo/ui"
-
 	appmail "einfach-mail/internal/application/mail"
 	appshared "einfach-mail/internal/application/shared"
 	domainmail "einfach-mail/internal/domain/mail"
@@ -39,19 +37,20 @@ func emptyFolderText(name string) string {
 		"You can recover them from there until Deleted Items is emptied. Subfolders stay where they are."
 }
 
-// buildEmptyFolderDialog relies on MyGo focusing the last button that is not
-// destructive, so Enter and Escape both keep the messages.
+// buildEmptyFolderDialog starts on Cancel, so Enter and Escape both keep the
+// messages.
 func (v *View) buildEmptyFolderDialog() {
-	v.alert(
-		func() bool { return v.emptyFolder.confirmOpen },
-		func() { v.emptyFolder.confirmOpen = false },
-		components.Fixed(emptyFolderTitle), func() string { return emptyFolderText(v.emptyFolder.name) },
-		ui.AlertButton{Label: "Cancel"},
-		ui.AlertButton{Label: emptyFolderConfirmLabel, Destructive: true, OnClick: v.act(func() {
+	v.confirm(confirmSpec{
+		open:      func() bool { return v.emptyFolder.confirmOpen },
+		dismissed: func() { v.emptyFolder.confirmOpen = false },
+		title:     components.Fixed(emptyFolderTitle),
+		message:   func() string { return emptyFolderText(v.emptyFolder.name) },
+		cancel:    "Cancel",
+		action: confirmAction{label: emptyFolderConfirmLabel, destructive: true, onClick: v.act(func() {
 			v.emptyFolder.confirmOpen = false
 			v.startEmptyFolder(v.emptyFolder.folder, v.emptyFolder.name)
 		})},
-	)
+	})
 }
 
 func (v *View) startEmptyFolder(folder domainmail.FolderReference, name string) {

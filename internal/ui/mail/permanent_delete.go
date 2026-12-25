@@ -4,8 +4,6 @@ import (
 	"errors"
 	"slices"
 
-	"github.com/egoist/mygo/ui"
-
 	appmail "einfach-mail/internal/application/mail"
 	appshared "einfach-mail/internal/application/shared"
 	domainaccount "einfach-mail/internal/domain/account"
@@ -102,19 +100,20 @@ func (v *View) askPermanentDelete(pane *readerPane) {
 	v.dialogPane = pane
 }
 
-// buildPermanentDeleteDialog relies on MyGo focusing the last button that is
-// not destructive, so Enter and Escape both keep the message.
+// buildPermanentDeleteDialog starts on Cancel, so Enter and Escape both keep
+// the message.
 func (v *View) buildPermanentDeleteDialog(pane *readerPane) {
-	v.alert(
-		func() bool { return v.permanentDelete.confirmOpen && v.dialogPane == pane },
-		func() { v.permanentDelete.confirmOpen = false },
-		components.Fixed("Delete this message permanently?"), components.Fixed(permanentDeleteWarning),
-		ui.AlertButton{Label: "Cancel"},
-		ui.AlertButton{Label: permanentDeleteLabel, Destructive: true, OnClick: v.act(func() {
+	v.confirm(confirmSpec{
+		open:      func() bool { return v.permanentDelete.confirmOpen && v.dialogPane == pane },
+		dismissed: func() { v.permanentDelete.confirmOpen = false },
+		title:     components.Fixed("Delete this message permanently?"),
+		message:   components.Fixed(permanentDeleteWarning),
+		cancel:    "Cancel",
+		action: confirmAction{label: permanentDeleteLabel, destructive: true, onClick: v.act(func() {
 			v.permanentDelete.confirmOpen = false
 			v.startPermanentDelete(v.permanentDelete.target)
 		})},
-	)
+	})
 }
 
 func (v *View) startPermanentDelete(target permanentDeleteTarget) {

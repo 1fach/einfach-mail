@@ -1,8 +1,6 @@
 package mail
 
 import (
-	"github.com/egoist/mygo/ui"
-
 	appmail "einfach-mail/internal/application/mail"
 	domainaccount "einfach-mail/internal/domain/account"
 	domainmail "einfach-mail/internal/domain/mail"
@@ -28,19 +26,20 @@ func folderDeleteText(name string) string {
 		"You can recover them from there until Deleted Items is emptied."
 }
 
-// buildFolderDeleteDialog relies on MyGo focusing the last button that is not
-// destructive, so Enter and Escape both keep the folder.
+// buildFolderDeleteDialog starts on Cancel, so Enter and Escape both keep the
+// folder.
 func (v *View) buildFolderDeleteDialog() {
-	v.alert(
-		func() bool { return v.folderDelete.open },
-		func() { v.folderDelete.open = false },
-		components.Fixed(folderDeleteTitle), func() string { return folderDeleteText(v.folderDelete.name) },
-		ui.AlertButton{Label: "Cancel"},
-		ui.AlertButton{Label: folderDeleteConfirmLabel, Destructive: true, OnClick: v.act(func() {
+	v.confirm(confirmSpec{
+		open:      func() bool { return v.folderDelete.open },
+		dismissed: func() { v.folderDelete.open = false },
+		title:     components.Fixed(folderDeleteTitle),
+		message:   func() string { return folderDeleteText(v.folderDelete.name) },
+		cancel:    "Cancel",
+		action: confirmAction{label: folderDeleteConfirmLabel, destructive: true, onClick: v.act(func() {
 			v.folderDelete.open = false
 			v.submitFolderDelete()
 		})},
-	)
+	})
 }
 
 func (v *View) submitFolderDelete() {
