@@ -1,0 +1,290 @@
+import "design/tokens/colors.elyx" as palette
+import "design/tokens/lengths.elyx" as metrics
+import "design/tokens/typography.elyx" as typo
+import "design/components/titlebar.elyx" as chrome
+import "design/components/button.elyx" as buttons
+import "design/components/controls.elyx" as controls
+import "design/blocks/settings-dialog.elyx" as dialogs
+import "internal/ui/icons/assets/arrows-clockwise.svg" as automaticGlyph
+import "design/blocks/account-settings.elyx" as account
+import "resources/icon.png" as appMark
+
+export updateWindow = frame {
+  left: 0px,
+  top: 0px,
+  width: 520px,
+  height: 440px,
+  fill: palette.colors.surface-card,
+  border: palette.colors.hairline-strong,
+  corner-radius: metrics.lengths.window-radius,
+  corner-smoothing: 0.6,
+  overflow: .clip,
+  children: [titleBar, header, releaseNotes, notice, footer],
+
+  titleBar = frame : chrome.titleBar {
+    doc: "Use titleBarNoButtons on tiling desktops that manage their own caption controls. Keep the title, dragging and double-click to maximize.",
+    left: 0px,
+    top: 0px,
+    width: 100%,
+
+    trailing {
+      windowControls {
+        doc: "Caption icons have tooltips and accessible names: Minimize, Maximize (Restore while maximized), and Close."
+      }
+    }
+
+    leading {
+      contextTitle {
+        contents: "Einfach Mail Update"
+      }
+    }
+  }
+
+  header = frame {
+    left: metrics.lengths.space-6,
+    top: 64px,
+    right: metrics.lengths.space-6,
+    layout: {stack: {align-items: .center, item-gap: metrics.lengths.space-3}},
+    children: [badge, heading],
+
+    badge = asset {
+      width: metrics.lengths.avatar-l,
+      height: metrics.lengths.avatar-l,
+      contents: appMark
+    }
+
+    heading = frame {
+      layout: {stack: {direction: .column, item-gap: metrics.lengths.space-1}},
+      children: [updateTitle, subtitle],
+
+      updateTitle = text {
+        fill: palette.colors.text-primary,
+        contents: "Einfach Mail 0.2.0 is available",
+        font-size: typo.typeScale.heading,
+        font-style: "SemiBold"
+      }
+
+      subtitle = text {
+        fill: palette.colors.text-muted,
+        contents: "You have 0.1.0 · Released Dec 25, 2026",
+        font-size: typo.typeScale.body
+      }
+    }
+  }
+
+  releaseNotes = frame : dialogs.insetGroup {
+    doc: "Render untrusted release notes as plain text only, with no HTML or remote images. Append “Release notes were shortened.” when ReleaseNotes.Truncated() is true.",
+    left: metrics.lengths.space-6,
+    top: 128px,
+    right: metrics.lengths.space-6,
+    width: 472px,
+    height: 244px,
+    overflow: .scroll,
+    padding-top: metrics.lengths.space-4,
+    padding-left: metrics.lengths.space-4,
+    padding-bottom: metrics.lengths.space-4,
+    padding-right: metrics.lengths.space-4,
+    border[0].color: palette.colors.hairline,
+    fill[0].color: palette.colors.surface-sunken,
+    layout.stack.item-gap: metrics.lengths.space-2,
+    overrides: [
+      insert(notesTitle, after = .nil),
+      insert(notesText, after = notesTitle)
+    ],
+
+    notesTitle = text {
+      fill: palette.colors.text-primary,
+      contents: "Release notes",
+      font-size: typo.typeScale.body,
+      font-style: "SemiBold"
+    }
+
+    notesText = text {
+      width: 100%,
+      fill: palette.colors.text-primary,
+      contents: "Mail\n• Keep your place when switching folders.\n• Open message attachments from the keyboard.\n\nCalendar\n• Keep event details open when changing weeks.",
+      font-size: typo.typeScale.body,
+      line-height: typo.typeScale.line-body
+    }
+  }
+
+  notice = frame : controls.infoBar {
+    left: metrics.lengths.space-6,
+    top: 324px,
+    width: 472px,
+    display: .none,
+    overrides: [remove(controls.infoBar.actions)],
+
+    lead {
+      message {
+        width: 408px,
+        line-height: typo.typeScale.line-body
+      }
+    }
+  }
+
+  footer = frame {
+    left: metrics.lengths.space-6,
+    right: metrics.lengths.space-6,
+    bottom: metrics.lengths.space-5,
+    layout: {stack: {justify-content: .space-between, align-items: .center}},
+    children: [skipButton, actions],
+
+    skipButton = frame : account.quietPill {
+      padding-left: 0px,
+      border[0].opacity: 0,
+      fill[0].opacity: 0,
+      shadow[0]: .nil,
+
+      label {
+        fill[0].color: palette.colors.text-muted,
+        contents: "Skip this version"
+      }
+    }
+
+    actions = frame {
+      layout: {stack: {align-items: .center, item-gap: metrics.lengths.space-2}},
+      children: [deferButton, commitButton],
+
+      deferButton = frame : account.quietPill {
+        label {
+          contents: "Remind me later"
+        }
+      }
+
+      commitButton = frame : buttons.primaryButton {
+        overrides: [remove(buttons.button.glyph)],
+
+        label {
+          contents: "Install update"
+        }
+      }
+    }
+  }
+}
+
+export progressBar = frame {
+  doc: "When DownloadProgress.KnownTotal() is false, show an indeterminate moving segment and report only bytes downloaded.",
+  left: 0px,
+  top: 550px,
+  width: 340px,
+  height: 6px,
+  fill: palette.colors.hairline-strong,
+  corner-radius: metrics.lengths.radius-pill,
+  overflow: .clip,
+  children: completed,
+
+  completed = frame {
+    left: 0px,
+    top: 0px,
+    width: 57.26%,
+    height: 100%,
+    fill: palette.colors.accent,
+    corner-radius: metrics.lengths.radius-pill
+  }
+}
+
+export updatesGroup = frame : dialogs.insetGroup {
+  left: 820px,
+  top: 0px,
+  overrides: [
+    insert(versionRow, after = .nil),
+    insert(notice, after = versionRow),
+    insert(divider, after = notice),
+    insert(automaticRow, after = divider)
+  ],
+
+  versionRow = frame : dialogs.preferenceRow {
+    width: 100%,
+    padding-top: metrics.lengths.space-3,
+    padding-bottom: metrics.lengths.space-3,
+
+    rowControl {
+      overrides: [insert(checkButton, after = .nil)]
+    }
+
+    rowLead {
+      overrides: [
+        insert(versionTile, after = .nil),
+        insert(versionDetails, after = versionTile),
+        remove(dialogs.preferenceRow.rowLead.rowLabel)
+      ]
+    }
+
+    versionTile = frame {
+      width: metrics.lengths.avatar-m,
+      height: metrics.lengths.avatar-m,
+      fill: {image: {ref: appMark}},
+      corner-radius: metrics.lengths.radius-s,
+      corner-smoothing: 0.6
+    }
+
+    versionDetails = frame {
+      layout: {stack: {direction: .column, item-gap: metrics.lengths.space-1}},
+      children: [versionLabel, statusLabel],
+
+      versionLabel = text {
+        fill: palette.colors.text-primary,
+        contents: "Einfach Mail 0.1.0",
+        font-size: typo.typeScale.body,
+        font-style: "Medium"
+      }
+
+      statusLabel = text {
+        fill: palette.colors.text-muted,
+        contents: "Last checked today, 9:42 AM",
+        font-size: typo.typeScale.caption
+      }
+    }
+
+    checkButton = frame : account.quietPill {
+      overrides: [insert(checkSpinner, after = .nil)],
+
+      label {
+        contents: "Check for updates"
+      }
+
+      checkSpinner = frame : account.spinner {
+        display: .none
+      }
+    }
+  }
+
+  notice = frame : account.cardNotice {
+    width: 100%,
+    display: .none,
+
+    noticeText {
+      contents: "Could not check for updates. Check your connection and try again."
+    }
+  }
+
+  divider = frame : dialogs.rowDivider {
+    width: 100%
+  }
+
+  automaticRow = frame : dialogs.preferenceRow {
+    width: 100%,
+
+    rowLead {
+      overrides: [insert(automaticTile, after = .nil)],
+
+      rowLabel {
+        contents: "Check for updates automatically"
+      }
+    }
+
+    rowControl {
+      overrides: [insert(automaticSwitch, after = .nil)]
+    }
+
+    automaticTile = frame : dialogs.iconTile {
+      tileGlyph {
+        fill[0].color: palette.colors.folder-sent,
+        contents: automaticGlyph
+      }
+    }
+
+    automaticSwitch = frame : dialogs.onSwitch {}
+  }
+}

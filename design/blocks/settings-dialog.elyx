@@ -5,6 +5,7 @@ import "design/components/nav-item.elyx" as nav
 import "internal/ui/icons/assets/user.svg" as accountsGlyph
 import "internal/ui/icons/assets/sun.svg" as appearanceGlyph
 import "internal/ui/icons/assets/bell.svg" as notificationsGlyph
+import "internal/ui/icons/assets/arrows-clockwise.svg" as updatesGlyph
 import "internal/ui/icons/assets/flask.svg" as experimentalGlyph
 import "internal/ui/icons/assets/x.svg" as closeGlyph
 
@@ -16,7 +17,7 @@ import "internal/ui/icons/assets/x.svg" as closeGlyph
 export settingsDialog = frame {
   meta: {code: "internal/ui/settings/view.go"},
   left: 0px,
-  top: 80px,
+  top: 0px,
   width: 840px,
   height: 640px,
   layout: {stack: {align-items: .stretch}},
@@ -74,6 +75,7 @@ export settingsDialog = frame {
         accountsItem,
         appearanceItem,
         notificationsItem,
+        updatesItem,
         experimentalItem
       ],
 
@@ -118,6 +120,21 @@ export settingsDialog = frame {
 
           navLabel {
             contents: "Notifications"
+          }
+        }
+      }
+
+      updatesItem = frame : nav.navItem {
+        width: 100%,
+
+        lead {
+          glyph {
+            fill[0].color: palette.colors.folder-sent,
+            contents: updatesGlyph
+          }
+
+          navLabel {
+            contents: "Updates"
           }
         }
       }
