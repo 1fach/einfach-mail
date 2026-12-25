@@ -623,3 +623,29 @@ func TestConcurrentCalendarWritesAreSerialized(t *testing.T) {
 		t.Fatalf("%d calendar writes overlapped", overlaps.Load())
 	}
 }
+
+func TestHasUnresolvedCreationReadsTheMarkerWithoutChangingIt(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	f := newCalendarFixture(t).synced(t)
+	creation := applicationtest.Creation(f.view, "New")
+
+	if got, err := f.workflow.HasUnresolvedCreation(ctx); err != nil || got {
+		t.Fatalf("HasUnresolvedCreation(none) = %v, %v; want false", got, err)
+	}
+	f.cache.SeedPendingCreation(domaincalendar.RejectedEventCreation(creation))
+	if got, err := f.workflow.HasUnresolvedCreation(ctx); err != nil || got {
+		t.Fatalf("HasUnresolvedCreation(rejected) = %v, %v; want false, a rejection is resolved", got, err)
+	}
+	f.cache.SeedPendingCreation(domaincalendar.UnresolvedEventCreation(creation))
+	if got, err := f.workflow.HasUnresolvedCreation(ctx); err != nil || !got {
+		t.Fatalf("HasUnresolvedCreation(unresolved) = %v, %v; want true", got, err)
+	}
+	if _, found := f.cache.Pending(); !found {
+		t.Fatal("the check removed the marker")
+	}
+	f.cache.Fail("PendingEventCreation", appshared.ErrCacheUnavailable)
+	if _, err := f.workflow.HasUnresolvedCreation(ctx); !errors.Is(err, appshared.ErrCacheUnavailable) {
+		t.Fatalf("HasUnresolvedCreation(cache down) error = %v, want the cache error", err)
+	}
+}
