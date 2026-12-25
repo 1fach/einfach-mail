@@ -132,7 +132,6 @@ func TestListItemTextHangs24PixelsIn(t *testing.T) {
 
 func TestReplyAndReplyAllFocusTheMessageAtOnce(t *testing.T) {
 	t.Parallel()
-	ui.TakeTurn(t)
 	for _, tc := range []struct {
 		name, open string
 		mode       composerMode
