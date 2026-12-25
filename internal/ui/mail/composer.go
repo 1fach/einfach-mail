@@ -146,6 +146,7 @@ type composerState struct {
 	// still only that holds nothing the person wrote.
 	signed richtext.Text
 	gate   *selectionGate
+	marks  markState
 	// toolbarOpen is the floating toolbar behind Aa. It starts closed in every
 	// message.
 	toolbarOpen bool

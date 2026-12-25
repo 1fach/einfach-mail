@@ -173,10 +173,13 @@ func (b *composerBody) buildEditor() {
 			Label:       label,
 			Placeholder: placeholder,
 			ReadOnly:    l.readOnly,
-			NoMarkdown:  !l.formatting,
-			FontSize:    l.size,
-			LineHeight:  theme.LineReading,
-			Theme:       &richtext.Theme{ParagraphSpacing: composerParagraphGap, Indent: composerListIndent},
+			// The editor's own shortcuts change typed text in ways nobody asked
+			// for: the app converts the four marks of the design itself.
+			NoMarkdown: true,
+			OnChange:   func() { cs.afterEdit(l.formatting) },
+			FontSize:   l.size,
+			LineHeight: theme.LineReading,
+			Theme:      &richtext.Theme{ParagraphSpacing: composerParagraphGap, Indent: composerListIndent},
 			// A click on a link while composing must not launch a browser.
 			OnLink:    func(string) {},
 			OnKey:     func(k ui.Key, m ui.Modifiers) bool { return b.key(l, k, m) },
@@ -206,6 +209,9 @@ func (b *composerBody) buildEditor() {
 // key is asked about each key the editor gets, before the editor acts on it.
 func (b *composerBody) key(l editorLook, k ui.Key, m ui.Modifiers) bool {
 	if !l.formatting && plainKey(b.c, b.cs.doc, l.readOnly, k, m) {
+		return true
+	}
+	if k == ui.KeyBackspace && m == 0 && b.cs.undoConversion() {
 		return true
 	}
 	if k == ui.KeyEscape && m == 0 && b.visible != nil && b.visible.Peek() {

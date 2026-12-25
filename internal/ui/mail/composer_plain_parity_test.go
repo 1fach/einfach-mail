@@ -111,3 +111,66 @@ func TestUnformattedTextGoesOutAsThePlainFieldMadeIt(t *testing.T) {
 		}
 	}
 }
+
+// typed is the input a keyboard gives: one character at a time, Enter at each
+// line break.
+func typed(text string) func(tt *ui.Tester) {
+	return func(tt *ui.Tester) { typeLines(tt, text) }
+}
+
+// typedInputs are lines whose characters look like formatting marks. The four
+// marks of the design are left to the accounts that cannot send HTML, since
+// anywhere else typing them is meant to make a block.
+func typedInputs(htmlOK bool) []plainInput {
+	lines := []string{
+		"2*3*4 = 24", "*word* and **bold** and `code` and _x_ and ~~s~~", "snake_case_name", "-- \nAda",
+		"* x\n+ y\n1) z\n2. w", "[ ] task\n[x] done\n```\ncode\n```", "a - b > c # d", "  leading and  repeated   spaces",
+		"line\n\n\nafter empty lines", "emoji 😀 é", "## two\n#x\n-x\n1.x", "10. ten\n1.\n-\n>",
+	}
+	if !htmlOK {
+		lines = append(lines, "- a\n- b\n1. c\n> d\n# e")
+	}
+	inputs := make([]plainInput, 0, len(lines))
+	for _, line := range lines {
+		inputs = append(inputs, plainInput{"typed " + strings.ReplaceAll(line, "\n", "⏎"), typed(line)})
+	}
+	return inputs
+}
+
+// The same table, typed key by key: what goes out is what the plain field made
+// of the same keys.
+func TestTypedTextGoesOutAsThePlainFieldMadeIt(t *testing.T) {
+	t.Parallel()
+	ui.TakeTurn(t)
+	for _, tc := range composerModes {
+		for _, html := range []bool{true, false} {
+			for _, in := range typedInputs(html) {
+				name := tc.name + "/" + in.name
+				if !html {
+					name += "/no HTML"
+				}
+				t.Run(name, func(t *testing.T) {
+					want := plainField(t, in.act)
+					var excluded []domainaccount.MailAction
+					if !html {
+						excluded = append(excluded, domainaccount.MailActionSendHTML)
+					}
+					h, tt := newRichHarness(t, "", excluded...)
+					openComposer(t, h, tt, tc.open, tc.mode)
+					if err := tt.Focus(plainBodyLabelOf(tc.mode)); err != nil {
+						t.Fatal(err)
+					}
+					in.act(tt)
+					tt.Frame()
+					body, msg := h.view.composer.outgoingBody(h.view.formattingOn())
+					if msg != "" {
+						t.Fatalf("outgoing body refused: %s", msg)
+					}
+					if body.IsHTML() || body.PlainText() != want {
+						t.Fatalf("outgoing body html=%v %q, want plain %q", body.IsHTML(), body.PlainText(), want)
+					}
+				})
+			}
+		}
+	}
+}

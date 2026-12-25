@@ -211,7 +211,7 @@ func TestLinkRowAcceptsOnlyHTTPSAndMailto(t *testing.T) {
 
 // Marks typed at a line start format the message, on an account that can send
 // HTML, and the message then goes out as HTML.
-func TestTypedMarksFormatTheMessageWhereHTMLCanBeSent(t *testing.T) {
+func TestTypedBulletMarkFormatsTheMessageWhereHTMLCanBeSent(t *testing.T) {
 	h, tt := newRichHarness(t, "")
 	openComposer(t, h, tt, "New mail", composerNewMessage)
 	cs := openedComposer(t, h, tt)
