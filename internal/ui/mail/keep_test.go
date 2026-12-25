@@ -144,7 +144,7 @@ func TestComposerTextSurvivesResultsResizePopOutAndDockBack(t *testing.T) {
 		if h.view.composer != cs || composerTextsOf(cs) != want {
 			t.Fatalf("%s changed the composer's text", when)
 		}
-		if !tt.HasText(want.subject) || !tt.HasText(want.body) {
+		if body, ok := tt.AccessByRole(ui.RoleTextField, "Message"); !tt.HasText(want.subject) || !ok || body.Value != want.body {
 			t.Fatalf("%s: the fields do not show the text", when)
 		}
 	}
@@ -180,12 +180,12 @@ func TestTypingGoesOnInTheSameFieldAcrossABackgroundResult(t *testing.T) {
 func TestRichDocumentSurvivesResultsResizePopOutAndDockBack(t *testing.T) {
 	h := newPopoutHarness(t)
 	openInline(t, h)
-	cs := switchToRich(t, h.mailTestHarness, h.tt)
-	doc := cs.richDoc
+	cs := openedComposer(t, h.mailTestHarness, h.tt)
+	doc := cs.doc
 	doc.SetText(richtext.NewText("Synthetic rich body"))
 	requireDoc := func(when string) {
 		t.Helper()
-		if h.view.composer != cs || !cs.richMode || cs.richDoc != doc || doc.Text().String() != "Synthetic rich body" {
+		if h.view.composer != cs || cs.doc != doc || doc.Text().String() != "Synthetic rich body" {
 			t.Fatalf("%s changed the rich document", when)
 		}
 	}

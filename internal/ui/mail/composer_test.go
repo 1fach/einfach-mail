@@ -74,7 +74,7 @@ func TestComposerValidationSendAndCanNavigateAwayWhileInFlight(t *testing.T) {
 		t.Fatalf("focus Subject: %v", err)
 	}
 	tt.Type("Hello world")
-	if err := tt.Click("Plain-text message"); err != nil {
+	if err := tt.Click("Message"); err != nil {
 		t.Fatalf("focus Body: %v", err)
 	}
 	tt.Type("Plain-text body")
@@ -156,7 +156,7 @@ func TestComposerReplyReplyAllForwardAndPendingSendRecovery(t *testing.T) {
 		t.Fatalf("focus Forward to: %v", err)
 	}
 	tt.Type("fwd@example.test")
-	if err := tt.Click("Plain-text forward note"); err != nil {
+	if err := tt.Click("Forward note"); err != nil {
 		t.Fatalf("focus Note: %v", err)
 	}
 	tt.Type("FYI")

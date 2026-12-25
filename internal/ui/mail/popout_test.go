@@ -192,7 +192,7 @@ func fillComposer(t *testing.T, h *popoutHarness) *composerState {
 	cs.cc.Set("cc@example.test")
 	cs.bcc.Set("bcc@example.test")
 	cs.subject.Set("Synthetic plan")
-	cs.body.Set("Synthetic body")
+	cs.setBodyText("Synthetic body")
 	h.view.commit(func() {
 		cs.attachments = []SelectedLocalFile{{Path: "/synthetic/doc.txt", Name: "doc.txt", ContentType: "text/plain", Size: 12}}
 	})
@@ -209,7 +209,7 @@ type composerTexts struct{ to, cc, bcc, subject, body, from string }
 func composerTextsOf(cs *composerState) composerTexts {
 	return composerTexts{
 		to: cs.to.Peek(), cc: cs.cc.Peek(), bcc: cs.bcc.Peek(),
-		subject: cs.subject.Peek(), body: cs.body.Peek(), from: cs.fromChoice.Peek(),
+		subject: cs.subject.Peek(), body: cs.bodyText(), from: cs.fromChoice.Peek(),
 	}
 }
 

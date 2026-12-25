@@ -81,7 +81,7 @@ const (
 // what the fields edit, so typed text is safe from background results and from
 // the pane moving to another window or size.
 type composerState struct {
-	to, cc, bcc, subject, body *ui.Signal[string]
+	to, cc, bcc, subject *ui.Signal[string]
 
 	open           bool
 	mode           composerMode
@@ -135,37 +135,46 @@ type composerState struct {
 	// button was pressed, and it is gone with its row open.
 	bccFocus bool
 
-	// richMode means the message is in richDoc. body, the plain-text field's
-	// text, is then not kept up to date.
-	richMode     bool
-	richDoc      *richtext.Document
-	richScroll   *ui.ScrollState
-	formatChoice *ui.Signal[int]
+	// doc is the message, the only copy of its text. A message with no
+	// formatting goes out as plain text, one with formatting as HTML.
+	// loaded is the text a draft filled the document with, so a draft whose
+	// text is still that is left as the server has it.
+	doc    *richtext.Document
+	scroll *ui.ScrollState
+	loaded richtext.Text
+	// signed is the text as the signature was inserted, so a body that is
+	// still only that holds nothing the person wrote.
+	signed richtext.Text
+	gate   *selectionGate
+	marks  markState
+	// space is the room the editor leaves around lists and quotes.
+	space *blockSpace
+	// toolbarOpen is the floating toolbar behind Aa. It starts closed in every
+	// message.
+	toolbarOpen bool
+	linkOpen    bool
+	linkURL     *ui.Signal[string]
+	linkErr     string
+	// plainOnly is "Send as plain text" for this message: no formatting is
+	// offered or sent. confirmPlain asks before it removes formatting.
+	plainOnly    bool
 	confirmPlain bool
-	linkOpen     bool
-	linkURL      *ui.Signal[string]
-	linkErr      string
-
-	// caretToStart asks the body field to put its caret before the inserted
-	// signature. signedBody is the body as inserted. Once it differs, the field
-	// is left alone.
-	caretToStart bool
-	signedBody   string
 }
 
 func newComposerState(mode composerMode, session uint64) *composerState {
 	return &composerState{
-		open:         true,
-		mode:         mode,
-		session:      session,
-		to:           ui.NewSignal(""),
-		cc:           ui.NewSignal(""),
-		bcc:          ui.NewSignal(""),
-		subject:      ui.NewSignal(""),
-		body:         ui.NewSignal(""),
-		fromChoice:   ui.NewSignal(""),
-		formatChoice: ui.NewSignal(formatPlain),
-		linkURL:      ui.NewSignal(""),
+		open:       true,
+		mode:       mode,
+		session:    session,
+		to:         ui.NewSignal(""),
+		cc:         ui.NewSignal(""),
+		bcc:        ui.NewSignal(""),
+		subject:    ui.NewSignal(""),
+		fromChoice: ui.NewSignal(""),
+		doc:        richtext.NewDocument(richtext.NewText("")),
+		scroll:     ui.NewScrollState(),
+		gate:       newSelectionGate(),
+		linkURL:    ui.NewSignal(""),
 	}
 }
 
@@ -436,7 +445,7 @@ func (v *View) buildComposerPane(compact bool) {
 							})
 						})
 						v.buildComposerFormFields(cs)
-						ui.Column().Style(s.Padding(0, theme.SpaceXL, theme.SpaceS)).Children(func() { v.buildRichForwardNote(cs) })
+						ui.Column().Style(s.Padding(0, theme.SpaceXL, theme.SpaceS)).Children(func() { v.buildForwardNote(cs) })
 					})
 				})
 				status := func() (components.InfoBarSpec, bool) { return v.composerStatusNotice(cs) }
@@ -647,18 +656,38 @@ func joinRecipients(list []domainmail.Recipient) string {
 func composerBodyLabels(mode composerMode) (label, placeholder string) {
 	switch mode {
 	case composerReply:
-		return "Plain-text reply", "Write a plain-text reply"
+		return "Reply message", "Write a reply"
 	case composerReplyAll:
-		return "Plain-text reply to all", "Write a plain-text reply to all"
+		return "Reply to all message", "Write a reply to all"
 	case composerForward:
-		return "Plain-text forward note", "Add a plain-text note"
+		return "Forward note", "Add a note"
 	default:
-		return "Plain-text message", "Write a plain-text message"
+		return "Message", "Write a message"
 	}
 }
 
-func (v *View) buildRichForwardNote(cs *composerState) {
-	v.show(func() bool { return cs.richMode && cs.mode == composerForward }, func() {
+// forwardNoteDelay is how long the text rests before the forward note looks
+// for formatting. Finding it reads the whole message, which a key press must
+// not wait for in a long one.
+const forwardNoteDelay = 250 * time.Millisecond
+
+// buildForwardNote says the forwarded message stays plain text while the note
+// above it carries formatting.
+func (v *View) buildForwardNote(cs *composerState) {
+	if cs.mode != composerForward {
+		return
+	}
+	c := ui.Current()
+	formatted := func() bool { return ui.Untrack(func() bool { return hasRichFormatting(cs.doc.Text()) }) }
+	shown := ui.NewSignal(formatted())
+	var cancel func()
+	ui.Watch(cs.doc.Version, func(uint64, uint64) {
+		if cancel != nil {
+			cancel()
+		}
+		cancel = c.After(forwardNoteDelay, func() { shown.Set(formatted()) })
+	})
+	ui.Show(shown.Get, func() {
 		ui.Text("The forwarded message is added as plain text.").Style(mutedCaption)
 	})
 }
@@ -761,23 +790,12 @@ func (v *View) composerStatusDetails(cs *composerState) (msg string, tone theme.
 	}
 }
 
-// draftNote says what to change so the message can be saved as a draft, which
-// needs no attachments, and Plain text on an account that cannot save HTML
-// drafts.
-func draftNote(attachments, rich bool) string {
-	switch {
-	case attachments && rich:
-		return "Remove attachments and switch to Plain text to save a draft."
-	case attachments:
-		return "Remove attachments to save a draft."
-	case rich:
-		return "Switch to Plain text to save a draft."
-	}
-	return ""
-}
+// draftAttachmentsNote says why a message with attachments cannot be saved as
+// a draft.
+const draftAttachmentsNote = "Remove attachments to save a draft."
 
 func (v *View) draftNoteVisible(cs *composerState) bool {
-	return v.draftWritesSupported() && cs.mode == composerNewMessage && (v.richDraftBlocked(cs) || len(cs.attachments) > 0)
+	return v.draftWritesSupported() && cs.mode == composerNewMessage && len(cs.attachments) > 0
 }
 
 func (v *View) buildComposerActions(cs *composerState) {
@@ -796,6 +814,7 @@ func (v *View) buildComposerActions(cs *composerState) {
 		Children(func() {
 			ui.Row().Key("mail-composer-footer-lead").Style(s.Grow(1), s.MinWidth(0), s.Align(s.Center), s.Gap(theme.SpaceS), s.Wrap(true)).Children(func() {
 				v.buildAttachButton(cs)
+				v.buildFormatToggle(cs)
 				for _, note := range v.composerFooterNotes(cs) {
 					v.show(note.visible, func() {
 						ui.Text(live(v, note.text)).Key(note.key).
@@ -838,7 +857,7 @@ const (
 )
 
 // composerFooterButton is a button of the footer in the design's three looks:
-// Discard and Close with no surface, Save draft on the active fill, and Send in
+// Discard and Close with no surface, Save draft on the card fill with a firm hairline, and Send in
 // the accent with its paper plane.
 func composerFooterButton(key string, label func() string, kind footerButtonKind) ui.Element {
 	p := theme.Of()
@@ -854,8 +873,8 @@ func composerFooterButton(key string, label func() string, kind footerButtonKind
 			s.Disabled(s.TextColor(p.TextDisabled)))
 	case footerSecondary:
 		weight = s.FontWeight(s.Medium)
-		look = s.Of(look, s.Padding(0, theme.SpaceM), s.Background(p.Active), s.BorderColor(p.Divider),
-			s.Hover(s.Background(p.ListHover.Over(p.Active))), s.Pressed(s.Background(p.Active)),
+		look = s.Of(look, s.Padding(0, theme.SpaceM), s.Background(p.Card), s.BorderColor(p.HairlineStrong),
+			s.Hover(s.Background(p.ListHover.Over(p.Card))), s.Pressed(s.Background(p.Active)),
 			s.Disabled(s.TextColor(p.TextDisabled), s.Opacity(0.6)))
 	case footerPrimary:
 		weight = s.FontWeight(s.Semibold)
@@ -887,7 +906,7 @@ func (v *View) submitComposer() {
 		v.sendBoundDraft()
 		return
 	}
-	submission, errMsg := validateComposerDraft(cs)
+	submission, errMsg := validateComposerDraft(cs, v.formattingOn())
 	if errMsg != "" {
 		cs.status = composerInvalidDraft
 		cs.validationErr = errMsg
@@ -959,8 +978,8 @@ type validatedSubmission struct {
 	forward    domainmail.ForwardDraft
 }
 
-func validateComposerDraft(cs *composerState) (validatedSubmission, string) {
-	body, errMsg := cs.outgoingBody()
+func validateComposerDraft(cs *composerState, htmlOK bool) (validatedSubmission, string) {
+	body, errMsg := cs.outgoingBody(htmlOK)
 	if errMsg != "" {
 		return validatedSubmission{}, errMsg
 	}

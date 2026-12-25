@@ -146,7 +146,7 @@ func TestComposerEditorFillsTheRoomBelowTheForm(t *testing.T) {
 	t.Parallel()
 	ui.TakeTurn(t)
 	_, tt := newComposerFormHarness(t)
-	body, ok := tt.AccessByRole(ui.RoleTextField, "Plain-text message")
+	body, ok := tt.AccessByRole(ui.RoleTextField, "Message")
 	if !ok {
 		t.Fatal("no message field")
 	}

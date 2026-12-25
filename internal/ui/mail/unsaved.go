@@ -17,10 +17,10 @@ import (
 // Read it in a binding, with [View.Follow], and it follows typing.
 func (v *View) HasUnsavedComposer() bool {
 	cs := v.composer
-	return cs != nil && cs.open && cs.holdsUnsavedInput()
+	return cs != nil && cs.open && cs.holdsUnsavedInput(v.formattingOn())
 }
 
-func (cs *composerState) holdsUnsavedInput() bool {
+func (cs *composerState) holdsUnsavedInput(htmlOK bool) bool {
 	cs.followInput()
 	switch {
 	case cs.status == composerAccepted, cs.status == composerAcceptedNeedsResolution:
@@ -30,7 +30,7 @@ func (cs *composerState) holdsUnsavedInput() bool {
 		// A draft keeps no attachments.
 		return true
 	case cs.bound:
-		return cs.differsFromDraft()
+		return cs.differsFromDraft(htmlOK)
 	}
 	return hasRecipientText(cs.to.Peek()) || hasRecipientText(cs.cc.Peek()) || hasRecipientText(cs.bcc.Peek()) ||
 		strings.TrimSpace(cs.subject.Peek()) != "" || cs.bodyEdited()
@@ -44,10 +44,7 @@ func (cs *composerState) followInput() {
 	cs.cc.Get()
 	cs.bcc.Get()
 	cs.subject.Get()
-	cs.body.Get()
-	if cs.richMode {
-		cs.richDoc.Text()
-	}
+	cs.doc.Text()
 }
 
 func hasRecipientText(raw string) bool {
@@ -56,8 +53,8 @@ func hasRecipientText(raw string) bool {
 
 // differsFromDraft is true for a form the server's draft would not accept as
 // is, as for one that cannot be saved.
-func (cs *composerState) differsFromDraft() bool {
-	content, msg := cs.draftContentFromForm()
+func (cs *composerState) differsFromDraft(htmlOK bool) bool {
+	content, msg := cs.draftContentFromForm(htmlOK)
 	if msg != "" {
 		return true
 	}
@@ -66,13 +63,24 @@ func (cs *composerState) differsFromDraft() bool {
 }
 
 // bodyEdited is false for a body that is blank or only the signature the
-// composer inserted.
+// composer inserted, as it inserted it.
 func (cs *composerState) bodyEdited() bool {
-	if cs.richMode {
-		text := cs.richDoc.Text()
-		return strings.TrimSpace(text.String()) != "" &&
-			(cs.signedBody == "" || !text.Equal(richtext.NewText(cs.signedBody)))
+	text := cs.doc.Text()
+	if !hasVisibleText(text) {
+		return false
 	}
-	body := cs.body.Peek()
-	return strings.TrimSpace(body) != "" && body != cs.signedBody
+	return text.Len() != cs.signed.Len() || !text.Equal(cs.signed)
+}
+
+// hasVisibleText stops at the first character that is not white space, so a
+// long message costs no more to check than a short one.
+func hasVisibleText(text richtext.Text) bool {
+	for _, paragraph := range text.Paragraphs() {
+		for _, run := range paragraph.Runs {
+			if strings.TrimSpace(run.Text) != "" {
+				return true
+			}
+		}
+	}
+	return false
 }

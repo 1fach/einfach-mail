@@ -69,7 +69,7 @@ func TestARepeatedSendDispatchesOnce(t *testing.T) {
 	cs := openInline(t, h)
 	cs.to.Set("bob@example.test")
 	cs.subject.Set("Synthetic plan")
-	cs.body.Set("Synthetic body")
+	cs.setBodyText("Synthetic body")
 	started, gate := make(chan struct{}, 4), make(chan struct{})
 	h.provider.SendFn = func() error { started <- struct{}{}; <-gate; return nil }
 	log := logWrites(h.mailTestHarness)

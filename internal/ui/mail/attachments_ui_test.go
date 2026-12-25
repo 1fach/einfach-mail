@@ -301,7 +301,7 @@ func TestComposerAttachRemoveSaveDraftDisabledAndLocalReadBeforePendingSend(t *t
 	if h.view.canSaveDraft() {
 		t.Fatal("Save draft must be disabled while files are attached")
 	}
-	if !tt.HasText("doc.txt") || !tt.HasText(draftNote(true, false)) {
+	if !tt.HasText("doc.txt") || !tt.HasText(draftAttachmentsNote) {
 		t.Fatal("expected attached file and the draft note")
 	}
 
@@ -309,7 +309,7 @@ func TestComposerAttachRemoveSaveDraftDisabledAndLocalReadBeforePendingSend(t *t
 	// pending send.
 	h.view.composer.to.Set("bob@example.test")
 	h.view.composer.subject.Set("With File")
-	h.view.composer.body.Set("See attached")
+	h.view.composer.setBodyText("See attached")
 	files.readErr = errors.New("permission denied")
 
 	h.view.commit(h.view.submitComposer)

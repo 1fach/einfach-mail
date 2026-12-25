@@ -32,7 +32,7 @@ func (p heldPicker) PickAttachments(context.Context) ([]SelectedLocalFile, error
 	return nil, nil
 }
 
-const richEditorName = "Rich text message"
+const richEditorName = "Message"
 
 // holdSend keeps every send waiting until the returned function lets it fail
 // for want of permission, which leaves the composer editable again.
@@ -54,7 +54,7 @@ func openLongRichMessage(t *testing.T) (*mailTestHarness, *ui.Tester, heldPicker
 	h, tt := newRichHarness(t, "")
 	h.view.opts.AttachmentFiles = picker
 	openComposer(t, h, tt, "New mail", composerNewMessage)
-	switchToRich(t, h, tt)
+	openedComposer(t, h, tt)
 	var lines []string
 	for i := range 60 {
 		lines = append(lines, fmt.Sprintf("line %02d", i))
@@ -95,7 +95,7 @@ func lineAtTheTop(t *testing.T, h *mailTestHarness, tt *ui.Tester) int {
 	editor, _ := tt.AccessByRole(ui.RoleTextField, richEditorName)
 	tt.ClickAt(ui.Point{X: middle.X, Y: editor.Bounds.Y + 16})
 	tt.Frame()
-	doc := h.view.composer.richDoc
+	doc := h.view.composer.doc
 	_, caret := doc.Selection()
 	return strings.Count(string([]rune(doc.Text().PlainText())[:caret]), "\n")
 }
@@ -122,7 +122,7 @@ func TestRichEditorKeepsItsPlaceWhileAFileIsPicked(t *testing.T) {
 	}
 	tt.Type("Q")
 	tt.Frame()
-	if !strings.Contains(h.view.composer.richDoc.Text().PlainText(), "Q") {
+	if !strings.Contains(h.view.composer.doc.Text().PlainText(), "Q") {
 		t.Error("typing after the pick reaches no editor")
 	}
 	tt.Key(ui.Cmd, ui.KeyZ)
@@ -169,16 +169,12 @@ func TestRichTextCannotBeEditedWhileASendRuns(t *testing.T) {
 	h, tt := newRichHarness(t, "")
 	release := holdSend(t, h)
 	openComposer(t, h, tt, "New mail", composerNewMessage)
-	cs := switchToRich(t, h, tt)
+	cs := openedComposer(t, h, tt)
 	fillRecipientAndSubject(t, tt)
 	click(t, tt, richEditorName)
 	tt.Type("Hello world")
 	tt.Key(ui.Cmd, ui.KeyA)
-	sent := documentState(t, cs.richDoc)
-	bold, ok := tt.Find("Bold")
-	if !ok {
-		t.Fatal("the Bold button is not shown")
-	}
+	sent := documentState(t, cs.doc)
 
 	click(t, tt, "Send")
 	waitMailUntil(t, tt, func() bool { return cs.inFlight }, "send running")
@@ -201,12 +197,11 @@ func TestRichTextCannotBeEditedWhileASendRuns(t *testing.T) {
 		{"undo command", func() { tt.Command("undo") }},
 		{"bold key", func() { tt.Key(ui.Cmd, ui.KeyB) }},
 		{"bold command", func() { tt.Command("bold") }},
-		{"bold button", func() { tt.ClickAt(ui.Point{X: bold.X + bold.W/2, Y: bold.Y + bold.H/2}); tt.ClickAt(at) }},
 		{"dropped text", func() { tt.DropData(at, transfer.TextData("dropped"), transfer.Copy) }},
 	} {
 		attempt.edit()
 		tt.Frame()
-		if got := documentState(t, cs.richDoc); got != sent {
+		if got := documentState(t, cs.doc); got != sent {
 			t.Errorf("%s changed the message being sent: %s", attempt.name, got)
 		}
 	}
@@ -216,7 +211,7 @@ func TestRichTextCannotBeEditedWhileASendRuns(t *testing.T) {
 	tt.Frame()
 	click(t, tt, richEditorName)
 	tt.Type("again")
-	if documentState(t, cs.richDoc) == sent {
+	if documentState(t, cs.doc) == sent {
 		t.Error("the editor takes no text after the send")
 	}
 }

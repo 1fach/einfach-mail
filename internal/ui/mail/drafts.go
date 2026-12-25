@@ -150,8 +150,7 @@ func (cs *composerState) bindDraft(draft domainmail.VersionedServerDraft) {
 	cs.bound = true
 }
 
-// fillFromDraft shows a formatted draft in Rich text and any other in Plain
-// text.
+// fillFromDraft shows the draft's text, with its formatting where it has any.
 func (cs *composerState) fillFromDraft(loaded loadedDraft) {
 	content := loaded.draft.Content()
 	cs.to.Set(joinRecipients(content.To()))
@@ -159,11 +158,10 @@ func (cs *composerState) fillFromDraft(loaded loadedDraft) {
 	cs.bcc.Set(joinRecipients(content.Bcc()))
 	cs.subject.Set(content.Subject())
 	if !loaded.isRich {
-		cs.leaveRichMode()
-		cs.body.Set(content.Body().PlainText())
+		cs.showDraftText(richtext.NewText(content.Body().PlainText()))
 		return
 	}
-	cs.showRichText(loaded.rich)
+	cs.showDraftText(loaded.rich)
 }
 
 func (cs *composerState) chooseSenderOf(content domainmail.DraftContent) {
@@ -201,7 +199,7 @@ func (cs *composerState) draftFrom() domainshared.Option[domainmail.Recipient] {
 
 // draftContentFromForm lets a draft lack recipients, a subject and a body, but
 // what is there must be valid.
-func (cs *composerState) draftContentFromForm() (domainmail.DraftContent, string) {
+func (cs *composerState) draftContentFromForm(htmlOK bool) (domainmail.DraftContent, string) {
 	to, err := parseOptionalRecipients(cs.to.Peek())
 	if err != nil {
 		return domainmail.DraftContent{}, "Enter valid To email addresses or leave To empty."
@@ -214,7 +212,7 @@ func (cs *composerState) draftContentFromForm() (domainmail.DraftContent, string
 	if err != nil {
 		return domainmail.DraftContent{}, "Enter valid Bcc email addresses or leave Bcc empty."
 	}
-	body, msg := cs.draftBody()
+	body, msg := cs.draftBody(htmlOK)
 	if msg != "" {
 		return domainmail.DraftContent{}, msg
 	}
@@ -230,13 +228,23 @@ func (cs *composerState) draftContentFromForm() (domainmail.DraftContent, string
 	return content, ""
 }
 
-// draftBody is the plain text, or the rich text as a draft keeps it. It refuses
-// rich text that a draft would not keep in full.
-func (cs *composerState) draftBody() (domainmail.OutgoingBody, string) {
-	if !cs.richMode {
-		return domainmail.NewPlainOutgoingBody(cs.body.Peek()), ""
+// draftBody is the text as plain text, or as rich text where it has formatting,
+// as a draft keeps it. A draft the user has not edited keeps the body the
+// server has, in the format the server has it, so opening a draft never
+// changes it. Text the user edited goes out as plain text once no formatting is
+// left in it. It refuses formatting that a draft would not keep in full.
+func (cs *composerState) draftBody(htmlOK bool) (domainmail.OutgoingBody, string) {
+	if cs.untouched() {
+		return cs.draft.Content().Body(), ""
 	}
-	paragraphs, ok := draftRichParagraphs(cs.richDoc.Text())
+	text := ui.Untrack(cs.doc.Text)
+	switch {
+	case !hasRichFormatting(text):
+		return domainmail.NewPlainOutgoingBody(cleanRichPlainText(text)), ""
+	case !htmlOK:
+		return domainmail.OutgoingBody{}, formattingRefused
+	}
+	paragraphs, ok := draftRichParagraphs(text)
 	if !ok {
 		return domainmail.OutgoingBody{}, "Drafts can't keep images, checklists, tables, colors or alignment. Remove them to save."
 	}
@@ -245,7 +253,7 @@ func (cs *composerState) draftBody() (domainmail.OutgoingBody, string) {
 	case errors.Is(err, appmail.ErrRichTextLink):
 		return domainmail.OutgoingBody{}, "Links must start with https:// or mailto:."
 	case errors.Is(err, domainmail.ErrOutgoingBodyTooLarge):
-		return domainmail.OutgoingBody{}, "The draft is too large to save as rich text. Shorten it or switch to plain text."
+		return domainmail.OutgoingBody{}, "This draft is too large to save with formatting. Shorten it or right-click and choose Send as plain text."
 	case err != nil:
 		return domainmail.OutgoingBody{}, "Drafts can't keep some of this text. Remove tabs and special characters to save."
 	}
@@ -259,22 +267,15 @@ func parseOptionalRecipients(raw string) ([]domainmail.Recipient, error) {
 	return parseRecipientList(raw)
 }
 
-// canSaveDraft is false with attachments, in Rich text on an account that
-// cannot save HTML drafts, and while a draft that may exist has an unresolved
-// creation marker.
+// canSaveDraft is false with attachments, and while a draft that may exist has
+// an unresolved creation marker.
 func (v *View) canSaveDraft() bool {
 	cs := v.composer
-	if cs == nil || cs.mode != composerNewMessage || v.richDraftBlocked(cs) || len(cs.attachments) > 0 ||
+	if cs == nil || cs.mode != composerNewMessage || len(cs.attachments) > 0 ||
 		!v.draftWritesSupported() || !v.canComposerSend() {
 		return false
 	}
 	return cs.bound || v.pendingDraft == nil
-}
-
-// richDraftBlocked is true in Rich text on an account that cannot save HTML
-// drafts.
-func (v *View) richDraftBlocked(cs *composerState) bool {
-	return cs.richMode && !v.mailCaps().Supports(domainaccount.MailActionSendHTML)
 }
 
 func (v *View) canDiscardDraft() bool {
@@ -299,7 +300,7 @@ func (v *View) saveDraft() {
 		return
 	}
 	cs := v.composer
-	content, msg := cs.draftContentFromForm()
+	content, msg := cs.draftContentFromForm(v.formattingOn())
 	if msg != "" {
 		cs.status, cs.validationErr = composerInvalidDraft, msg
 		return
@@ -367,7 +368,7 @@ func draftFailureStatus(err error) composerStatus {
 // sendBoundDraft saves unsaved edits first, and a failed save stops the send.
 func (v *View) sendBoundDraft() {
 	cs := v.composer
-	content, msg := cs.draftContentFromForm()
+	content, msg := cs.draftContentFromForm(v.formattingOn())
 	if msg == "" && !content.HasRecipients() {
 		msg = "Enter at least one recipient."
 	}
