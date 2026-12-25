@@ -512,14 +512,14 @@ func (v *View) buildReaderSenderRow(pane *readerPane, opened appmail.OpenedMessa
 	lines := recipientLinesOf(recipients)
 	name := messageSenderName(msg)
 	address := ""
-	if mailbox, ok := senderMailbox(msg); ok && mailbox.Address() != name {
-		address = mailbox.Address()
+	if mailbox, ok := senderMailbox(msg); ok && senderDisplayAddress(mailbox) != name {
+		address = senderDisplayAddress(mailbox)
 	}
 	sender := ""
 	if other, hasSender := meta.Origin().Sender().Get(); hasSender {
 		from, hasFrom := meta.Origin().From().Get()
 		if !hasFrom || other.Address() != from.Address() {
-			sender = "Sender: " + other.Address()
+			sender = "Sender: " + senderDisplayAddress(other)
 		}
 	}
 	// With lines under the name, the avatar and the time stay at the top of them.

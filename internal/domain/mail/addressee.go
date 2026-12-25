@@ -46,16 +46,20 @@ type Addressee struct {
 }
 
 // newAddressee reports false for an entry with neither a usable name nor a
-// valid address. A name is usable when it holds something visible. An address that ParseRecipient rejects, such as a legacy
-// Exchange distinguished name, counts as no address, so it is never shown or
-// used to address mail.
+// valid address. A name is usable when it holds something visible. An address
+// that ParseRecipient rejects, such as a legacy Exchange distinguished name,
+// counts as no address, so it is never shown or used to address mail. So does
+// an address that holds a character that reorders or hides text (see
+// hasHiddenRune). ParseRecipient accepts those, because sending and the stored
+// recovery markers use it, so the check is only here, where an address is
+// listed for display.
 func newAddressee(entry RecipientEntry) (Addressee, bool) {
 	name := SanitizeDisplayName(entry.Name)
 	if !hasVisibleRune(name) {
 		name = ""
 	}
 	address, err := ParseRecipient(entry.Address)
-	if err != nil {
+	if err != nil || hasHiddenRune(address.Value()) {
 		address = Recipient{}
 	}
 	if name == "" && address.address == "" {
@@ -75,6 +79,18 @@ func hasVisibleRune(name string) bool {
 			return !isBlankGlyph(r)
 		}
 		return false
+	}) >= 0
+}
+
+// hasHiddenRune reports whether text holds a character that a reader cannot
+// see or that reorders what is next to it: a character the display name
+// sanitizer replaces (control, line and paragraph separator, and bidirectional
+// characters), a Unicode format character (Cf, which covers zero-width spaces,
+// joiners, byte order marks and tag characters), a space other than the ASCII
+// one, or a letter that draws nothing (isBlankGlyph).
+func hasHiddenRune(text string) bool {
+	return strings.IndexFunc(text, func(r rune) bool {
+		return isForbiddenTextRune(r) || isBlankGlyph(r) || unicode.In(r, unicode.Cf, unicode.Z)
 	}) >= 0
 }
 

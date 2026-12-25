@@ -1,6 +1,7 @@
 package mail
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"einfach-mail/internal/application/applicationtest"
 	domainaccount "einfach-mail/internal/domain/account"
 	domainmail "einfach-mail/internal/domain/mail"
 	domainshared "einfach-mail/internal/domain/shared"
@@ -44,6 +46,12 @@ func openRecipients(t *testing.T, caps domainaccount.Capabilities, rec domainmai
 	return openRecipientsWith(t, caps, rec, width, height, ui.TesterOptions{})
 }
 
+// secondRecipients are the people of the second message, so that a name of the
+// first showing on the second is seen.
+func secondRecipients() domainmail.MessageRecipients {
+	return recipientsOf([]domainmail.RecipientEntry{person("Quinn Moss", "quinn.moss@example.test")}, nil, nil)
+}
+
 func openRecipientsWith(t *testing.T, caps domainaccount.Capabilities, rec domainmail.MessageRecipients, width, height float32, options ui.TesterOptions) recipientsEnv {
 	t.Helper()
 	h := newMailTestHarness(t, caps)
@@ -54,7 +62,7 @@ func openRecipientsWith(t *testing.T, caps domainaccount.Capabilities, rec domai
 	second := makeTestMessage(h.inboxRef, "x2", "Bob Roe", "bob@example.test", "Second plan", "p", h.now.Add(-2*time.Hour),
 		domainmail.ReadStateRead, domainshared.None[domainmail.FollowUpFlagStatus]())
 	h.cache.SeedMessageContent(second, domainshared.Some(domainmail.NewMessageContent(
-		domainmail.NewMessageBody(domainmail.BodyTypeText, "Body for x2"), rec)))
+		domainmail.NewMessageBody(domainmail.BodyTypeText, "Body for x2"), secondRecipients())))
 	tt := newTester(t, h.renderShell, width, height, options)
 	t.Cleanup(h.view.Close)
 	h.waitSynced(t, tt)
@@ -153,7 +161,7 @@ func TestReaderLeavesOutALineWithoutPeople(t *testing.T) {
 			t.Errorf("a %s line shows with nobody on it", label)
 		}
 	}
-	if e.tt.HasText("not shown") {
+	if e.tt.HasText("could not be listed") {
 		t.Error("the reader says people are not shown when none are missing")
 	}
 }
@@ -204,8 +212,8 @@ func TestAnotherMessageStartsClosed(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.read(t, "Second plan", "Body for x2")
-	if got := len(e.names("To")); got != 3 {
-		t.Errorf("another message shows %d names, want 3", got)
+	if got, want := e.names("To"), []string{"Quinn Moss, quinn.moss@example.test"}; !slices.Equal(got, want) {
+		t.Errorf("another message shows %q, want only its own %q", got, want)
 	}
 	e.read(t, recipientsSubject, "Body for x1")
 	if got := len(e.names("To")); got != 3 {
@@ -237,7 +245,7 @@ func TestUnlistedPeopleAreSaidEvenWithShortOrEmptyLists(t *testing.T) {
 		t.Fatal(err)
 	}
 	e := openRecipients(t, allMailCapabilities(), short, 1440, 900)
-	if !e.tt.HasExactText("2 recipients not shown") {
+	if !e.tt.HasExactText("2 recipients could not be listed") {
 		t.Errorf("a short list says nothing about the 2 not shown; texts %q", e.tt.Texts())
 	}
 	empty, err := domainmail.RestoreMessageRecipients(nil, nil, nil, 1)
@@ -245,7 +253,7 @@ func TestUnlistedPeopleAreSaidEvenWithShortOrEmptyLists(t *testing.T) {
 		t.Fatal(err)
 	}
 	e = openRecipients(t, allMailCapabilities(), empty, 1440, 900)
-	if !e.tt.HasExactText("1 recipient not shown") {
+	if !e.tt.HasExactText("1 recipient could not be listed") {
 		t.Errorf("an empty list says nothing about the one not shown; texts %q", e.tt.Texts())
 	}
 	if _, ok := e.line("To"); ok {
@@ -253,15 +261,22 @@ func TestUnlistedPeopleAreSaidEvenWithShortOrEmptyLists(t *testing.T) {
 	}
 }
 
+// atSignLookalikes are the characters other than "@" that hold one once the
+// compatibility form is taken (Unicode NFKC and NFKD of U+FF20 and U+FE6B is
+// "@"), found by scanning every code point. A name with one reads as an address.
+var atSignLookalikes = map[string]string{
+	"full-width at sign": "\uFF20",
+	"small at sign":      "\uFE6B",
+}
+
 func TestANameThatLooksLikeAnAddressShowsTheRealOne(t *testing.T) {
-	e := openRecipients(t, allMailCapabilities(), recipientsOf([]domainmail.RecipientEntry{
+	entries := []domainmail.RecipientEntry{
 		person("boss@corp.test", "attacker@example.test"),
 		person("Real@Example.test", "real@example.test"),
 		person("", "only@example.test"),
 		person("Jordan Reyes", ""),
 		person("Ada Lin", "ada.lin@example.test"),
-	}, nil, nil), 1440, 900)
-	e.tt.Click("and 2 more")
+	}
 	want := []string{
 		"attacker@example.test",
 		"Real@Example.test, real@example.test",
@@ -269,11 +284,25 @@ func TestANameThatLooksLikeAnAddressShowsTheRealOne(t *testing.T) {
 		"Jordan Reyes, No email address",
 		"Ada Lin, ada.lin@example.test",
 	}
+	lookalikes := []string{"boss@corp.test"}
+	for _, at := range atSignLookalikes {
+		fake := "ceo" + at + "bank.test"
+		address := fmt.Sprintf("attacker.%d@example.test", len(entries))
+		entries = append(entries, person(fake, address))
+		want = append(want, address)
+		lookalikes = append(lookalikes, fake)
+	}
+	e := openRecipients(t, allMailCapabilities(), recipientsOf(entries, nil, nil), 1440, 900)
+	if err := e.tt.Click(fmt.Sprintf("and %d more", len(entries)-3)); err != nil {
+		t.Fatal(err)
+	}
 	if got := e.names("To"); !slices.Equal(got, want) {
 		t.Errorf("names = %q, want %q", got, want)
 	}
-	if e.tt.HasText("boss@corp.test") {
-		t.Error("the lookalike name is on screen")
+	for _, fake := range lookalikes {
+		if e.tt.HasText(fake) {
+			t.Errorf("the lookalike name %q is on screen", fake)
+		}
 	}
 }
 
@@ -313,25 +342,30 @@ func TestAddressTooltipOnHoverAndFocus(t *testing.T) {
 }
 
 func TestRecipientMenuByMouseAndKeyboard(t *testing.T) {
+	const ada = "Ada Lin, ada.lin@example.test"
 	rec := recipientsOf([]domainmail.RecipientEntry{person("Ada Lin", "ada.lin@example.test")}, nil, nil)
-	for name, open := range map[string]func(e recipientsEnv){
-		"right click": func(e recipientsEnv) {
-			if err := e.tt.RightClick("Ada Lin, ada.lin@example.test"); err != nil {
+	for name, open := range map[string]func(t *testing.T, e recipientsEnv){
+		"right click": func(t *testing.T, e recipientsEnv) {
+			if err := e.tt.RightClick(ada); err != nil {
 				t.Fatal(err)
 			}
 		},
-		"menu key": func(e recipientsEnv) {
-			e.tt.Focus("Ada Lin, ada.lin@example.test")
+		"menu key": func(t *testing.T, e recipientsEnv) {
+			if err := e.tt.Focus(ada); err != nil {
+				t.Fatal(err)
+			}
 			e.tt.Key(0, ui.KeyContextMenu)
 		},
-		"shift f10": func(e recipientsEnv) {
-			e.tt.Focus("Ada Lin, ada.lin@example.test")
+		"shift f10": func(t *testing.T, e recipientsEnv) {
+			if err := e.tt.Focus(ada); err != nil {
+				t.Fatal(err)
+			}
 			e.tt.Key(ui.Shift, ui.KeyF10)
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			e := openRecipients(t, allMailCapabilities(), rec, 1440, 900)
-			open(e)
+			open(t, e)
 			var labels []string
 			for _, entry := range menuEntries(e.tt) {
 				labels = append(labels, entry.Name)
@@ -378,6 +412,28 @@ func TestCopyEmailAddressPutsOnlyTheAddressOnTheClipboard(t *testing.T) {
 	if got := e.tt.Clipboard(); got != "ada.lin@example.test" {
 		t.Errorf("clipboard = %q", got)
 	}
+	e.tt.Frame()
+	if !e.tt.HasExactText(recipientCopiedToast) || !e.h.view.toastShowing {
+		t.Errorf("no copied toast through the mail view (showing %v); texts %q", e.h.view.toastShowing, e.tt.Texts())
+	}
+}
+
+func TestAFailedCopySaysSoAndCopiesNothing(t *testing.T) {
+	e := openRecipients(t, allMailCapabilities(), recipientsOf([]domainmail.RecipientEntry{person("Ada Lin", "ada.lin@example.test")}, nil, nil), 1440, 900)
+	e.tt.FailClipboard(errors.New("clipboard unavailable"))
+	if err := e.tt.RightClick("Ada Lin, ada.lin@example.test"); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.tt.Click("Copy email address"); err != nil {
+		t.Fatal(err)
+	}
+	e.tt.Frame()
+	if !e.tt.HasExactText(recipientCopyFailedToast) || e.tt.HasExactText(recipientCopiedToast) {
+		t.Errorf("a failed copy shows no failure toast; texts %q", e.tt.Texts())
+	}
+	if !e.h.view.toastShowing {
+		t.Error("the failure toast is not tracked by the mail view")
+	}
 }
 
 func TestNewMailFromANameOpensAMessageToIt(t *testing.T) {
@@ -391,6 +447,31 @@ func TestNewMailFromANameOpensAMessageToIt(t *testing.T) {
 	waitMailUntil(t, e.tt, func() bool { return e.h.view.composer != nil }, "composer")
 	if got := e.h.view.composer.to.Peek(); got != "ada.lin@example.test" {
 		t.Errorf("To = %q", got)
+	}
+}
+
+func TestNewMailFromANameIsDisabledWhileASyncRuns(t *testing.T) {
+	e := openRecipients(t, allMailCapabilities(), recipientsOf([]domainmail.RecipientEntry{person("Ada Lin", "ada.lin@example.test")}, nil, nil), 1440, 900)
+	e.h.view.commit(func() { e.h.view.syncStatus = syncSyncing })
+	e.tt.Frame()
+	if err := e.tt.RightClick("Ada Lin, ada.lin@example.test"); err != nil {
+		t.Fatal(err)
+	}
+	var item ui.AccessInfo
+	for _, entry := range menuEntries(e.tt) {
+		if entry.Name == "New mail" {
+			item = entry
+		}
+	}
+	if item.Name == "" || !item.Disabled {
+		t.Fatalf("New mail = %+v, want it shown and disabled while a sync runs", item)
+	}
+	// A disabled item takes no click. The check that follows is that none lands late.
+	_ = e.tt.Click("New mail")
+	e.h.view.commit(func() { e.h.view.syncStatus = syncUpToDate })
+	e.tt.Advance(time.Second)
+	if e.h.view.composer != nil {
+		t.Error("a composer opened after the sync ended, from a click made during it")
 	}
 }
 
@@ -413,9 +494,6 @@ func TestNewMailFromANameKeepsAMessageBeingWritten(t *testing.T) {
 	}
 	if h.view.composer != composer || composer.to.Peek() != "keep@example.test" || composer.body.Peek() != "Words I wrote" {
 		t.Errorf("the message being written changed: to %q, body %q", composer.to.Peek(), composer.body.Peek())
-	}
-	if h.view.pendingComposeTo != "" {
-		t.Error("the request stayed pending and would open later")
 	}
 }
 
@@ -547,5 +625,133 @@ func TestOpenedSearchHitShowsItsRecipients(t *testing.T) {
 	h.openServerHit(t)
 	if _, ok := h.tt.AccessByRole(ui.RoleGroup, "To"); !ok {
 		t.Errorf("an opened server result has no To line; texts %q", h.tt.Texts())
+	}
+}
+
+func TestALineOfThreeShowsAllAndOneOfFourFoldsTheLast(t *testing.T) {
+	three := openRecipients(t, allMailCapabilities(), recipientsOf(people(3), nil, nil), 1440, 900)
+	if got := len(three.names("To")); got != 3 {
+		t.Errorf("three people show %d names, want 3", got)
+	}
+	for _, info := range three.tt.AccessAll() {
+		if info.Role == ui.RoleButton && strings.HasPrefix(info.Name, "and ") {
+			t.Errorf("three people have a %q button, want none", info.Name)
+		}
+	}
+	four := openRecipients(t, allMailCapabilities(), recipientsOf(people(4), nil, nil), 1440, 900)
+	if got := len(four.names("To")); got != 3 {
+		t.Errorf("four people show %d names, want 3", got)
+	}
+	if _, ok := four.button("and 1 more"); !ok {
+		t.Errorf("four people have no \"and 1 more\"; texts %q", four.tt.Texts())
+	}
+}
+
+// commas counts the separators drawn on the lines. They are hidden from screen
+// readers, so the texts of the window are where they show.
+func commas(tt *ui.Tester) int {
+	n := 0
+	for _, text := range tt.Texts() {
+		if text == "," {
+			n++
+		}
+	}
+	return n
+}
+
+func TestCommasSeparateNamesAndNeverFollowTheLastOne(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		to   int
+		open bool
+		want int
+	}{
+		{"one name", 1, false, 0},
+		{"three names", 3, false, 2},
+		{"four names closed", 4, false, 2},
+		{"four names open", 4, true, 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := openRecipients(t, allMailCapabilities(), recipientsOf(people(tc.to), nil, nil), 1440, 900)
+			if tc.open {
+				if err := e.tt.Click("and 1 more"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if got := commas(e.tt); got != tc.want {
+				t.Errorf("%d commas, want %d", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestEachLineIsNamedOnceForScreenReaders(t *testing.T) {
+	e := openRecipients(t, allMailCapabilities(), recipientsOf(people(2), people(1), people(1)), 1440, 900)
+	for _, label := range []string{"To", "Cc", "Bcc"} {
+		n := 0
+		for _, info := range e.tt.AccessAll() {
+			if info.Name == label {
+				n++
+			}
+		}
+		if n != 1 {
+			t.Errorf("%q is read %d times, want once", label, n)
+		}
+	}
+}
+
+func TestNamesKnowTheirPlaceAndTheSizeOfTheLine(t *testing.T) {
+	e := openRecipients(t, allMailCapabilities(), recipientsOf(people(15), nil, nil), 1440, 900)
+	for i, name := range e.names("To") {
+		info := e.person(t, name)
+		if info.PosInSet != i+1 || info.SetSize != 15 {
+			t.Errorf("%q is %d of %d, want %d of 15", name, info.PosInSet, info.SetSize, i+1)
+		}
+	}
+}
+
+func TestUpAndDownMoveBetweenNamesAsLeftAndRightDo(t *testing.T) {
+	e := openRecipients(t, allMailCapabilities(), recipientsOf(people(3), nil, nil), 1440, 900)
+	first, second := "Person 01, person01@example.test", "Person 02, person02@example.test"
+	if err := e.tt.Focus(first); err != nil {
+		t.Fatal(err)
+	}
+	e.tt.Key(0, ui.KeyDown)
+	if !e.tt.Focused(second) {
+		t.Fatal("Down does not move to the next name")
+	}
+	e.tt.Key(0, ui.KeyUp)
+	if !e.tt.Focused(first) {
+		t.Fatal("Up does not move back")
+	}
+}
+
+func TestSenderAddressesLoseDirectionCharacters(t *testing.T) {
+	h := newMailTestHarness(t, allMailCapabilities())
+	address := applicationtest.Must(domainmail.NewMailbox("\u202etset.knab@oec", domainshared.None[string]()))
+	sender := applicationtest.Must(domainmail.NewMailbox("\u2066ytriuces@ecnanif.tset\u2069", domainshared.None[string]()))
+	origin := domainmail.NewMessageOrigin(domainshared.Some(address), domainshared.Some(sender))
+	meta := domainmail.NewMessageMetadata(origin, h.now.Add(-time.Hour), domainmail.ReadStateRead).
+		WithSubject(domainshared.Some(recipientsSubject))
+	m := domainmail.NewMessage(h.inboxRef, applicationtest.MessageID("x1"), meta)
+	h.cache.SeedMessageContent(m, domainshared.Some(domainmail.NewMessageContent(
+		domainmail.NewMessageBody(domainmail.BodyTypeText, "Body for x1"), domainmail.MessageRecipients{})))
+	tt := newTester(t, h.renderShell, 1440, 900)
+	t.Cleanup(h.view.Close)
+	h.waitSynced(t, tt)
+	if err := tt.Click(recipientsSubject); err != nil {
+		t.Fatal(err)
+	}
+	waitMailUntil(t, tt, func() bool { return tt.HasText("Body for x1") }, "opened")
+	if !tt.HasExactText("tset.knab@oec") || !tt.HasExactText("Sender: ytriuces@ecnanif.tset") {
+		t.Errorf("the reader does not show the cleaned addresses; texts %q", tt.Texts())
+	}
+	for _, text := range tt.Texts() {
+		if strings.ContainsAny(text, "\u202e\u2066\u2069") {
+			t.Errorf("text %q holds a direction character", text)
+		}
+	}
+	if raw := address.Address(); raw != "\u202etset.knab@oec" {
+		t.Errorf("the domain changed the raw address to %q", raw)
 	}
 }

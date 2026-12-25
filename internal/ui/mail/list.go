@@ -688,7 +688,7 @@ func messageSenderName(msg domainmail.Message) string {
 	if dn := senderDisplayName(mb); dn != "" {
 		return dn
 	}
-	return mb.Address()
+	return senderDisplayAddress(mb)
 }
 
 // senderDisplayName is the name the server gave, cleaned of control and
@@ -698,13 +698,20 @@ func senderDisplayName(mb domainmail.Mailbox) string {
 	return domainmail.SanitizeDisplayName(dn)
 }
 
+// senderDisplayAddress is the address cleaned the way the name is, so that a
+// direction character in it cannot reorder what is drawn. The mailbox keeps the
+// raw address, which replies and forwards use.
+func senderDisplayAddress(mb domainmail.Mailbox) string {
+	return domainmail.SanitizeDisplayName(mb.Address())
+}
+
 func messageSenderFull(msg domainmail.Message) string {
 	mb, ok := senderMailbox(msg)
 	if !ok {
 		return "Unknown sender"
 	}
 	if dn := senderDisplayName(mb); dn != "" {
-		return fmt.Sprintf("%s <%s>", dn, mb.Address())
+		return fmt.Sprintf("%s <%s>", dn, senderDisplayAddress(mb))
 	}
-	return mb.Address()
+	return senderDisplayAddress(mb)
 }

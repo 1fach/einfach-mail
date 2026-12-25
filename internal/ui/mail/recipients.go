@@ -66,9 +66,15 @@ type shownRecipient struct {
 	address string
 }
 
-// showRecipient picks the text of a name. A name that holds "@" and is not the
-// address is a lookalike, so the real address replaces it. A name equal to the
-// address shows once, and a missing name shows the address.
+// atSigns are the characters that read as "@" in a name: the ASCII one and the
+// two whose compatibility form (Unicode NFKC and NFKD) holds one, the full-width
+// U+FF20 and the small U+FE6B. The standard library has no such folding, and a
+// scan of every code point finds no other, so a short fixed list is enough.
+const atSigns = "@\uFF20\uFE6B"
+
+// showRecipient picks the text of a name. A name that holds an at sign and is
+// not the address is a lookalike, so the real address replaces it. A name equal
+// to the address shows once, and a missing name shows the address.
 func showRecipient(a domainmail.Addressee) shownRecipient {
 	name := a.Name()
 	recipient, hasAddress := a.Address().Get()
@@ -76,7 +82,7 @@ func showRecipient(a domainmail.Addressee) shownRecipient {
 		return shownRecipient{text: name}
 	}
 	address := recipient.Value()
-	if name == "" || (strings.Contains(name, "@") && !strings.EqualFold(name, address)) {
+	if name == "" || (strings.ContainsAny(name, atSigns) && !strings.EqualFold(name, address)) {
 		name = address
 	}
 	return shownRecipient{text: name, address: address}
@@ -277,40 +283,29 @@ func (v *View) buildRecipientsMore(pane *readerPane, line recipientLine, open fu
 }
 
 // buildRecipientMenu is the Address Book's person menu. New mail is left out,
-// not disabled, where the account cannot send.
+// not disabled, where the account cannot send, and it is disabled while a sync
+// runs, as the New mail button is, so that no composer opens late from here.
 func (v *View) buildRecipientMenu(m *ui.Menu, address string) {
-	if v.canComposeTo() {
+	if v.HasPrimaryAction() {
 		components.MenuItem(m, components.MenuItemSpec{
-			Label: recipientNewMailLabel, Icon: icons.Compose, OnClick: v.act(func() { v.composeTo(address) }),
+			Label: recipientNewMailLabel, Icon: icons.Compose, Disabled: v.syncStatusActive(),
+			OnClick: v.act(func() { v.openNewComposerTo(address) }),
 		}).ID("recipient-new-mail")
 	}
 	components.MenuItem(m, components.MenuItemSpec{
-		Label: recipientCopyLabel, Icon: icons.Copy, OnClick: func() { copyRecipientAddress(address) },
+		Label: recipientCopyLabel, Icon: icons.Copy, OnClick: func() { v.copyRecipientAddress(address) },
 	}).ID("recipient-copy-address")
 }
 
-// canComposeTo is true while the account can send.
-func (v *View) canComposeTo() bool { return v.HasPrimaryAction() }
-
-// composeTo takes the Address Book's path: the request waits for a sync to
-// settle and gives way to a message already being written, so a draft is never
-// replaced.
-func (v *View) composeTo(address string) {
-	if !v.canComposeTo() {
-		return
-	}
-	v.pendingComposeTo = address
-	v.openPendingComposeTo()
-}
-
-// copyRecipientAddress puts the address on the clipboard and says how it went.
-func copyRecipientAddress(address string) {
+// copyRecipientAddress puts the address on the clipboard and says how it went,
+// through the mail view's toast so that nothing else shows over it.
+func (v *View) copyRecipientAddress(address string) {
 	ui.Current().WriteClipboardThen(address, func(err error) {
+		spec := components.StatusToastSpec{Kind: components.StatusSuccess, Message: recipientCopiedToast}
 		if err != nil {
-			components.ShowStatusToast(components.StatusToastSpec{Kind: components.StatusError, Message: recipientCopyFailedToast})
-			return
+			spec = components.StatusToastSpec{Kind: components.StatusError, Message: recipientCopyFailedToast}
 		}
-		components.ShowStatusToast(components.StatusToastSpec{Kind: components.StatusSuccess, Message: recipientCopiedToast})
+		v.commit(func() { v.notify(spec) })
 	})
 }
 
@@ -318,7 +313,7 @@ func moreRecipientsLabel(hidden int) string { return fmt.Sprintf("and %d more", 
 
 func unlistedRecipientsLabel(count int) string {
 	if count == 1 {
-		return "1 recipient not shown"
+		return "1 recipient could not be listed"
 	}
-	return fmt.Sprintf("%d recipients not shown", count)
+	return fmt.Sprintf("%d recipients could not be listed", count)
 }
