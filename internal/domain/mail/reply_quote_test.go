@@ -75,7 +75,7 @@ func TestReplyQuotePlainPutsHeaderAndPrefixedBodyBelowTheTypedText(t *testing.T)
 		"To: Ben Example <ben@example.test>\n" +
 		"Cc: cy@example.test\n" +
 		"Subject: Quarterly plan\n\n" +
-		"> first line\n> \n> second line\n> > older reply"
+		"> first line\n>\n> second line\n> > older reply"
 	if body.IsHTML() || body.PlainText() != want {
 		t.Fatalf("plain body = %q (html %v), want %q", body.PlainText(), body.IsHTML(), want)
 	}
@@ -344,9 +344,14 @@ func TestReplyQuoteCutsALongOriginalOnACharacterBoundary(t *testing.T) {
 	if !strings.HasSuffix(formatted.HTML(), "<br>[…]</blockquote>") {
 		t.Errorf("html does not end with the marker: %q", formatted.HTML()[len(formatted.HTML())-40:])
 	}
-	// The cut keeps most of the room, so it is not a stub.
-	if len(plain.PlainText()) < mail.MaxOutgoingHTMLBytes-64 {
-		t.Errorf("plain is only %d bytes, the cut wasted room", len(plain.PlainText()))
+	// The quote may take 1 MiB and uses nearly all of it, so it is not a stub.
+	quoted := plain.PlainText()[strings.Index(plain.PlainText(), "\n\n> ")+2:]
+	if len(quoted) > mail.MaxReplyQuoteBytes || len(quoted) < mail.MaxReplyQuoteBytes-64 {
+		t.Errorf("plain quote is %d bytes, want just under %d", len(quoted), mail.MaxReplyQuoteBytes)
+	}
+	htmlQuote := formatted.HTML()[strings.Index(formatted.HTML(), "<blockquote>"):]
+	if len(htmlQuote) > mail.MaxReplyQuoteBytes || len(htmlQuote) < mail.MaxReplyQuoteBytes-64 {
+		t.Errorf("html quote is %d bytes, want just under %d", len(htmlQuote), mail.MaxReplyQuoteBytes)
 	}
 }
 
@@ -366,7 +371,7 @@ func TestReplyQuoteCutRespectsTheSizeOfEscapedText(t *testing.T) {
 
 func TestReplyQuoteFallsBackFromTooLargeHTMLToText(t *testing.T) {
 	t.Parallel()
-	huge := "<p>" + strings.Repeat("x", mail.MaxOutgoingHTMLBytes) + "</p>"
+	huge := "<p>" + strings.Repeat("x", mail.MaxReplyQuoteBytes) + "</p>"
 	quote := syntheticQuote(t, strings.Repeat("x", 100), huge)
 
 	body := compose(t, quote, htmlTyped(t, "<p>typed</p>", "typed"))
@@ -413,5 +418,100 @@ func TestReplyQuoteDoesNotPrintItsContent(t *testing.T) {
 		if strings.Contains(printed, "secret") || strings.Contains(printed, "ana@example.test") {
 			t.Errorf("printed quote leaks content: %q", printed)
 		}
+	}
+}
+
+func TestReplyQuoteHTMLQuoteOverTheQuoteLimitFallsBackToText(t *testing.T) {
+	t.Parallel()
+	// The HTML fits next to the typed part, but a quote may take only 1 MiB.
+	big := "<p>" + strings.Repeat("x", mail.MaxReplyQuoteBytes-10) + "</p>"
+	quote := syntheticQuote(t, strings.Repeat("x", mail.MaxReplyQuoteBytes-10), big)
+
+	body := compose(t, quote, htmlTyped(t, "<p>typed</p>", "typed"))
+
+	if strings.Contains(body.HTML(), "<blockquote><p>") || !strings.HasSuffix(body.HTML(), "[…]</blockquote>") {
+		t.Errorf("html = …%q", body.HTML()[len(body.HTML())-40:])
+	}
+	if len(body.HTML()) > mail.MaxReplyQuoteBytes+4096 || len(body.PlainText()) > mail.MaxReplyQuoteBytes+4096 {
+		t.Errorf("parts take %d and %d bytes", len(body.HTML()), len(body.PlainText()))
+	}
+}
+
+func TestReplyQuoteLongTypedTextStillLeavesRoomForAShortQuote(t *testing.T) {
+	t.Parallel()
+	typed := strings.Repeat("t", mail.MaxOutgoingHTMLBytes-4096)
+
+	body := compose(t, syntheticQuote(t, "short original", ""), mail.NewPlainOutgoingBody(typed))
+
+	if !strings.HasSuffix(body.PlainText(), "> short original") || len(body.PlainText()) > mail.MaxOutgoingHTMLBytes {
+		t.Errorf("a short original did not fit after a long typed text: %d bytes", len(body.PlainText()))
+	}
+}
+
+func TestReplyQuoteHTMLDropsControlCharacters(t *testing.T) {
+	t.Parallel()
+	quote := syntheticQuote(t, "a", "<p>a\x00b\x08c\x1bd\u0085e\x7ff\tg\nh</p>")
+
+	body := compose(t, quote, htmlTyped(t, "<p>typed</p>", "typed"))
+
+	if !strings.HasSuffix(body.HTML(), "<blockquote><p>abcdef\tg\nh</p></blockquote>") {
+		t.Errorf("html = %q", body.HTML())
+	}
+}
+
+func TestReplyQuotePlainTurnsEveryLineBreakIntoOne(t *testing.T) {
+	t.Parallel()
+	for name, separator := range map[string]string{
+		"carriage return": "\r", "carriage return and line feed": "\r\n", "next line": "\u0085",
+		"vertical tab": "\v", "form feed": "\f", "line separator": "\u2028", "paragraph separator": "\u2029",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			body := compose(t, syntheticQuote(t, "one"+separator+"two", ""), mail.NewPlainOutgoingBody("typed"))
+			if !strings.HasSuffix(body.PlainText(), "> one\n> two") {
+				t.Errorf("plain = %q", body.PlainText())
+			}
+		})
+	}
+}
+
+func TestReplyQuoteHeaderUsesTheAddressForAnAddressLikeName(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name  string
+		entry mail.RecipientEntry
+		want  string
+	}{
+		{"name that is another address", entry("ceo@bank.example.test", "evil@evil.example.test"), "To: evil@evil.example.test\n"},
+		{"name with an address inside", entry("CEO <ceo@bank.example.test>", "evil@evil.example.test"), "To: evil@evil.example.test\n"},
+		{"name equal to the address", entry("Ana@Example.test", "ana@example.test"), "To: ana@example.test\n"},
+		{"plain name", entry("Ana", "ana@example.test"), "To: Ana <ana@example.test>\n"},
+		{"no name", entry("", "ana@example.test"), "To: ana@example.test\n"},
+		{"name only", entry("Ana", ""), "To: Ana\n"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			quote := mail.NewReplyQuote(
+				quoteMetadata(t, "Ana", "ana@example.test", "s"),
+				quoteRecipients([]mail.RecipientEntry{tt.entry}, nil, nil), "x", "",
+			)
+			if plain := compose(t, quote, mail.NewPlainOutgoingBody("typed")).PlainText(); !strings.Contains(plain, tt.want) {
+				t.Errorf("plain = %q, want it to hold %q", plain, tt.want)
+			}
+		})
+	}
+}
+
+func TestReplyQuoteHeaderLeavesOutANameWithAnAtSignAndNoAddress(t *testing.T) {
+	t.Parallel()
+	quote := mail.NewReplyQuote(
+		quoteMetadata(t, "ceo@bank.example.test", "/o=Org/cn=ana", "s"),
+		quoteRecipients([]mail.RecipientEntry{entry("ceo@bank.example.test", "/o=Org/cn=ceo"), entry("Ben", "")}, nil, nil), "x", "",
+	)
+
+	plain := compose(t, quote, mail.NewPlainOutgoingBody("typed")).PlainText()
+
+	if strings.Contains(plain, "bank.example.test") || !strings.Contains(plain, "To: Ben\n") || strings.Contains(plain, "From:") {
+		t.Errorf("plain = %q", plain)
 	}
 }

@@ -17,6 +17,10 @@ const (
 	replyQuoteCutMarker = "[…]"
 	// maxQuotedHeaderRecipients bounds the To and Cc lines of the quote header.
 	maxQuotedHeaderRecipients = 50
+	// MaxReplyQuoteBytes bounds the quote in each part of a reply. It leaves the
+	// rest of MaxOutgoingHTMLBytes to the typed text, and keeps the request of a
+	// tag-dense quote well under what a provider accepts once it is JSON encoded.
+	MaxReplyQuoteBytes = 1024 * 1024
 
 	replyQuoteHTMLStart = "<blockquote>"
 	replyQuoteHTMLEnd   = "</blockquote>"
@@ -29,11 +33,12 @@ const (
 // not even the person's own sent message can carry one into a quote.
 //
 // The original is untrusted. The constructor flattens every header value,
-// keeps only valid addresses and clean names, and makes the text valid UTF-8
-// without control characters. The cleaned HTML is the one thing it cannot
-// check: the application passes only a display-policy result, and the composed
-// body must still go through the outgoing sanitizer before a provider sees it.
-// A quote is built in memory for one send and never stored.
+// keeps only valid addresses and clean names, and makes the text and the HTML
+// valid UTF-8 without control characters. It cannot check the markup. The
+// application passes only a display-policy result that it balanced, so a stray
+// tag cannot end the quote, and the composed body must still go through the
+// outgoing sanitizer before a provider sees it. A quote is built in memory for
+// one send and never stored.
 type ReplyQuote struct {
 	headers ForwardHeaders
 	text    string
@@ -64,7 +69,7 @@ func NewReplyQuote(metadata MessageMetadata, recipients MessageRecipients, text,
 	return ReplyQuote{
 		headers: headers,
 		text:    normalizeQuotedText(text),
-		html:    strings.ToValidUTF8(cleanedHTML, "\uFFFD"),
+		html:    dropControls(strings.ToValidUTF8(cleanedHTML, "\uFFFD")),
 	}
 }
 
@@ -122,7 +127,7 @@ func (q ReplyQuote) composePlain(typed string) (string, error) {
 	if head.Len() > MaxOutgoingHTMLBytes {
 		return "", ErrOutgoingBodyTooLarge
 	}
-	quoted, err := q.fit(plainQuoteStyle, MaxOutgoingHTMLBytes-head.Len())
+	quoted, err := q.fit(plainQuoteStyle, min(MaxOutgoingHTMLBytes-head.Len(), MaxReplyQuoteBytes))
 	if err != nil {
 		return "", err
 	}
@@ -153,12 +158,12 @@ func (q ReplyQuote) composeHTML(typed string) (string, error) {
 		if q.cut {
 			formatted = replyQuoteHTMLStart + q.html + "<p>" + replyQuoteCutMarker + "</p>" + replyQuoteHTMLEnd
 		}
-		if head.Len()+len(formatted) <= MaxOutgoingHTMLBytes {
+		if len(formatted) <= MaxReplyQuoteBytes && head.Len()+len(formatted) <= MaxOutgoingHTMLBytes {
 			return head.String() + formatted, nil
 		}
 	}
 	wrapper := len(replyQuoteHTMLStart) + len(replyQuoteHTMLEnd)
-	quoted, err := q.fit(htmlQuoteStyle, MaxOutgoingHTMLBytes-head.Len()-wrapper)
+	quoted, err := q.fit(htmlQuoteStyle, min(MaxOutgoingHTMLBytes-head.Len(), MaxReplyQuoteBytes)-wrapper)
 	if err != nil {
 		return "", err
 	}
@@ -252,8 +257,11 @@ func quotePlainText(text string) string {
 		if i > 0 {
 			quoted.WriteByte('\n')
 		}
-		quoted.WriteString("> ")
-		quoted.WriteString(line)
+		quoted.WriteByte('>')
+		if line != "" {
+			quoted.WriteByte(' ')
+			quoted.WriteString(line)
+		}
 	}
 	return quoted.String()
 }
@@ -267,13 +275,14 @@ func quoteHTMLText(text string) string {
 }
 
 // normalizeQuotedText makes untrusted body text safe to quote. Every line break
-// becomes "\n" and every control character other than a tab is dropped, so no
-// byte of the original can start a new line of its own or hide inside one.
+// becomes "\n" (CR, vertical tab, form feed, NEL and the Unicode separators too)
+// and every other control character except a tab is dropped, so no byte of the
+// original can start a new line of its own or hide inside one.
 func normalizeQuotedText(text string) string {
 	text = strings.ReplaceAll(strings.ToValidUTF8(text, "\uFFFD"), "\r\n", "\n")
 	text = strings.Map(func(character rune) rune {
 		switch {
-		case character == '\r', character == 0x2028, character == 0x2029:
+		case character == '\r', character == '\v', character == '\f', character == 0x85, character == 0x2028, character == 0x2029:
 			return '\n'
 		case character == '\n', character == '\t':
 			return character
@@ -288,26 +297,45 @@ func normalizeQuotedText(text string) string {
 	return strings.TrimRight(strings.TrimLeft(text, "\n"), " \t\n")
 }
 
-// header returns the listed form of an addressee as a header shows it.
+// dropControls removes the control characters of untrusted markup, whatever way
+// the original wrote them, except the white space an HTML text may hold.
+func dropControls(markup string) string {
+	return strings.Map(func(character rune) rune {
+		if unicode.IsControl(character) && character != '\t' && character != '\n' && character != '\r' {
+			return -1
+		}
+		return character
+	}, markup)
+}
+
+// header returns the listed form of an addressee as a header shows it: the
+// label, and the address after it when the label is a name. A name that holds
+// an at sign and has no address to check it against can only mislead, so it is
+// left out.
 func (a Addressee) header() string {
-	switch {
-	case a.name != "" && a.address.address != "":
-		return a.name + " <" + a.address.address + ">"
-	case a.name != "":
+	address := a.address.address
+	if address == "" {
+		if HasAtSign(a.name) {
+			return ""
+		}
 		return a.name
-	default:
-		return a.address.address
 	}
+	if label := a.Label(); !strings.EqualFold(label, address) {
+		return label + " <" + address + ">"
+	}
+	return address
 }
 
 func quotedAddressees(list []Addressee) string {
 	var shown []string
-	for i, addressee := range list {
-		if i == maxQuotedHeaderRecipients {
+	for _, addressee := range list {
+		if len(shown) == maxQuotedHeaderRecipients {
 			shown = append(shown, replyQuoteCutMarker)
 			break
 		}
-		shown = append(shown, addressee.header())
+		if header := addressee.header(); header != "" {
+			shown = append(shown, header)
+		}
 	}
 	return strings.Join(shown, ", ")
 }

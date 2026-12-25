@@ -2,7 +2,6 @@ package mail
 
 import (
 	"fmt"
-	"strings"
 
 	"github.com/egoist/mygo/ui"
 
@@ -66,20 +65,16 @@ type shownRecipient struct {
 	address string
 }
 
-// showRecipient picks the text of a name. A name that holds an at sign and is
-// not the address is a lookalike, so the real address replaces it. A name equal
-// to the address shows once, and a missing name shows the address.
+// showRecipient picks the text of a name with the label the domain gives it: a
+// name that holds an at sign and is not the address is a look-alike, so the real
+// address replaces it. A name equal to the address shows once, and a missing name
+// shows the address.
 func showRecipient(a domainmail.Addressee) shownRecipient {
-	name := a.Name()
 	recipient, hasAddress := a.Address().Get()
 	if !hasAddress {
-		return shownRecipient{text: name}
+		return shownRecipient{text: a.Label()}
 	}
-	address := recipient.Value()
-	if name == "" || (domainmail.HasAtSign(name) && !strings.EqualFold(name, address)) {
-		name = address
-	}
-	return shownRecipient{text: name, address: address}
+	return shownRecipient{text: a.Label(), address: recipient.Value()}
 }
 
 // accessibleName is the name with its address, once.
