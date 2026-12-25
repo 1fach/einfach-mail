@@ -177,7 +177,7 @@ func TestACachedResultKeepsItsActionsAndShowsNoReason(t *testing.T) {
 
 func TestAnUncachedResultThatCannotBeFetchedShowsAFailureWithoutTheCause(t *testing.T) {
 	h := newServerHitHarness(t)
-	h.provider.FetchBodyFn = func(context.Context) (domainmail.MessageBody, error) {
+	h.provider.ContentBodyFn = func(context.Context) (domainmail.MessageBody, error) {
 		return domainmail.MessageBody{}, appshared.ErrRateLimited
 	}
 	if err := h.tt.Click(rowServerOnly); err != nil {
@@ -195,7 +195,7 @@ func TestAnUncachedResultThatCannotBeFetchedShowsAFailureWithoutTheCause(t *test
 func TestChangingTheSearchWhileAServerBodyLoadsDropsTheLateBody(t *testing.T) {
 	h := newServerHitHarness(t)
 	gate := make(chan struct{})
-	h.provider.FetchBodyFn = func(context.Context) (domainmail.MessageBody, error) {
+	h.provider.ContentBodyFn = func(context.Context) (domainmail.MessageBody, error) {
 		<-gate
 		return domainmail.NewMessageBody(domainmail.BodyTypeText, serverBodyMarker), nil
 	}

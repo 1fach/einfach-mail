@@ -1011,8 +1011,8 @@ type MailProvider struct {
 	Body           domainmail.MessageBody
 	// Recipients are the To, Cc and Bcc recipients FetchMessageContent returns.
 	Recipients domainmail.MessageRecipients
-	// FetchBodyFn replaces the body FetchMessageContent returns, which is Body.
-	FetchBodyFn func(ctx context.Context) (domainmail.MessageBody, error)
+	// ContentBodyFn replaces the body FetchMessageContent returns, which is Body.
+	ContentBodyFn func(ctx context.Context) (domainmail.MessageBody, error)
 
 	SetReadStateFn      func(requested domainmail.ReadState) (domainmail.ReadState, error)
 	SetFlagFn           func(requested domainmail.FollowUpFlagStatus) (domainmail.FollowUpFlagStatus, error)
@@ -1304,9 +1304,9 @@ func (p *MailProvider) FetchMessageContent(
 ) (domainmail.MessageContent, error) {
 	p.Record("FetchMessageContent")
 	body := p.Body
-	if p.FetchBodyFn != nil {
+	if p.ContentBodyFn != nil {
 		var err error
-		if body, err = p.FetchBodyFn(ctx); err != nil {
+		if body, err = p.ContentBodyFn(ctx); err != nil {
 			return domainmail.MessageContent{}, err
 		}
 	}
