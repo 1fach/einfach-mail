@@ -84,3 +84,13 @@ Exchange Server accounts can be configured from the **Accounts** view using HTTP
   ```sh
   go tool mygo build
   ```
+
+## Go conventions
+
+These are the repo-specific Go standards. Generic style follows `gofmt` and the standard library docs.
+
+- **Stdlib first, pure Go:** `CGO_ENABLED=0`, no `import "C"`. Wire dependencies with manual constructors. No DI frameworks, `testify` or `samber/*`.
+- **Errors:** wrap with `%w`. Use sentinel or typed domain errors and inspect them with `errors.Is` or `errors.As`. Never swallow an error. UI messages and logs never carry provider details, tokens or PII.
+- **Concurrency:** every goroutine has a clear exit through `ctx` or view close. No unbounded spawning. A view changes its state only in its `commit`, reached from background work through `postUI` or `c.Post`. Never mutate view fields from another goroutine.
+- **Tests:** stdlib `testing` with hand-written fakes. Use table-driven subtests where they help. Parallel UI tests use `ui.NewTester` and call `ui.TakeTurn(t)` right after `t.Parallel()`. Keep `go test -race` clean. No `//go:build !race` tags, no wall-time assertions, no sleeps. Test data is synthetic and uses `@example.test` addresses.
+- **Security and boundaries:** treat provider, cache, mail and calendar input as untrusted. Validate paths. Sanitize email HTML with `bluemonday` on render prep only and never persist it. Caches are Adiantum-encrypted SQLite with the key in `mygo.Secrets`. Respect the package dependency directions in [architecture.md](architecture.md).

@@ -2,7 +2,9 @@
 
 This repository contains **Einfach Mail**, a native Linux desktop mail and calendar client built in pure Go (`CGO_ENABLED=0`) using [`github.com/egoist/mygo`](https://github.com/egoist/mygo) (`v1.0.0-beta.15`).
 
-Read `docs/architecture.md` and `docs/ews-design.md` before changing code.
+Read `docs/architecture.md`, `docs/ews-design.md` and the Go conventions in `docs/development.md` before changing code.
+
+Documentation changes must verify every referenced symbol, flag and file path against the source.
 
 ## Upstream protocol references (READ-ONLY)
 
@@ -64,12 +66,6 @@ Preserve every domain invariant, capability gate, write-safety/no-replay contrac
 
 Apply these skills in `.agents/skills/` (also linked in `.claude/skills/`) as appropriate:
 - `mygo-skills` — loads MyGo's own guides from the pinned CLI (`go tool mygo skills`): maintenance, automation, native modules.
-- `golang-code-style` — idiomatic Go formatting, naming, small cohesive packages/functions.
-- `golang-project-layout` — package boundaries (respecting `docs/architecture.md` decisions).
-- `golang-error-handling` — explicit error wrapping (`%w`), sentinel/typed domain errors, no swallowed errors.
-- `golang-concurrency` — safe goroutine lifecycles, context cancellation, mutex/channel discipline.
-- `golang-security` — input validation, TLS/crypto hygiene, secret handling.
-- `golang-testing` — table-driven tests, fakes, subtests, race-safe assertions.
 - `clean-code-guard` — review every non-trivial change before finishing/reporting.
 - `verify-einfach-mail` — build, launch in isolation, drive an offline preview through MyGo's automation socket, read its AT-SPI tree, capture proof, and run headless `ui.NewTester` + `mygo vet` checks (keep synced via `/maintain-verification-skill`).
 - `formal-verify-cache-lifecycle` — TLA+/TLC model check (`formal/CacheLifecycle.*`, `scripts/check-cache-lifecycle.sh`) and `--check-sync` guard for encrypted cache lifecycle, locking, and safe cache removal in `internal/persistence/store` and `internal/persistence/crypto` (read results with `/statechart`; keep synced via `/maintain-formal-verification-skill`).
