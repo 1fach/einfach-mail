@@ -34,6 +34,13 @@ func (h *mailTestHarness) restartView(workflow *appmail.MailWorkflow) {
 
 func newSignedMailHarness(t *testing.T, signature string) (*mailTestHarness, *ui.Tester) {
 	t.Helper()
+	return newSignedMailHarnessWith(t, signature, nil)
+}
+
+// newSignedMailHarnessWith builds the window as view, which draws the shell
+// and whatever else the test adds. A nil view draws the shell alone.
+func newSignedMailHarnessWith(t *testing.T, signature string, view func(h *mailTestHarness)) (*mailTestHarness, *ui.Tester) {
+	t.Helper()
 	h := newMailTestHarness(t, allMailCapabilities())
 	if signature != "" {
 		h.cache.SeedSignature(applicationtest.Must(domainmail.ParseSignature(signature)))
@@ -41,7 +48,11 @@ func newSignedMailHarness(t *testing.T, signature string) (*mailTestHarness, *ui
 	h.restartView(h.workflow)
 	msg := makeTestMessage(h.inboxRef, "r1", "Alice", "alice@example.test", "Original Topic", "Preview", h.now.Add(-1), domainmail.ReadStateRead, domainshared.None[domainmail.FollowUpFlagStatus]())
 	h.cache.SeedMessage(msg, domainshared.Some(domainmail.NewMessageBody(domainmail.BodyTypeText, "Hello")))
-	tt := newTester(t, h.renderShell, 1280, 800)
+	render := h.renderShell
+	if view != nil {
+		render = func() { view(h) }
+	}
+	tt := newTester(t, render, 1280, 800)
 	t.Cleanup(func() { h.view.Close() })
 	h.waitSynced(t, tt)
 	waitMailUntil(t, tt, func() bool { return h.view.signatureLoaded }, "signature loaded")

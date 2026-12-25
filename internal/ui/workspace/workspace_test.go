@@ -12,8 +12,10 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	appaccount "einfach-mail/internal/application/account"
+	"einfach-mail/internal/application/applicationtest"
 	appshared "einfach-mail/internal/application/shared"
 	domainaccount "einfach-mail/internal/domain/account"
+	domaincalendar "einfach-mail/internal/domain/calendar"
 	domainmail "einfach-mail/internal/domain/mail"
 	domainshared "einfach-mail/internal/domain/shared"
 	uiaccount "einfach-mail/internal/ui/account"
@@ -104,6 +106,8 @@ type workspaceTestCacheFactory struct {
 	removeErr       error
 	// pendingSend makes every session report an unresolved send.
 	pendingSend atomic.Bool
+	// pendingCalendar makes every session report an unresolved event creation.
+	pendingCalendar atomic.Bool
 	// checkGate, when set, holds the unresolved-send check until it is closed.
 	checkGate atomic.Pointer[chan struct{}]
 	// checksEnded counts the checks that returned.
@@ -134,6 +138,14 @@ func (c *workspaceTestCache) LoadPendingSend(ctx context.Context, _ domainshared
 		}
 	}
 	return domainmail.PendingSend{}, c.parent.pendingSend.Load(), nil
+}
+
+func (c *workspaceTestCache) PendingEventCreation(ctx context.Context, account domainshared.AccountID) (domaincalendar.PendingEventCreation, bool, error) {
+	if !c.parent.pendingCalendar.Load() {
+		return c.previewSessionCache.PendingEventCreation(ctx, account)
+	}
+	creation := applicationtest.Creation(applicationtest.View(account), "Synthetic event")
+	return domaincalendar.UnresolvedEventCreation(creation), true, nil
 }
 
 func (c *workspaceTestCache) RemoveAccount(context.Context, domainshared.AccountID) error {

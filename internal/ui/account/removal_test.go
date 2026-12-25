@@ -2,6 +2,7 @@ package account
 
 import (
 	"context"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -289,5 +290,155 @@ func TestSignOutIsNotRequestedWhereItCannotRun(t *testing.T) {
 				t.Errorf("%d requests, want %d", got, want)
 			}
 		})
+	}
+}
+
+const unsavedNotice = "The message you are writing is closed and not saved."
+
+func TestTheConfirmationSaysAnUnsavedMessageIsClosedAndFollowsTheState(t *testing.T) {
+	unsaved := ui.NewSignal(false)
+	f := newRemovalFixture(t, Hooks{UnsavedInput: unsaved.Get})
+	f.open(t)
+	if f.tt.HasText(unsavedNotice) {
+		t.Fatal("the notice is shown with nothing unsaved")
+	}
+	unsaved.Set(true)
+	f.tt.Frame()
+	if !f.tt.HasText(unsavedNotice) || !f.tt.HasText(removalBody) {
+		t.Errorf("the notice does not join the text once input is unsaved: %q", f.tt.Texts())
+	}
+	unsaved.Set(false)
+	f.tt.Frame()
+	if f.tt.HasText(unsavedNotice) {
+		t.Error("the notice stays after the message was saved or closed")
+	}
+	f.assertNothingRemoved(t)
+}
+
+func TestTheConfirmationOpensWithTheNoticeWhenInputIsAlreadyUnsaved(t *testing.T) {
+	f := newRemovalFixture(t, Hooks{UnsavedInput: func() bool { return true }})
+	f.open(t)
+	if !f.tt.HasText(unsavedNotice) {
+		t.Errorf("no notice: %q", f.tt.Texts())
+	}
+}
+
+// signOutProbe is a SignOutBlock whose check answers with blocked, and a
+// OnSignOutRequest that records how often the panes were told to close.
+type signOutProbe struct {
+	blocked atomic.Pointer[error]
+	checks  atomic.Int32
+	closed  atomic.Int32
+}
+
+func (p *signOutProbe) hooks() Hooks {
+	return Hooks{
+		SignOutBlock: func() func(context.Context) error {
+			return func(context.Context) error {
+				p.checks.Add(1)
+				if err := p.blocked.Load(); err != nil {
+					return *err
+				}
+				return nil
+			}
+		},
+		OnSignOutRequest: func() { p.closed.Add(1) },
+	}
+}
+
+func (p *signOutProbe) block(err error) { p.blocked.Store(&err) }
+
+func TestAnUnresolvedWriteFoundAtTheConfirmationClosesNothing(t *testing.T) {
+	for _, blocked := range []error{appaccount.ErrPendingMailSend, appaccount.ErrPendingCalendarEventCreation} {
+		t.Run(blocked.Error(), func(t *testing.T) {
+			probe := &signOutProbe{}
+			f := newRemovalFixture(t, probe.hooks())
+			f.open(t)
+			probe.block(blocked)
+
+			if err := f.tt.Click("Sign out"); err != nil {
+				t.Fatalf("confirm: %v", err)
+			}
+			message := CacheRemovalErrorMessage(blocked)
+			waitUntil(t, f.tt, func() bool { return f.tt.HasText(message) }, "the refusal")
+			if got := probe.closed.Load(); got != 0 {
+				t.Errorf("the panes were told to close %d times although the sign-out was refused", got)
+			}
+			if f.view.busy {
+				t.Error("the view stays busy after the refusal")
+			}
+			f.assertNothingRemoved(t)
+			if err := f.tt.Click("Sign out"); err != nil {
+				t.Errorf("the card cannot ask again after a refusal: %v", err)
+			}
+		})
+	}
+}
+
+func TestTheCheckEndsBeforeThePanesAreToldToClose(t *testing.T) {
+	gate := make(chan struct{})
+	var order []string
+	var mu sync.Mutex
+	note := func(what string) {
+		mu.Lock()
+		defer mu.Unlock()
+		order = append(order, what)
+	}
+	var checks atomic.Int32
+	f := newRemovalFixture(t, Hooks{
+		SignOutBlock: func() func(context.Context) error {
+			return func(context.Context) error {
+				if checks.Add(1) == 2 {
+					<-gate
+					note("check")
+				}
+				return nil
+			}
+		},
+		OnSignOutRequest: func() { note("close") },
+	})
+	f.open(t)
+	if err := f.tt.Click("Sign out"); err != nil {
+		t.Fatalf("confirm: %v", err)
+	}
+	waitUntil(t, f.tt, func() bool { return checks.Load() == 2 }, "the check at the confirmation")
+	mu.Lock()
+	early := len(order)
+	mu.Unlock()
+	if early != 0 {
+		t.Fatalf("the panes were told to close while the check was running: %v", order)
+	}
+	close(gate)
+	waitUntil(t, f.tt, func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(order) == 2
+	}, "the close")
+	mu.Lock()
+	defer mu.Unlock()
+	if len(order) != 2 || order[0] != "check" || order[1] != "close" {
+		t.Errorf("order = %v, want the check and then the close", order)
+	}
+}
+
+func TestPressingConfirmAgainDuringTheCheckSignsOutOnce(t *testing.T) {
+	gate := make(chan struct{})
+	var checks atomic.Int32
+	f := newRemovalFixture(t, Hooks{SignOutBlock: func() func(context.Context) error {
+		return func(context.Context) error {
+			if checks.Add(1) == 2 {
+				<-gate
+			}
+			return nil
+		}
+	}})
+	f.open(t)
+	for range 3 {
+		_ = f.tt.Click("Sign out")
+	}
+	close(gate)
+	waitUntil(t, f.tt, func() bool { return f.view.Status().Kind == StatusDisconnected }, "signed out")
+	if got := f.removals(); got != 1 {
+		t.Errorf("cache removals = %d, want 1", got)
 	}
 }

@@ -115,6 +115,7 @@ func NewWorkspace(opts Options) *Workspace {
 			OnSignOutRequest:  w.onSignOutRequested,
 			OnSignOutFinished: w.onSignOutFinished,
 			SignOutBlock:      w.signOutBlock,
+			UnsavedInput:      live(w, w.hasUnsavedInput),
 			CacheOpenError:    live(w, func() error { return w.sessionOpenErr }),
 			OpeningLabel:      live(w, w.openingLabel),
 			PostUI:            w.postUI,
@@ -490,20 +491,32 @@ func (w *Workspace) onSignOutRequested() {
 	})
 }
 
-// signOutBlock lets the account view say that an unresolved send blocks signing
-// out before it asks. It only reads the marker. The removal refuses by the same
-// rule, so a send that becomes unresolved after this check still blocks it.
+// signOutBlock lets the account view say that an unresolved send or calendar
+// creation blocks signing out before it closes anything. It only reads the
+// markers. A read that fails says nothing, and the removal decides. The removal
+// refuses by the same rule under the cache's own lock, so a write that becomes
+// unresolved after this check still blocks it.
 func (w *Workspace) signOutBlock() func(context.Context) error {
 	if w.session == nil {
 		return nil
 	}
-	mail := w.session.Mail()
+	mail, calendar := w.session.Mail(), w.session.Calendar()
 	return func(ctx context.Context) error {
 		if _, found, err := mail.LoadPendingSend(ctx); err == nil && found {
 			return appaccount.ErrPendingMailSend
 		}
+		if unresolved, err := calendar.HasUnresolvedCreation(ctx); err == nil && unresolved {
+			return appaccount.ErrPendingCalendarEventCreation
+		}
 		return nil
 	}
+}
+
+// hasUnsavedInput is true while the open pane holds a message that signing out
+// would close without saving it. Read it in a binding.
+func (w *Workspace) hasUnsavedInput() bool {
+	reporter, ok := w.activePane.(UnsavedInputReporter)
+	return ok && reporter.HasUnsavedComposer()
 }
 
 func (w *Workspace) onSignOutFinished(disposition uiaccount.SignOutDisposition) {

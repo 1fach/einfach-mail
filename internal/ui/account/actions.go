@@ -469,7 +469,30 @@ func (v *View) CancelReauthorization() {
 	})
 }
 
+// RequestSignOut asks the hook's check whether a refusal is already known, and
+// closes the panes and signs out only if none is. The check only reads, so a
+// refusal leaves everything open. The removal checks again under the cache's
+// own lock, which is the check that counts.
 func (v *View) RequestSignOut() {
+	if !v.canSignOut() {
+		return
+	}
+	check := v.signOutCheck()
+	if check == nil {
+		v.startSignOut()
+		return
+	}
+	v.runSignOutCheck(check, func(blocked error) {
+		if blocked != nil {
+			v.cacheRemovalError = blocked
+			return
+		}
+		v.startSignOut()
+	})
+}
+
+// startSignOut closes the panes through the workspace, and then signs out.
+func (v *View) startSignOut() {
 	if !v.canSignOut() {
 		return
 	}

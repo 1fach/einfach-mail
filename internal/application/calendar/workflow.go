@@ -216,6 +216,17 @@ func (w *CalendarWorkflow) LoadCachedView(ctx context.Context, view domaincalend
 	return snapshot, nil
 }
 
+// HasUnresolvedCreation reports whether an event creation of unknown outcome is
+// pending. It only reads the marker, so a caller can ask before it stops using
+// the cache. A rejected creation is resolved.
+func (w *CalendarWorkflow) HasUnresolvedCreation(ctx context.Context) (bool, error) {
+	pending, found, err := w.cache.PendingEventCreation(ctx, w.accountID)
+	if err != nil {
+		return false, fmt.Errorf("load pending event creation: %w", err)
+	}
+	return found && !pending.IsRejected(), nil
+}
+
 // SetCalendarVisible does not sync. The caller loads the cached view again and
 // syncs a calendar that has not synced yet.
 func (w *CalendarWorkflow) SetCalendarVisible(
