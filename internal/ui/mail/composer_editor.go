@@ -3,6 +3,7 @@ package mail
 import (
 	"errors"
 	"fmt"
+	"runtime"
 	"strings"
 
 	s "github.com/egoist/mygo/style"
@@ -76,16 +77,23 @@ func cleanRichPlainText(text richtext.Text) string {
 	return strings.ReplaceAll(text.PlainText(), "\uFFFC", "")
 }
 
+// formattingRefused is the answer to formatting on an account that cannot send
+// or save it. The editor never makes any there.
+const formattingRefused = "This account can't send formatted text. Copy the text into a new message."
+
 // outgoingBody is the message as it goes out. Text with no formatting goes out
 // as plain text, as the plain field sent it. Text with formatting goes out as
 // HTML sanitized by the application, whose size bound a very long message can
-// exceed. An account that cannot send HTML sends plain text whatever the
-// editor holds.
+// exceed. Formatting on an account that cannot send HTML is refused, not
+// dropped.
 func (cs *composerState) outgoingBody(htmlOK bool) (domainmail.OutgoingBody, string) {
 	text := ui.Untrack(cs.doc.Text)
 	plain := cleanRichPlainText(text)
-	if !htmlOK || !hasRichFormatting(text) {
+	switch {
+	case !hasRichFormatting(text):
 		return domainmail.NewPlainOutgoingBody(plain), ""
+	case !htmlOK:
+		return domainmail.OutgoingBody{}, formattingRefused
 	}
 	body, err := appmail.SanitizeOutgoingHTML(text.HTML(), plain)
 	switch {
@@ -188,9 +196,8 @@ func (b *composerBody) buildEditor() {
 		if l.formatting {
 			options.OnLinkCommand = v.act(cs.openLink)
 		}
-		if v.richTextAvailable() {
-			options.Menu = b.menu(l)
-		}
+		// The menu of every account, so that its Paste follows the one rule.
+		options.Menu = b.menu(l)
 		b.editor = richtext.EditorBase(cs.doc, options).
 			TrackScroll(cs.scroll).
 			Key(fmt.Sprintf("mail-body-input-%d", cs.session)).
@@ -208,7 +215,10 @@ func (b *composerBody) buildEditor() {
 
 // key is asked about each key the editor gets, before the editor acts on it.
 func (b *composerBody) key(l editorLook, k ui.Key, m ui.Modifiers) bool {
-	if !l.formatting && plainKey(b.c, b.cs.doc, l.readOnly, k, m) {
+	if b.clipboardKey(l, k, m) {
+		return true
+	}
+	if !l.readOnly && b.unofferedKey(l, k, m) {
 		return true
 	}
 	if k == ui.KeyBackspace && m == 0 && b.cs.undoConversion() {
@@ -225,33 +235,73 @@ func (b *composerBody) key(l editorLook, k ui.Key, m ui.Modifiers) bool {
 // command is asked about each command of a menu the editor is to run.
 func (b *composerBody) command(l editorLook, name string) bool {
 	b.cs.gate.command()
-	return !l.formatting && plainCommand(b.c, b.cs.doc, name)
+	switch {
+	case name == "paste" && !l.readOnly:
+		b.cs.paste(b.c, l.formatting)
+		return true
+	case name == "copy":
+		b.cs.copySelection(b.c, l.formatting)
+		return true
+	case name == "cut" && !l.readOnly:
+		b.cs.cutSelection(b.c, l.formatting)
+		return true
+	case l.readOnly:
+		return false
+	case !l.formatting:
+		return formattingCommand(name)
+	}
+	return unofferedCommand(name, b.inList())
 }
 
-// plainKey keeps an editor of an account that sends plain text only to plain
-// text: the keys of the formatting commands do nothing, and a paste takes the
-// clipboard's text without its formatting.
-func plainKey(c *ui.Context, doc *richtext.Document, readOnly bool, k ui.Key, m ui.Modifiers) bool {
-	if readOnly {
-		return false
+// unofferedKey takes the keys of formatting the message does not offer: all of
+// them where the account cannot send HTML, and alignment, checklists and
+// indentation outside a list elsewhere. They must do nothing, and not reach
+// an action of the app that shares the key.
+func (b *composerBody) unofferedKey(l editorLook, k ui.Key, m ui.Modifiers) bool {
+	if !l.formatting {
+		return formattingKey(k, m)
 	}
-	if formattingKey(k, m) {
-		return true
-	}
-	if k == ui.KeyV && m == ui.Cmd {
-		doc.InsertText(c.Clipboard().Text())
-		return true
+	return unofferedFormattingKey(k, m, b.inList())
+}
+
+// inList is true when the caret is in an item of a list.
+func (b *composerBody) inList() bool {
+	_, caret := b.cs.doc.Selection()
+	return ui.Untrack(b.cs.doc.Text).ParagraphStyleAt(caret).List != richtext.NoList
+}
+
+// unofferedFormattingKey is a key of formatting that the toolbar, the popup and
+// the menu do not offer, which the recipient would never see.
+func unofferedFormattingKey(k ui.Key, m ui.Modifiers, inList bool) bool {
+	switch m {
+	case ui.Cmd:
+		switch k {
+		case ui.KeyL, ui.KeyR:
+			return true
+		case ui.KeyE:
+			// On a Mac it is Code, which the popup offers.
+			return runtime.GOOS != "darwin"
+		case ui.KeyBracketLeft, ui.KeyBracketRight:
+			return !inList
+		}
+	case ui.Cmd | ui.Shift:
+		switch k {
+		case ui.KeyL, ui.KeyBracketLeft, ui.KeyBracketRight, ui.KeyBackslash:
+			return true
+		}
 	}
 	return false
 }
 
-// plainCommand does the same for the commands of a menu bar.
-func plainCommand(c *ui.Context, doc *richtext.Document, name string) bool {
-	if name == "paste" {
-		doc.InsertText(c.Clipboard().Text())
+// unofferedCommand is the same for the commands of a menu bar.
+func unofferedCommand(name string, inList bool) bool {
+	switch name {
+	case "alignLeft", "alignCenter", "alignRight", "tasks":
 		return true
+	case "indent", "outdent":
+		return !inList
 	}
-	return formattingCommand(name)
+	return false
 }
 
 // formattingKey is a key the editor takes as a formatting command.

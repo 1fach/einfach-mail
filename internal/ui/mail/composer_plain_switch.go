@@ -23,6 +23,9 @@ func (b *composerBody) menu(l editorLook) func(m *ui.Menu) {
 	v, cs := b.v, b.cs
 	return components.GlassMenu(func(m *ui.Menu) {
 		m.EditItems()
+		if !v.richTextAvailable() {
+			return
+		}
 		m.Separator()
 		if l.formatting {
 			b.formatItems(m, l.readOnly)

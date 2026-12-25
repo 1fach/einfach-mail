@@ -112,22 +112,3 @@ func TestPlainOnlyAccountPastesTextWithoutFormatting(t *testing.T) {
 	tt.Frame()
 	requirePlain(t, h, cs, "Bold and linkBold and link")
 }
-
-// Whatever a document holds, an account that cannot send HTML sends plain text.
-func TestPlainOnlyAccountSendsPlainTextWhateverTheDocumentHolds(t *testing.T) {
-	t.Parallel()
-	ui.TakeTurn(t)
-	h, _, cs := plainOnlyComposer(t)
-	cs.doc.SetText(formattedText())
-	if !hasRichFormatting(cs.doc.Text()) {
-		t.Fatal("the fixture has no formatting")
-	}
-	body, msg := cs.outgoingBody(false)
-	if msg != "" || body.IsHTML() {
-		t.Fatalf("outgoing body html=%v (%s), want plain text", body.IsHTML(), msg)
-	}
-	content, msg := cs.draftContentFromForm(h.view.richTextAvailable())
-	if msg != "" || content.Body().IsHTML() {
-		t.Fatalf("draft body html=%v (%s), want plain text", content.Body().IsHTML(), msg)
-	}
-}

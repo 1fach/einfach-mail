@@ -238,8 +238,11 @@ func (cs *composerState) draftBody(htmlOK bool) (domainmail.OutgoingBody, string
 		return cs.draft.Content().Body(), ""
 	}
 	text := ui.Untrack(cs.doc.Text)
-	if !htmlOK || !hasRichFormatting(text) {
+	switch {
+	case !hasRichFormatting(text):
 		return domainmail.NewPlainOutgoingBody(cleanRichPlainText(text)), ""
+	case !htmlOK:
+		return domainmail.OutgoingBody{}, formattingRefused
 	}
 	paragraphs, ok := draftRichParagraphs(text)
 	if !ok {

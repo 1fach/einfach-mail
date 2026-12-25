@@ -271,19 +271,22 @@ func TestSaveDraftWithFormattingSavesHTML(t *testing.T) {
 	}
 }
 
-func TestSaveDraftWithoutSendHTMLSavesPlainText(t *testing.T) {
+func TestSaveDraftWithFormattingWithoutSendHTMLIsRefused(t *testing.T) {
 	h, tt := newRichHarness(t, "", domainaccount.MailActionSendHTML)
 	openComposer(t, h, tt, "New mail", composerNewMessage)
 	cs := h.view.composer
-	// Formatting cannot be entered here. A document that holds some is saved plain.
+	// Formatting cannot be entered here. A document that holds some is refused
+	// rather than saved as something else.
 	cs.doc.SetText(richtext.NewText("Hello"))
 	cs.doc.SetSelection(0, 5)
 	cs.doc.ToggleBold()
 	h.view.commit(h.view.saveDraft)
-	waitMailUntil(t, tt, func() bool { return cs.bound && !cs.inFlight }, "draft created")
-	created := h.provider.CreatedDrafts()
-	if len(created) != 1 || created[0].Body().IsHTML() || created[0].Body().PlainText() != "Hello" {
-		t.Fatalf("created drafts = %v, want one plain draft", created)
+	tt.Frame()
+	if !tt.HasText(formattingRefused) {
+		t.Fatalf("the refusal is not shown; texts=%q", tt.Texts())
+	}
+	if created := h.provider.CreatedDrafts(); len(created) != 0 || cs.bound {
+		t.Fatalf("a refused save wrote %v", created)
 	}
 }
 
