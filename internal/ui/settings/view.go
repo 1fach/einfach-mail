@@ -110,10 +110,10 @@ const (
 	previewRingAlpha float32 = 0.12
 	radioMarkSize    float32 = 18
 	radioDotSize     float32 = 6
-	switchWidth      float32 = 40
-	switchHeight     float32 = 24
-	switchKnob       float32 = 20
 	toggleRowHeight  float32 = 52
+	// choiceRowHeight is a row of radio buttons, which is shorter than a row
+	// that holds a switch.
+	choiceRowHeight float32 = 44
 	// tileOpacity is the strength of the violet wash behind a tile glyph.
 	tileOpacity float32 = 0.14
 )
@@ -241,26 +241,29 @@ func miniReader(pal theme.Palette) {
 func (v *View) buildNotifications() {
 	p := theme.Of()
 	chosen := mirror(func() NotificationPreference { return v.state.tracked().Notifications })
-	ui.Text("New mail notifications").Style(s.FontSize(theme.Label), s.FontWeight(s.Semibold), s.TextColor(p.TextMuted))
-	ui.RadioGroup(func() {
-		rows := make([]components.InsetRow, 0, len(notificationOptions))
-		for _, opt := range notificationOptions {
-			rows = append(rows, components.InsetRow{
-				ID: notificationRowID(opt),
-				Build: func() {
-					buildNotificationChoice(chosen, opt).
-						OnChange(func() { v.state.ChangeNotifications(chosen.Peek()) })
-				},
+	// The heading sits closer to its group than the page's own gap.
+	ui.Column().Key("notification-choices").Style(s.Width(s.Fill), s.Gap(theme.SpaceS)).Children(func() {
+		ui.Text("New mail notifications").Style(s.FontSize(theme.Label), s.FontWeight(s.Semibold), s.TextColor(p.TextMuted))
+		ui.RadioGroup(func() {
+			rows := make([]components.InsetRow, 0, len(notificationOptions))
+			for _, opt := range notificationOptions {
+				rows = append(rows, components.InsetRow{
+					ID: notificationRowID(opt),
+					Build: func() {
+						buildNotificationChoice(chosen, opt).
+							OnChange(func() { v.state.ChangeNotifications(chosen.Peek()) })
+					},
+				})
+			}
+			components.InsetGroup(components.InsetGroupSpec{
+				ID:    "settings-notifications-group",
+				Label: "New mail notifications",
+				Glass: true,
+				Rows:  components.Fixed(rows),
 			})
-		}
-		components.InsetGroup(components.InsetGroupSpec{
-			ID:    "settings-notifications-group",
-			Label: "New mail notifications",
-			Glass: true,
-			Rows:  components.Fixed(rows),
-		})
-	}).Key("notification-preference").
-		Label("New mail notifications")
+		}).Key("notification-preference").
+			Label("New mail notifications")
+	})
 	v.buildNotificationsUnavailable()
 }
 
@@ -287,7 +290,7 @@ func buildNotificationChoice(chosen *ui.Signal[NotificationPreference], opt Noti
 	on := func() bool { return chosen.Get() == opt }
 	return ui.RadioBase(chosen, opt).Key("choice").Label(opt.String()).
 		Style(
-			s.MinHeight(theme.Length(toggleRowHeight)), s.Align(s.Center), s.Gap(theme.SpaceM),
+			s.MinHeight(theme.Length(choiceRowHeight)), s.Align(s.Center), s.Gap(theme.SpaceM),
 			s.Padding(0, theme.SpaceL), s.Hover(s.Background(p.ListHover)),
 		).
 		Children(func() {
@@ -334,34 +337,13 @@ func (v *View) buildExperimental() {
 					Children(func() {
 						components.IconTile(icons.Flask, p.Folder.Archive.Alpha(tileOpacity), p.Folder.Archive)
 						ui.Text("Translucent navigation pane").Style(s.Grow(1), s.MinWidth(0), s.FontWeight(s.Medium), s.TextColor(p.Text))
-						buildSwitch(translucent).Key("settings-translucent-navigation").
+						components.Switch(translucent).Key("settings-translucent-navigation").
 							Label("Translucent navigation pane").
 							OnChange(func() { v.state.ChangeTranslucentNav(translucent.Peek()) })
 					})
 			},
 		}}),
 	})
-}
-
-// buildSwitch draws the design's switch: a 40 by 24 track with a 20 px knob,
-// which leaves the knob at the start while off.
-func buildSwitch(on *ui.Signal[bool]) ui.Element {
-	p := theme.Of()
-	isOn := func() bool { return on.Get() }
-	return ui.SwitchBase(on).
-		Style(
-			s.Width(theme.Length(switchWidth)), s.Height(theme.Length(switchHeight)), s.NoShrink(true),
-			s.Radius(theme.RadiusPill), s.Align(s.Center), s.Padding(theme.Length(2)),
-			s.Background(p.Active), s.BorderWidth(1), s.BorderColor(p.HairlineStrong),
-			s.When(isOn, s.Background(p.Primary), s.BorderColor(p.Primary), s.Justify(s.End)),
-		).
-		Children(func() {
-			knob := theme.Length(switchKnob)
-			ui.Box().Style(
-				s.Width(knob), s.Height(knob), s.Radius(theme.RadiusPill), s.Background(p.TextSubtle),
-				s.When(isOn, s.Background(p.OnPrimary)),
-			)
-		})
 }
 
 func sectionNavID(sec Section) string {

@@ -358,7 +358,7 @@ func (v *View) buildScheduleFields(comp *composer) {
 	}), func() {
 		v.composerRow(comp, rowNone, "composer-all-day-row", "All day", func() {
 			valueLine("composer-all-day-line", func() {
-				ui.Switch(form.allDay, "").Key("composer-all-day").Label("All day").OnChange(store(v, form.allDay, &comp.allDay))
+				components.Switch(form.allDay).Key("composer-all-day").Label("All day").OnChange(store(v, form.allDay, &comp.allDay))
 			})
 		})
 	})
@@ -429,7 +429,7 @@ func (v *View) buildOnlineMeetingField(comp *composer) {
 		}
 		form := comp.form()
 		valueLine("composer-meeting-line", func() {
-			v.rowFocus.Target(rowMeeting).Bind(ui.Switch(form.meetingOn, "").Key("composer-online-meeting").Label("Online meeting")).
+			v.rowFocus.Target(rowMeeting).Bind(components.Switch(form.meetingOn).Key("composer-online-meeting").Label("Online meeting")).
 				Disabled(v.when(func() bool { return !comp.canToggleMeeting() })).
 				OnChange(store(v, form.meetingOn, &comp.meetingOn))
 			ui.Show(v.when(func() bool { return comp.meetingNote() != "" }), func() {

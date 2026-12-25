@@ -314,3 +314,22 @@ func TestAnAttendeeChipShowsItsAddressInATooltip(t *testing.T) {
 	}
 	t.Fatalf("no chip for the attendee; texts=%q", h.tt.Texts())
 }
+
+// The editor's and the response's switches are the Settings switch: a 40 by 24
+// track, not the stock 36 by 20 one.
+func TestEveryCalendarSwitchIsTheSharedFortyByTwentyFourTrack(t *testing.T) {
+	h := newHarness(t, domainaccount.FullCalendarCapabilities(), func(h *harness) { h.seedInvitationAndMeeting(t) })
+	h.waitSynced()
+	h.click("New event")
+	h.waitMeetingSupport(meetingSupportAllowed)
+	for _, name := range []string{"All day", "Online meeting"} {
+		if b := h.mustHave(ui.RoleSwitch, name).Bounds; b.W != 40 || b.H != 24 {
+			t.Errorf("%s is %vx%v, want 40x24", name, b.W, b.H)
+		}
+	}
+	h.click("Cancel")
+	h.openResponse(t, "Accept")
+	if b := h.mustHave(ui.RoleSwitch, "Tell organizer").Bounds; b.W != 40 || b.H != 24 {
+		t.Errorf("Tell organizer is %vx%v, want 40x24", b.W, b.H)
+	}
+}

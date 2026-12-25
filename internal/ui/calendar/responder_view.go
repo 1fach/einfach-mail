@@ -141,7 +141,7 @@ func (v *View) buildResponseFields(r *responder) {
 	})
 	v.formRow(nil, nil, "responder-send-row", "Tell organizer", func() {
 		valueLine("responder-send-line", func() {
-			ui.Switch(inputs.send, "").Key("responder-send").Label("Tell organizer").Disabled(locked).OnChange(store(v, inputs.send, &r.send))
+			components.Switch(inputs.send).Key("responder-send").Label("Tell organizer").Disabled(locked).OnChange(store(v, inputs.send, &r.send))
 			ui.Show(v.when(func() bool { return r.send }), func() {
 				buildFieldNote("responder-send-note", sendResponseNote)
 			}, func() {
