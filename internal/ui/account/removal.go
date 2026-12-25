@@ -42,9 +42,6 @@ func (p removalPrompt) action() string {
 
 const removalBody = "The saved sign-in, the local mail and calendar, and your signature are removed from this device."
 
-// unsavedMessageNotice is added while a composer holds input that is not saved.
-const unsavedMessageNotice = "The message you are writing is closed and not saved."
-
 func (v *View) holdsUnsavedInput() bool {
 	return v.hooks.UnsavedInput != nil && v.hooks.UnsavedInput()
 }
@@ -143,7 +140,7 @@ func (v *View) buildRemovalDialog() {
 		components.ConfirmPanel(panel).Key("remove-confirm-modal").Role(ui.RoleAlertDialog).Label(prompt.heading())
 		components.DialogHeading(prompt.heading())
 		components.DialogBody(removalBody)
-		ui.Show(v.holdsUnsavedInput, func() { components.DialogBody(unsavedMessageNotice) })
+		ui.Show(v.holdsUnsavedInput, func() { components.DialogBody(components.UnsavedMessageNotice) })
 		components.DialogButtons(func() {
 			components.DialogCancelButton("Cancel").Key("cancel-removal").
 				AutoFocus().

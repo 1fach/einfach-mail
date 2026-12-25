@@ -7,6 +7,7 @@ import "github.com/egoist/mygo/ui"
 // Call it on the main thread, outside any view body.
 func (w *Workspace) commit(change func()) {
 	change()
+	w.windowCloseOpen.Set(w.windowClosePrompt)
 	w.rev.Bump()
 }
 

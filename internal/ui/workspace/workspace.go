@@ -68,12 +68,15 @@ type Workspace struct {
 	popoutHost uimail.PopoutWindowHost
 	unread     map[Destination]bool
 
-	opening            bool
-	openingTarget      Destination
-	openGen            uint64
-	drawerOpen         bool
-	sidebarCollapsed   bool
-	dockedToastShowing bool
+	opening              bool
+	openingTarget        Destination
+	openGen              uint64
+	drawerOpen           bool
+	sidebarCollapsed     bool
+	dockedToastShowing   bool
+	windowClosePrompt    bool
+	windowCloseConfirmed bool
+	windowCloseOpen      *ui.Signal[bool]
 	// shellMode is tracked, and nil until the shell is built.
 	shellMode func() components.NavigationMode
 
@@ -108,6 +111,7 @@ func NewWorkspace(opts Options) *Workspace {
 		postUIFn:        opts.PostUI,
 		controls:        opts.WindowControls,
 		popoutHost:      opts.PopoutHost,
+		windowCloseOpen: ui.NewSignal(false),
 
 		clearNotifications: opts.OnClearNotifications,
 	}
@@ -303,6 +307,7 @@ func (w *Workspace) closeActivePane() {
 // the panes of a session, rather than moving between destinations, goes through
 // it.
 func (w *Workspace) closePanes() {
+	w.windowClosePrompt = false
 	w.dismissDockedComposerNotice()
 	w.closeActivePane()
 	if w.kept != nil {
@@ -642,6 +647,46 @@ func (w *Workspace) hasUnsavedInput() bool {
 	return w.kept != nil && holdsUnsavedInput(w.kept.pane)
 }
 
+// ShouldConfirmWindowClose reports whether closing the main window must ask
+// the user first: the workspace is open, close has not been confirmed, and an
+// active or hidden pane holds an unsaved message.
+func (w *Workspace) ShouldConfirmWindowClose() bool {
+	return !w.isClosed() && !w.windowCloseConfirmed && w.hasUnsavedInput()
+}
+
+// AskWindowClose opens the confirmation before closing the main window. It
+// does nothing when there is nothing unsaved or close was already confirmed.
+func (w *Workspace) AskWindowClose() {
+	if !w.ShouldConfirmWindowClose() {
+		return
+	}
+	w.commit(func() { w.windowClosePrompt = true })
+}
+
+// confirmWindowClose marks the close allowed, closes the confirmation, and
+// closes the window once.
+func (w *Workspace) confirmWindowClose() {
+	if !w.windowClosePrompt {
+		return
+	}
+	w.commit(func() {
+		w.windowClosePrompt = false
+		w.windowCloseConfirmed = true
+	})
+	if w.controls.Close != nil {
+		w.controls.Close()
+	}
+}
+
+// declineWindowClose closes the confirmation and keeps the window and every
+// open message intact.
+func (w *Workspace) declineWindowClose() {
+	if !w.windowClosePrompt {
+		return
+	}
+	w.commit(func() { w.windowClosePrompt = false })
+}
+
 func holdsUnsavedInput(pane FeaturePane) bool {
 	reporter, ok := pane.(UnsavedInputReporter)
 	return ok && reporter.HasUnsavedComposer()
@@ -728,7 +773,41 @@ func (w *Workspace) Build() {
 	ui.Show(derive(w, w.drawerShows), w.buildDrawerOverlay)
 	ui.Show(derive(w, w.settingsShows), w.buildSettingsDialog)
 	w.followSettingsSession()
+	w.buildWindowCloseDialog()
 	components.FeedbackHost()
+}
+
+const windowCloseHeading = "Close Einfach Mail?"
+
+// buildWindowCloseDialog asks before closing the main window while a message
+// being written would be lost. Cancel has the focus, and Escape or a press
+// outside declines.
+func (w *Workspace) buildWindowCloseDialog() {
+	ui.Dialog(w.windowCloseOpen, func(panel ui.Element) {
+		components.ConfirmPanel(panel).Key("window-close-confirm-modal").
+			Role(ui.RoleAlertDialog).
+			Label(windowCloseHeading).
+			Description(components.UnsavedMessageNotice)
+		components.DialogHeading(windowCloseHeading)
+		components.DialogBody(components.UnsavedMessageNotice)
+		components.DialogButtons(func() {
+			components.DialogCancelButton("Cancel").Key("cancel-window-close").
+				AutoFocus().
+				OnClick(w.declineWindowClose)
+			components.DialogDangerButton("Close").Key("confirm-window-close").
+				OnClick(w.confirmWindowClose)
+		})
+	})
+	ui.Watch(w.windowCloseOpen.Get, func(shown, _ bool) {
+		if !shown {
+			w.declineWindowClose()
+		}
+	})
+	ui.Watch(derive(w, w.hasUnsavedInput).Get, func(unsaved, _ bool) {
+		if !unsaved && w.windowClosePrompt {
+			w.declineWindowClose()
+		}
+	})
 }
 
 func (w *Workspace) settingsShows() bool { return w.destination == DestinationSettings }
@@ -892,7 +971,9 @@ func (w *Workspace) closeDrawerInWideWindow() {
 	})
 }
 
-func (w *Workspace) paneCovered() bool { return w.settingsShows() || w.drawerShows() }
+func (w *Workspace) paneCovered() bool {
+	return w.settingsShows() || w.drawerShows() || w.windowClosePrompt
+}
 
 func (w *Workspace) drawerShows() bool {
 	return w.mode() == components.NavRail && w.drawerOpen && w.hasSidebar()
