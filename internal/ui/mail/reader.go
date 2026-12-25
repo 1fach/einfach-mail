@@ -466,7 +466,7 @@ func (v *View) buildOpenedMessageHeader(pane *readerPane, opened appmail.OpenedM
 
 	ui.Column().Key("mail-opened-header").Style(s.Gap(readerHeaderGap)).Children(func() {
 		v.buildReaderSubjectRow(pane, msg)
-		v.buildReaderSenderRow(msg, clock)
+		v.buildReaderSenderRow(pane, opened, clock)
 		v.buildWriteStatusBar("message-read-state-feedback", msgID, func() messageWriteStatus { return v.readStateFeedback })
 		v.buildWriteStatusBar("message-follow-up-flag-feedback", msgID, func() messageWriteStatus { return v.flagFeedback })
 		v.buildWriteStatusBar("message-classification-feedback", msgID, func() messageWriteStatus { return v.classificationFeedback })
@@ -504,9 +504,12 @@ func (v *View) buildReaderSubjectRow(pane *readerPane, msg domainmail.Message) {
 
 // buildReaderSenderRow shows who sent the message on the left and when it
 // arrived on the right.
-func (v *View) buildReaderSenderRow(msg domainmail.Message, clock func() components.LocalClock) {
+func (v *View) buildReaderSenderRow(pane *readerPane, opened appmail.OpenedMessage, clock func() components.LocalClock) {
 	p := theme.Of()
+	msg := opened.Message()
 	meta := msg.Metadata()
+	recipients := opened.Recipients()
+	lines := recipientLinesOf(recipients)
 	name := messageSenderName(msg)
 	address := ""
 	if mailbox, ok := senderMailbox(msg); ok && mailbox.Address() != name {
@@ -519,12 +522,17 @@ func (v *View) buildReaderSenderRow(msg domainmail.Message, clock func() compone
 			sender = "Sender: " + other.Address()
 		}
 	}
+	// With lines under the name, the avatar and the time stay at the top of them.
+	rowAlign := s.Center
+	if len(lines) > 0 || recipients.Unlisted() > 0 {
+		rowAlign = s.Start
+	}
 	ui.Row().Key("mail-sender-row").
-		Style(s.Justify(s.SpaceBetween), s.Align(s.Center), s.Gap(readerSenderGap), s.Wrap(true)).
+		Style(s.Justify(s.SpaceBetween), s.Align(rowAlign), s.Gap(readerSenderGap), s.Wrap(true)).
 		Children(func() {
-			ui.Row().Style(s.Align(s.Center), s.Gap(readerSenderGap), s.MinWidth(0)).Children(func() {
+			ui.Row().Style(s.Align(rowAlign), s.Gap(readerSenderGap), s.MinWidth(0), s.Grow(1)).Children(func() {
 				components.Avatar(name, readerSubjectSize)
-				ui.Column().Style(s.MinWidth(0), s.Gap(theme.SpaceXXS)).Children(func() {
+				ui.Column().Style(s.MinWidth(0), s.Grow(1), s.Gap(theme.SpaceXXS)).Children(func() {
 					// The address goes under a name too long for both, so
 					// neither is cut off the other.
 					ui.Row().Style(s.Align(s.Baseline), s.Gap(theme.SpaceS), s.Wrap(true), s.MinWidth(0)).Children(func() {
@@ -536,6 +544,7 @@ func (v *View) buildReaderSenderRow(msg domainmail.Message, clock func() compone
 					if sender != "" {
 						ui.Text(sender).Style(s.FontSize(theme.Label), s.TextColor(p.TextSubtle), s.SingleLine(true))
 					}
+					v.buildRecipientLines(pane, lines, recipients.Unlisted())
 				})
 			})
 			ui.Text(func() string { return clock().FormatInstant(meta.ReceivedAt()) }).
