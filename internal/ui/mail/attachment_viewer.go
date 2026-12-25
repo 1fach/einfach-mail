@@ -116,6 +116,19 @@ func (vw *attachmentViewer) close() {
 }
 
 // dock lets go of the viewer's own window, which shows it over its pane again.
+// dockHidden is true for a viewer window that would dock into the main reading
+// pane while Mail is hidden, where nobody sees it.
+func (v *View) dockHidden(pane *readerPane) bool { return v.hidden && pane == v.mainReader }
+
+// dockViewer docks pane's viewer, unless that is into a hidden pane.
+func (v *View) dockViewer(pane *readerPane) func() {
+	return func() {
+		if !v.dockHidden(pane) {
+			pane.viewer.dock()
+		}
+	}
+}
+
 func (vw *attachmentViewer) dock() {
 	if win := vw.window; win != nil {
 		vw.window = nil

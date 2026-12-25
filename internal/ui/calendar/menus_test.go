@@ -297,6 +297,9 @@ func TestSlotMenuDisablesWhatDoesNotApply(t *testing.T) {
 	if !h.cal.showsToday() {
 		t.Fatal("Go to Today did not return to the current week")
 	}
+	// The way back loads the week. A load still running would end the Syncing
+	// status set below.
+	h.waitSynced()
 
 	h.change(func() { h.cal.status = statusSyncing })
 	h.rightClickSlot("Tuesday, January 8", 14)

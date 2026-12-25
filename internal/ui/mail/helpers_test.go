@@ -266,6 +266,20 @@ func waitMailUntilWithin(t *testing.T, tt *ui.Tester, timeout time.Duration, con
 	t.Fatalf("timed out waiting for %s; texts=%q", desc, tt.Texts())
 }
 
+// settleMotion runs frames until nothing animates, so that a control that
+// slides or fades in is whole and in place before a click or a read of pixels.
+// The tester's frames advance its own clock, so it takes no wall time.
+func settleMotion(t *testing.T, tt *ui.Tester) {
+	t.Helper()
+	for range 600 {
+		tt.Frame()
+		if !tt.FrameRequested() {
+			return
+		}
+	}
+	t.Fatalf("the window never stopped moving; texts=%q", tt.Texts())
+}
+
 // waitSynced also starts the initial load when it was skipped.
 func (h *mailTestHarness) waitSynced(t *testing.T, tt *ui.Tester) {
 	t.Helper()

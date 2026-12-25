@@ -81,7 +81,10 @@ func (v *View) postUI(change func()) {
 		if v.isClosed() {
 			return
 		}
-		v.commit(change)
+		v.commit(func() {
+			change()
+			v.startDueSync()
+		})
 		v.publishUnread()
 	}
 	if v.opts.PostUI != nil {

@@ -300,6 +300,7 @@ func (v *View) updateSelectedInferenceClassification(pane *readerPane, target do
 	v.classificationFeedback = messageWriteStatus{kind: writePending, messageID: msgID, message: progress}
 	workflow := v.workflow
 	ctx := v.rootCtx
+	fromMain := pane == v.mainReader
 	go func() {
 		var result classificationResult
 		if senderRule {
@@ -313,7 +314,7 @@ func (v *View) updateSelectedInferenceClassification(pane *readerPane, target do
 		if reqErr != nil {
 			writeReq = true
 		}
-		v.postUI(func() { v.finishInferenceClassification(folder, msgID, target, senderRule, writeReq, result) })
+		v.postUI(func() { v.finishInferenceClassification(folder, msgID, target, senderRule, fromMain, writeReq, result) })
 	}()
 }
 
@@ -330,8 +331,7 @@ func (v *View) finishInferenceClassification(
 	folder domainmail.FolderReference,
 	msgID domainshared.MessageID,
 	target domainmail.InferenceClassification,
-	senderRule bool,
-	writeReq bool,
+	senderRule, fromMain, writeReq bool,
 	r classificationResult,
 ) {
 	v.messageUpdateActive = false
@@ -384,7 +384,11 @@ func (v *View) finishInferenceClassification(
 		})
 		return
 	}
-	if v.showingInboxTabs() && !v.inboxTab.holds(domainshared.Some(target)) {
+	// The completion card is the main reader's. A move that started in a window,
+	// or a result that comes while Mail is hidden, shows in the inline notice of
+	// the window that asked, which the return announces.
+	cardHere := fromMain && !v.hidden
+	if v.showingInboxTabs() && !v.inboxTab.holds(domainshared.Some(target)) && cardHere {
 		v.classificationFeedback = messageWriteStatus{}
 		if id, ok := v.mainReader.selectedMessageID(); !ok || id != msgID {
 			// Another message is open here, such as when the move started from

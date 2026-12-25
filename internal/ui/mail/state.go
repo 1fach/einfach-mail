@@ -318,6 +318,11 @@ type View struct {
 	syncErr        error
 	syncTaskActive bool
 	syncGen        uint64
+	// syncDue is set by Show, and kept until the sync it owes starts.
+	syncDue bool
+	// hidden is set from Hide to Show. Only windows are left to act, so what
+	// they open or move goes where the person can see it.
+	hidden bool
 
 	pendingSendLoaded bool
 	pendingSend       *domainmail.PendingSend
@@ -501,6 +506,67 @@ func (v *View) CanNavigateAway() bool {
 		return false
 	}
 	return true
+}
+
+// Hide is for a view the workspace keeps out of sight, while another destination
+// shows. Nothing of it is built then, so it draws nothing and holds no web view.
+// A search that waited on its pause waits for Show, and a sync, an open or a
+// write that already runs carries on and commits to the state as usual. So do
+// the windows the view opened, and the attachment viewer in one of them. What
+// the user was writing, the folder and the open message stay.
+func (v *View) Hide() {
+	v.commit(func() {
+		main := v.mainReader
+		main.showText()
+		if main.viewer.window == nil {
+			main.viewer.close()
+		}
+		v.search.pause()
+		v.syncDue = false
+		v.hidden = true
+		if cs := v.composer; cs != nil {
+			// A return that no frame has served yet still owes its field.
+			cs.hiddenFocus = cs.lastFocus
+			if cs.refocus != fieldNone {
+				cs.hiddenFocus = cs.refocus
+			}
+		}
+	})
+}
+
+// Show is for the view that comes back after Hide, to its first screen. It syncs
+// once, unless a sync runs, as a view made anew does. A search that waited
+// starts, and the message being written takes the focus where it was. A new
+// message to composeTo opens once the sync settles, unless one is open: the
+// open one is shown, and the address is not applied.
+func (v *View) Show(composeTo string) {
+	v.commit(func() {
+		v.hidden = false
+		v.search.resume(v.runSearch)
+		if cs := v.composer; cs != nil {
+			if cs.open && v.composerWindow == nil {
+				cs.refocus = cs.hiddenFocus
+				if cs.refocus == fieldNone {
+					cs.refocus = fieldElsewhere
+				}
+			}
+			cs.hiddenFocus = fieldNone
+		}
+		v.pendingComposeTo = composeTo
+		v.syncDue = true
+		v.startDueSync()
+		v.openPendingComposeTo()
+	})
+}
+
+// startDueSync runs the sync a return owes. A message that is being fetched
+// holds its folder, and a write holds the account, so the sync would be
+// refused: it starts when they end.
+func (v *View) startDueSync() {
+	if v.syncDue && v.mainReader.detail.kind != detailLoading && !v.messageUpdateInProgress() {
+		v.syncDue = false
+		v.Refresh()
+	}
 }
 
 // Close cancels background work and ignores later results.

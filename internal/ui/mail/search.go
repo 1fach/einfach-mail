@@ -66,7 +66,9 @@ type searchState struct {
 	gen         uint64
 	debounceGen uint64
 	timer       *time.Timer
-	cancel      context.CancelFunc
+	// paused is set while the view is hidden with a search waiting on timer.
+	paused bool
+	cancel context.CancelFunc
 	// ctx is the run's context. Paging uses it, so whatever ends the run also
 	// ends a page request.
 	ctx context.Context
@@ -98,6 +100,21 @@ func (s *searchState) stopTimer() {
 	if s.timer != nil {
 		s.timer.Stop()
 		s.timer = nil
+	}
+}
+
+// pause drops the debounce, which a view out of sight cannot wait on, and keeps
+// that a search was waiting on it.
+func (s *searchState) pause() {
+	s.paused = s.timer != nil
+	s.stopTimer()
+}
+
+// resume runs the search that pause held back.
+func (s *searchState) resume(run func()) {
+	if s.paused {
+		s.paused = false
+		run()
 	}
 }
 

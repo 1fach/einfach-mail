@@ -295,6 +295,9 @@ func TestEmptyDeletedItemsSyncThatRemovedTheMessagesRetiresTheNotice(t *testing.
 			[]domainmail.DeltaChange{domainmail.NewRemovedChange(applicationtest.MessageID("m1"))},
 			domainmail.CompletedDeltaRound(domainmail.NewDeltaLink("deleted-done"))), 100)}},
 	}
+	// The notice slides in, and Sync mail is clipped until it stops: a click on
+	// its middle would find it covered.
+	settleMotion(t, tt)
 	if err := tt.Click("Sync mail"); err != nil {
 		t.Fatalf("sync: %v", err)
 	}
