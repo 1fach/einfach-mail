@@ -106,6 +106,7 @@ func (v *View) buildSearch() {
 						s.Width(theme.Length(clearButtonSize)), s.Height(theme.Length(clearButtonSize)), s.NoShrink(true),
 						s.Padding(0), s.Align(s.Center), s.Justify(s.Center), s.Radius(theme.RadiusControl),
 						s.TextColor(p.TextMuted), s.Hover(s.Background(p.ListHover), s.TextColor(p.Text)),
+						theme.QuickColors,
 					).
 					Children(func() {
 						ui.Icon(icons.Close).Style(s.FontSize(theme.Body))
@@ -172,6 +173,7 @@ func (v *View) buildContactRow(id string) {
 		Selected:    selected,
 		Radius:      contactRowRadius,
 		SelectedRim: true,
+		Instant:     true,
 		TabStop: live(v, func() bool {
 			return v.selectedID == id || (v.selectedID == "" && v.places[id] == 0)
 		}),

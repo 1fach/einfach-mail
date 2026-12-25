@@ -107,7 +107,7 @@ func TestLinksButtonIsTintedWhileItsMenuIsOpen(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Key(0, ui.KeyEnter)
-	tt.Frame()
+	tt.Advance(theme.MotionQuick.Duration)
 	if len(menuEntries(tt)) == 0 {
 		t.Fatal("the links menu did not open")
 	}

@@ -292,6 +292,7 @@ func buildNotificationChoice(chosen *ui.Signal[NotificationPreference], opt Noti
 		Style(
 			s.MinHeight(theme.Length(choiceRowHeight)), s.Align(s.Center), s.Gap(theme.SpaceM),
 			s.Padding(0, theme.SpaceL), s.Hover(s.Background(p.ListHover)),
+			theme.QuickColors,
 		).
 		Children(func() {
 			buildRadioMark(on)

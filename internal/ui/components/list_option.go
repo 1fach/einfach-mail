@@ -114,6 +114,20 @@ type ListOptionSpec struct {
 	SelectedRim bool
 	// SelectedShadow lifts the option with a soft shadow while it is selected.
 	SelectedShadow bool
+	// Instant leaves out the fade of the option's colors. A list that scrolls,
+	// syncs or reuses its rows for other items sets it, so no row ever fades
+	// between the looks of two items, and a selection moved by a held key leaves
+	// no trail.
+	Instant bool
+}
+
+// colorMotion fades the option's colors as it is hovered, pressed or chosen,
+// unless the list leaves it out.
+func (o ListOptionSpec) colorMotion() s.Attr {
+	if o.Instant {
+		return s.Of()
+	}
+	return theme.QuickColors
 }
 
 func (o ListOptionSpec) radius() float32 {
@@ -164,6 +178,7 @@ func ListOption(spec ListOptionSpec, content func()) ui.Element {
 			s.Radius(spec.radius()), s.Padding(theme.SpaceS, theme.SpaceM), spec.Padding, s.Gap(theme.SpaceM),
 			spec.restLook(), s.Background(fill.Rest), s.Hover(s.Background(fill.Hover)),
 			s.When(orZero(spec.Selected), spec.selectedLook(p)),
+			spec.colorMotion(),
 		)
 	if spec.Label != nil {
 		row.Label(spec.Label)

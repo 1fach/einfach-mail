@@ -190,7 +190,7 @@ func (v *View) buildCalendarRow(item *ui.Store[domaincalendar.Calendar], p theme
 	ui.CheckboxBase(box).Key("calendar-vis-"+id.Value()).
 		Label(func() string { return calendarVisibilityLabel(item.Get()) }).
 		Disabled(live(v, func() bool { return v.status.active() })).
-		Style(s.Gap(10), s.Align(s.Center), s.MinHeight(theme.Length(calendarRowHeight)), s.Padding(0, theme.SpaceS), s.Radius(theme.RadiusXS), s.Hover(s.Background(p.ListHover))).
+		Style(s.Gap(10), s.Align(s.Center), s.MinHeight(theme.Length(calendarRowHeight)), s.Padding(0, theme.SpaceS), s.Radius(theme.RadiusXS), s.Hover(s.Background(p.ListHover)), theme.QuickColors).
 		OnChange(func() { v.SetCalendarVisible(id, box.Peek()) }).
 		Children(func() {
 			buildCalendarSwatch(colors, box.Get, p)

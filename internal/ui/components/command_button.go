@@ -17,6 +17,7 @@ func CommandButton(primary bool) []s.Attr {
 		s.Height(theme.Length(theme.ControlHeight)),
 		s.Padding(0, theme.SpaceM),
 		s.FontSize(theme.Label),
+		theme.QuickColors,
 	}
 	if primary {
 		return append(attrs, s.FontWeight(s.Semibold))

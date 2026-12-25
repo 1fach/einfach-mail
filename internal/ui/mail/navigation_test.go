@@ -13,6 +13,7 @@ import (
 	domainmail "einfach-mail/internal/domain/mail"
 	domainshared "einfach-mail/internal/domain/shared"
 	"einfach-mail/internal/ui/icons"
+	"einfach-mail/internal/ui/theme"
 )
 
 func newConnectedTestAccount(profile domainaccount.Profile) appaccount.ConnectedAccount {
@@ -203,6 +204,7 @@ func TestFolderCreateAccessDeniedOffersPermissionReview(t *testing.T) {
 		return tt.HasText("Review permissions…")
 	}, "permission review prompt on folder access denied")
 
+	tt.Advance(theme.MotionOpen.Duration) // The notice opens its height first.
 	if err := tt.Click("Review permissions…"); err != nil {
 		t.Fatalf("click Review permissions: %v", err)
 	}

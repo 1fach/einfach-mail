@@ -252,6 +252,7 @@ func TestSidebarToggleCollapsesAndRestoresTheSidebarInAWideWindow(t *testing.T) 
 	if err := f.tt.Click("Hide sidebar"); err != nil {
 		t.Fatalf("collapse: %v", err)
 	}
+	f.tt.Advance(2 * theme.MotionClose.Duration)
 	if !f.w.SidebarCollapsed() || !args.SidebarCollapsed() {
 		t.Fatal("the workspace and the pane must both see the collapsed sidebar")
 	}

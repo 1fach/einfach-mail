@@ -174,13 +174,11 @@ export readingPane = frame {
 
       senderRow = frame {
         width: 100%,
-        layout: {stack: {justify-content: .space-between, align-items: .center}},
+        layout: {stack: {justify-content: .space-between}},
         children: [senderIdentity, receivedAt],
 
         senderIdentity = frame {
-          layout: {
-            stack: {align-items: .center, item-gap: metrics.lengths.space-3}
-          },
+          layout: {stack: {item-gap: metrics.lengths.space-3}},
           children: [senderAvatar, senderText],
 
           senderAvatar = frame : controls.avatar {
@@ -190,7 +188,7 @@ export readingPane = frame {
 
           senderText = frame {
             layout: {stack: {direction: .column, item-gap: 2px}},
-            children: [senderLine, recipientsLine],
+            children: [senderLine, recipientsLine, ccLine],
 
             senderLine = text {
               fill: palette.colors.text-primary,
@@ -205,11 +203,30 @@ export readingPane = frame {
               font-style: "SemiBold"
             }
 
-            recipientsLine = text {
-              doc: "The app adds this line with issue #771.",
-              fill: palette.colors.text-subtle,
-              contents: "To Ada Lin, Elena Rostova",
-              font-size: 13
+            recipientsLine = frame : recipientLine {
+              doc: "To, Cc and Bcc lines each show only when they hold someone. Bcc is known only on mail the user sent or drafted."
+            }
+
+            ccLine = frame : recipientLine {
+              names {
+                overrides: [remove(recipientLine.names.secondRecipient)],
+
+                firstRecipient {
+                  separator {
+                    display: .none
+                  }
+
+                  nameBox {
+                    nameLabel {
+                      contents: "Samira Patel"
+                    }
+                  }
+                }
+              }
+
+              lineLabel {
+                contents: "Cc"
+              }
             }
           }
         }
@@ -433,6 +450,847 @@ export classifiedReadingPane = frame : readingPane {
       fill: palette.colors.text-primary,
       contents: "In Other",
       font-size: typo.typeScale.caption
+    }
+  }
+}
+
+// A To, Cc or Bcc line under the sender: the label, then one element per
+// name, quiet 13 px. Names wrap under the first name, not under the label.
+export recipientLine = frame {
+  doc: "One Tab stop per line, named To, Cc or Bcc. The arrow keys move between names.",
+  meta: {code: "internal/ui/mail/recipients.go"},
+  left: 0px,
+  top: 2300px,
+  layout: {stack: {item-gap: 4px}},
+  children: [lineLabel, names],
+
+  lineLabel = text {
+    fill: palette.colors.text-subtle,
+    contents: "To",
+    font-size: 13
+  }
+
+  names = frame {
+    width: 470px,
+    layout: {
+      stack: {align-items: .center, item-gap: 4px, wrap: .true, line-gap: 2px}
+    },
+    children: [firstRecipient, secondRecipient, moreButton],
+
+    firstRecipient = frame : recipient {
+      nameBox {
+        nameLabel {
+          contents: "Ada Lin"
+        }
+      }
+    }
+
+    secondRecipient = frame : recipient {
+      separator {
+        display: .none
+      }
+    }
+
+    moreButton = text {
+      doc: "A text button. It opens the whole list, and Show less closes it again.",
+      display: .none,
+      fill: palette.colors.accent-text,
+      contents: "and 12 more",
+      font-size: 13
+    }
+  }
+}
+
+// One person on a recipients line: the name, then the comma before the
+// next. A long name is cut at 240 px. The tooltip and the accessible name
+// carry the real address.
+@variants(hoveredRecipient, focusedRecipient)
+export recipient = frame {
+  meta: {code: "internal/ui/mail/recipients.go"},
+  left: 0px,
+  top: 2200px,
+  layout: {stack: {align-items: .center}},
+  children: [nameBox, separator],
+
+  nameBox = frame {
+    max-width: 240px,
+    layout: {stack: {align-items: .center}},
+    children: [focusRing, nameLabel],
+
+    focusRing = frame {
+      left: -3px,
+      top: -1px,
+      right: -3px,
+      bottom: -1px,
+      display: .none,
+      ignore-stack: .true,
+      border: {color: palette.colors.focus-ring, width: 2px},
+      corner-radius: 4px
+    }
+
+    nameLabel = text {
+      fill: palette.colors.text-subtle,
+      contents: "Elena Rostova",
+      font-size: 13
+    }
+  }
+
+  separator = text {
+    fill: palette.colors.text-subtle,
+    contents: ",",
+    font-size: 13
+  }
+}
+
+// Under the pointer: the name takes the primary ink.
+export hoveredRecipient = frame : recipient {
+  left: 200px,
+  top: 2200px,
+
+  nameBox {
+    nameLabel {
+      fill[0].color: palette.colors.text-primary
+    }
+  }
+}
+
+// Keyboard focus: the app's 2 px focus ring around the name alone.
+export focusedRecipient = frame : recipient {
+  left: 400px,
+  top: 2200px,
+
+  nameBox {
+    focusRing {
+      display: .visible
+    }
+  }
+}
+
+// The real address, and nothing else, on hover and on keyboard focus. A
+// person without one shows "No email address".
+export addressTooltip = frame {
+  meta: {code: "internal/ui/mail/recipients.go"},
+  left: 600px,
+  top: 2200px,
+  layout: {stack: {align-items: .center}},
+  fill: palette.colors.glass-menu,
+  border: [
+    palette.colors.glass-rim,
+    {color: palette.colors.glass-edge, opacity: 0.8, position: .outside}
+  ],
+  shadow: {
+    drop-shadow: {
+      color: palette.colors.shadow-key,
+      offset: point(0px, 4px),
+      blur-radius: 12px,
+      spread: -2px
+    }
+  },
+  filter: {type: .background-blur, radius: 30px, saturation: 1.6},
+  corner-radius: metrics.lengths.radius-xs,
+  corner-smoothing: 0.6,
+  padding: [4px, 8px],
+  children: tooltipText,
+
+  tooltipText = text {
+    fill: palette.colors.text-primary,
+    contents: "elena.rostova@example.test",
+    font-size: typo.typeScale.caption
+  }
+}
+
+export collapsedRecipientsPane = frame : readingPane {
+  doc: "A long To line: three names, then the count of the rest.",
+  left: 0px,
+  top: 1100px,
+
+  readingCard {
+    messageHeader {
+      senderRow {
+        senderIdentity {
+          senderText {
+            recipientsLine {
+              names {
+                overrides: [
+                  insert(person3, after = recipientLine.names.secondRecipient)
+                ],
+
+                moreButton {
+                  display: .visible,
+                  contents: "and 12 more"
+                }
+
+                secondRecipient {
+                  separator {
+                    display: .visible
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  person3 = frame : recipient {
+    separator {
+      display: .none
+    }
+
+    nameBox {
+      nameLabel {
+        contents: "Priya Nair"
+      }
+    }
+  }
+}
+
+export openRecipientsPane = frame : readingPane {
+  doc: "The same list opened. The names wrap and Show less ends the list.",
+  left: 1044px,
+  top: 1100px,
+
+  readingCard {
+    messageHeader {
+      senderRow {
+        senderIdentity {
+          senderText {
+            recipientsLine {
+              names {
+                overrides: [
+                  insert(person3, after = recipientLine.names.secondRecipient),
+                  insert(person4, after = person3),
+                  insert(person5, after = person4),
+                  insert(person6, after = person5),
+                  insert(person7, after = person6),
+                  insert(person8, after = person7),
+                  insert(person9, after = person8),
+                  insert(person10, after = person9),
+                  insert(person11, after = person10),
+                  insert(person12, after = person11),
+                  insert(person13, after = person12),
+                  insert(person14, after = person13),
+                  insert(person15, after = person14)
+                ],
+
+                moreButton {
+                  display: .visible,
+                  contents: "Show less"
+                }
+
+                secondRecipient {
+                  separator {
+                    display: .visible
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  person3 = frame : recipient {
+    nameBox {
+      nameLabel {
+        contents: "Priya Nair"
+      }
+    }
+  }
+
+  person4 = frame : recipient {
+    nameBox {
+      nameLabel {
+        contents: "Jonas Berg"
+      }
+    }
+  }
+
+  person5 = frame : recipient {
+    nameBox {
+      nameLabel {
+        contents: "Lucia Moreno"
+      }
+    }
+  }
+
+  person6 = frame : recipient {
+    nameBox {
+      nameLabel {
+        contents: "Tomás Silva"
+      }
+    }
+  }
+
+  person7 = frame : recipient {
+    nameBox {
+      nameLabel {
+        contents: "Mei Tanaka"
+      }
+    }
+  }
+
+  person8 = frame : recipient {
+    nameBox {
+      nameLabel {
+        contents: "Omar Haddad"
+      }
+    }
+  }
+
+  person9 = frame : recipient {
+    nameBox {
+      nameLabel {
+        contents: "Ines Duarte"
+      }
+    }
+  }
+
+  person10 = frame : recipient {
+    nameBox {
+      nameLabel {
+        contents: "Felix Wagner"
+      }
+    }
+  }
+
+  person11 = frame : recipient {
+    nameBox {
+      nameLabel {
+        contents: "Hana Kim"
+      }
+    }
+  }
+
+  person12 = frame : recipient {
+    nameBox {
+      nameLabel {
+        contents: "Noah Brooks"
+      }
+    }
+  }
+
+  person13 = frame : recipient {
+    nameBox {
+      nameLabel {
+        contents: "Zara Ahmed"
+      }
+    }
+  }
+
+  person14 = frame : recipient {
+    nameBox {
+      nameLabel {
+        contents: "Leo Martin"
+      }
+    }
+  }
+
+  person15 = frame : recipient {
+    separator {
+      display: .none
+    }
+
+    nameBox {
+      nameLabel {
+        contents: "Ruth Okafor"
+      }
+    }
+  }
+}
+
+export scrolledRecipientsPane = frame : readingPane {
+  doc: "A longer list stops at six lines and scrolls inside the header, so the message stays in view. Here it is scrolled to the end.",
+  left: 2088px,
+  top: 1100px,
+
+  readingCard {
+    messageHeader {
+      senderRow {
+        senderIdentity {
+          senderText {
+            recipientsLine {
+              names {
+                overrides: [
+                  insert(person3, after = recipientLine.names.secondRecipient),
+                  insert(person4, after = person3),
+                  insert(person5, after = person4),
+                  insert(person6, after = person5),
+                  insert(person7, after = person6),
+                  insert(person8, after = person7),
+                  insert(person9, after = person8),
+                  insert(person10, after = person9),
+                  insert(person11, after = person10),
+                  insert(person12, after = person11),
+                  insert(person13, after = person12),
+                  insert(person14, after = person13),
+                  insert(person15, after = person14),
+                  insert(person16, after = person15),
+                  insert(person17, after = person16),
+                  insert(person18, after = person17),
+                  insert(person19, after = person18),
+                  insert(person20, after = person19),
+                  insert(person21, after = person20),
+                  insert(person22, after = person21),
+                  insert(person23, after = person22),
+                  insert(person24, after = person23),
+                  insert(person25, after = person24),
+                  insert(person26, after = person25),
+                  insert(person27, after = person26),
+                  insert(person28, after = person27),
+                  insert(person29, after = person28),
+                  insert(person30, after = person29),
+                  insert(person31, after = person30),
+                  insert(person32, after = person31),
+                  insert(person33, after = person32),
+                  insert(person34, after = person33),
+                  insert(person35, after = person34),
+                  insert(person36, after = person35),
+                  insert(person37, after = person36),
+                  insert(scrollThumb, after = recipientLine.names.moreButton)
+                ],
+                max-height: 112px,
+                layout.stack.align-content: .end,
+
+                moreButton {
+                  contents: "Show less",
+                  display: .visible
+                }
+
+                overflow: .clip,
+
+                secondRecipient {
+                  separator {
+                    display: .visible
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  scrollThumb = frame {
+    doc: "The header's own scroll bar. The message below does not move.",
+    top: 0px,
+    right: 0px,
+    bottom: 0px,
+    width: 4px,
+    ignore-stack: .true,
+    layout: {stack: {direction: .column, justify-content: .end}},
+    children: thumb,
+
+    thumb = frame {
+      width: 4px,
+      height: 36px,
+      fill: palette.colors.text-disabled,
+      corner-radius: metrics.lengths.radius-pill
+    }
+  }
+
+  person3 = frame : recipient {
+    nameBox {
+      nameLabel {
+        contents: "Priya Nair"
+      }
+    }
+  }
+
+  person4 = frame : recipient {
+    nameBox {
+      nameLabel {
+        contents: "Jonas Berg"
+      }
+    }
+  }
+
+  person5 = frame : recipient {
+    nameBox {
+      nameLabel {
+        contents: "Lucia Moreno"
+      }
+    }
+  }
+
+  person6 = frame : recipient {
+    nameBox {
+      nameLabel {
+        contents: "Tomás Silva"
+      }
+    }
+  }
+
+  person7 = frame : recipient {
+    nameBox {
+      nameLabel {
+        contents: "Mei Tanaka"
+      }
+    }
+  }
+
+  person8 = frame : recipient {
+    nameBox {
+      nameLabel {
+        contents: "Omar Haddad"
+      }
+    }
+  }
+
+  person9 = frame : recipient {
+    nameBox {
+      nameLabel {
+        contents: "Ines Duarte"
+      }
+    }
+  }
+
+  person10 = frame : recipient {
+    nameBox {
+      nameLabel {
+        contents: "Felix Wagner"
+      }
+    }
+  }
+
+  person11 = frame : recipient {
+    nameBox {
+      nameLabel {
+        contents: "Hana Kim"
+      }
+    }
+  }
+
+  person12 = frame : recipient {
+    nameBox {
+      nameLabel {
+        contents: "Noah Brooks"
+      }
+    }
+  }
+
+  person13 = frame : recipient {
+    nameBox {
+      nameLabel {
+        contents: "Zara Ahmed"
+      }
+    }
+  }
+
+  person14 = frame : recipient {
+    nameBox {
+      nameLabel {
+        contents: "Leo Martin"
+      }
+    }
+  }
+
+  person15 = frame : recipient {
+    nameBox {
+      nameLabel {
+        contents: "Ruth Okafor"
+      }
+    }
+  }
+
+  person16 = frame : recipient {
+    nameBox {
+      nameLabel {
+        contents: "Aiko Sato"
+      }
+    }
+  }
+
+  person17 = frame : recipient {
+    nameBox {
+      nameLabel {
+        contents: "Ben Carter"
+      }
+    }
+  }
+
+  person18 = frame : recipient {
+    nameBox {
+      nameLabel {
+        contents: "Chloe Dubois"
+      }
+    }
+  }
+
+  person19 = frame : recipient {
+    nameBox {
+      nameLabel {
+        contents: "Dev Mehta"
+      }
+    }
+  }
+
+  person20 = frame : recipient {
+    nameBox {
+      nameLabel {
+        contents: "Emil Novak"
+      }
+    }
+  }
+
+  person21 = frame : recipient {
+    nameBox {
+      nameLabel {
+        contents: "Farah Aziz"
+      }
+    }
+  }
+
+  person22 = frame : recipient {
+    nameBox {
+      nameLabel {
+        contents: "Gus Lindqvist"
+      }
+    }
+  }
+
+  person23 = frame : recipient {
+    nameBox {
+      nameLabel {
+        contents: "Hugo Ferreira"
+      }
+    }
+  }
+
+  person24 = frame : recipient {
+    nameBox {
+      nameLabel {
+        contents: "Ivy Chen"
+      }
+    }
+  }
+
+  person25 = frame : recipient {
+    nameBox {
+      nameLabel {
+        contents: "Jamal Wright"
+      }
+    }
+  }
+
+  person26 = frame : recipient {
+    nameBox {
+      nameLabel {
+        contents: "Kira Ivanova"
+      }
+    }
+  }
+
+  person27 = frame : recipient {
+    nameBox {
+      nameLabel {
+        contents: "Liam Byrne"
+      }
+    }
+  }
+
+  person28 = frame : recipient {
+    nameBox {
+      nameLabel {
+        contents: "Maya Cohen"
+      }
+    }
+  }
+
+  person29 = frame : recipient {
+    nameBox {
+      nameLabel {
+        contents: "Nils Eriksen"
+      }
+    }
+  }
+
+  person30 = frame : recipient {
+    nameBox {
+      nameLabel {
+        contents: "Olga Petrova"
+      }
+    }
+  }
+
+  person31 = frame : recipient {
+    nameBox {
+      nameLabel {
+        contents: "Pablo Ruiz"
+      }
+    }
+  }
+
+  person32 = frame : recipient {
+    nameBox {
+      nameLabel {
+        contents: "Quinn Taylor"
+      }
+    }
+  }
+
+  person33 = frame : recipient {
+    nameBox {
+      nameLabel {
+        contents: "Rosa Bianchi"
+      }
+    }
+  }
+
+  person34 = frame : recipient {
+    nameBox {
+      nameLabel {
+        contents: "Sven Holm"
+      }
+    }
+  }
+
+  person35 = frame : recipient {
+    nameBox {
+      nameLabel {
+        contents: "Tara Singh"
+      }
+    }
+  }
+
+  person36 = frame : recipient {
+    nameBox {
+      nameLabel {
+        contents: "Umar Farouk"
+      }
+    }
+  }
+
+  person37 = frame : recipient {
+    separator {
+      display: .none
+    }
+
+    nameBox {
+      nameLabel {
+        contents: "Vera Kowalski"
+      }
+    }
+  }
+}
+
+export sentReadingPane = frame : readingPane {
+  doc: "A message the user sent, in Sent Items. Bcc shows only here and in drafts. No one is in Cc, so there is no Cc line.",
+  left: 2988px,
+  top: 0px,
+
+  readingCard {
+    messageBody {
+      closing {
+        display: .none
+      }
+
+      highlights {
+        display: .none
+      }
+
+      signature {
+        contents: "Thanks,\nAda"
+      }
+
+      intro {
+        contents: "Thanks for the draft. My notes on the budget section are in the planning doc."
+      }
+
+      greeting {
+        contents: "Hi Marcus,"
+      }
+    }
+
+    attachment {
+      display: .none
+    }
+
+    htmlNotice {
+      display: .none
+    }
+
+    messageHeader {
+      senderRow {
+        receivedAt {
+          contents: "Today, 10:05 AM"
+        }
+
+        senderIdentity {
+          senderText {
+            overrides: [
+              insert(
+                bccLine,
+                after = readingPane.readingCard.messageHeader.senderRow.senderIdentity.senderText.ccLine
+              )
+            ],
+
+            ccLine {
+              display: .none
+            }
+
+            recipientsLine {
+              names {
+                overrides: [remove(recipientLine.names.secondRecipient)],
+
+                firstRecipient {
+                  separator {
+                    display: .none
+                  }
+
+                  nameBox {
+                    nameLabel {
+                      contents: "Marcus Chen"
+                    }
+                  }
+                }
+              }
+            }
+
+            senderLine {
+              subrange[0].range: [9, 29],
+              contents: "Ada Lin  ada.lin@example.test"
+            }
+          }
+
+          senderAvatar {
+            initials {
+              contents: "AL"
+            }
+          }
+        }
+      }
+
+      subjectRow {
+        subjectLine {
+          contents: "Re: Q4 planning review"
+        }
+      }
+    }
+  }
+
+  bccLine = frame : recipientLine {
+    names {
+      overrides: [remove(recipientLine.names.secondRecipient)],
+
+      firstRecipient {
+        separator {
+          display: .none
+        }
+
+        nameBox {
+          nameLabel {
+            contents: "Priya Nair"
+          }
+        }
+      }
+    }
+
+    lineLabel {
+      contents: "Bcc"
     }
   }
 }

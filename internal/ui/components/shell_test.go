@@ -286,6 +286,7 @@ func TestShellKeepsItsContentWhileTheSidebarComesAndGoes(t *testing.T) {
 	tt := openWindow(t, app.view, 1280, 800)
 	app.collapsed = true
 	app.commit(tt)
+	tt.Advance(2 * theme.MotionClose.Duration)
 	tt.Resize(640, 800)
 	app.collapsed = false
 	app.commit(tt)

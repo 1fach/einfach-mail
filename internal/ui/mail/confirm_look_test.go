@@ -14,6 +14,8 @@ import (
 // border and before its label.
 func buttonFill(t *testing.T, tt *ui.Tester, label string) color.RGBA {
 	t.Helper()
+	// A confirmation fades in, so wait for its colors.
+	tt.Advance(theme.MotionOpen.Duration)
 	info, ok := tt.AccessByRole(ui.RoleButton, label)
 	if !ok {
 		t.Fatalf("no %q button; texts %q", label, tt.Texts())

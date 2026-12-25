@@ -770,13 +770,28 @@ func (w *Workspace) drawerShows() bool {
 	return w.mode() == components.NavRail && w.drawerOpen && w.hasSidebar()
 }
 
+// drawerScrim and drawerReveal give the drawer its motion: the scrim fades with
+// the panel, which the rail uncovers from its edge, and what leaves takes no
+// input.
+var (
+	drawerScrim  = theme.OpenClose(ui.Transition{Colors: true})
+	drawerReveal = theme.OpenClose(ui.Transition{ClipInset: true})
+)
+
+// buildDrawerOverlay makes the scrim and the panel as two layers of their own,
+// since only the root of an overlay comes and goes with a transition. The panel
+// is modal, so the scrim takes no part in input.
 func (w *Workspace) buildDrawerOverlay() {
 	ui.Overlay(func() {
-		ui.Row().Key("workspace-nav-backdrop").
-			Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0), s.Background(theme.Of().Overlay)).
+		ui.Box().Key("workspace-nav-backdrop").
+			Style(
+				s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0), s.Background(theme.Of().Overlay),
+				ui.Animate(drawerScrim), s.Enter(s.Background(s.Transparent)), s.Exit(s.Background(s.Transparent)),
+			)
+		w.buildDrawerPanel().
 			Modal().
 			OverlayShortcut(0, ui.KeyEscape, w.closeDrawer).
-			Children(func() { w.buildDrawerPanel().OnPressOutside(w.closeDrawerFromOutside) })
+			OnPressOutside(w.closeDrawerFromOutside)
 	})
 }
 
@@ -801,8 +816,11 @@ func (w *Workspace) buildDrawerPanel() ui.Element {
 	}
 	return ui.Column().Key("workspace-nav-drawer").
 		Style(
-			s.MarginStart(theme.Length(components.RailWidth)), s.Width(components.ExpandedPaneWidth), s.Height(s.Fill),
+			s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(theme.Length(components.RailWidth)),
+			s.Width(components.ExpandedPaneWidth),
 			s.Background(fill), s.BorderColor(p.Divider), s.BorderWidth(0, 1, 0, 0),
+			s.Dynamic(func() s.Attr { return theme.Wipe(drawerReveal) }),
+			s.Enter(s.ClipInset(s.Inset{Right: 100, Percent: true})), s.Exit(s.ClipInset(s.Inset{Right: 100, Percent: true})),
 		).
 		Role(ui.RoleNavigation).
 		Label("Expanded navigation").
