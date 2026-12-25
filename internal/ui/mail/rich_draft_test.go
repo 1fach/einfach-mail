@@ -58,7 +58,7 @@ func formattedText() richtext.Text {
 
 func editorParagraphs(t *testing.T, cs *composerState) []appmail.RichParagraph {
 	t.Helper()
-	paragraphs, ok := draftRichParagraphs(cs.richDoc.Text())
+	paragraphs, ok := draftRichParagraphs(cs.doc.Text())
 	if !ok {
 		t.Fatal("the editor holds what a draft cannot keep")
 	}
@@ -70,8 +70,8 @@ func TestFormattedDraftSavesReopensAndSavesAgain(t *testing.T) {
 	openComposer(t, h, tt, "New mail", composerNewMessage)
 	h.view.composer.to.Set("bob@example.test")
 	h.view.composer.subject.Set("Plan")
-	cs := switchToRich(t, h, tt)
-	cs.richDoc.SetText(formattedText())
+	cs := openedComposer(t, h, tt)
+	cs.doc.SetText(formattedText())
 	tt.Frame()
 	want := editorParagraphs(t, cs)
 
@@ -95,7 +95,7 @@ func TestFormattedDraftSavesReopensAndSavesAgain(t *testing.T) {
 	click(t, tt, "Edit draft")
 	waitMailUntil(t, tt, func() bool { return h.view.composer != nil }, "composer reopened")
 	cs = h.view.composer
-	if !cs.richMode || !reflect.DeepEqual(editorParagraphs(t, cs), want) {
+	if !reflect.DeepEqual(editorParagraphs(t, cs), want) {
 		t.Fatalf("reopened draft differs:\n got %#v\nwant %#v", editorParagraphs(t, cs), want)
 	}
 
@@ -105,8 +105,8 @@ func TestFormattedDraftSavesReopensAndSavesAgain(t *testing.T) {
 		t.Fatalf("an untouched reopened draft must save as unchanged: status=%v updates=%d", cs.status, len(h.provider.DraftUpdates()))
 	}
 
-	cs.richDoc.SetSelection(cs.richDoc.Text().Len(), cs.richDoc.Text().Len())
-	cs.richDoc.InsertText("!")
+	cs.doc.SetSelection(cs.doc.Text().Len(), cs.doc.Text().Len())
+	cs.doc.InsertText("!")
 	tt.Frame()
 	click(t, tt, "Save draft")
 	waitMailUntil(t, tt, func() bool { return len(h.provider.DraftUpdates()) == 1 && !cs.inFlight }, "edited draft saved")
@@ -132,7 +132,7 @@ func TestFormattedDraftConflictReloadsIntoRichText(t *testing.T) {
 	click(t, tt, "Edit draft")
 	waitMailUntil(t, tt, func() bool { return h.view.composer != nil }, "composer opened")
 	cs := h.view.composer
-	cs.richDoc.InsertText("Edited ")
+	cs.doc.InsertText("Edited ")
 	tt.Frame()
 	click(t, tt, "Save draft")
 	waitMailUntil(t, tt, func() bool { return tt.HasText("Reload draft") }, "conflict banner")
@@ -144,10 +144,10 @@ func TestFormattedDraftConflictReloadsIntoRichText(t *testing.T) {
 	click(t, tt, "Reload draft")
 	waitMailUntil(t, tt, func() bool { return cs.status == composerDraftReloaded }, "reloaded")
 	want := []appmail.RichParagraph{{Block: appmail.RichBullet, Runs: []appmail.RichRun{{Text: "Theirs", Italic: true}}}}
-	if !cs.richMode || !reflect.DeepEqual(editorParagraphs(t, cs), want) || cs.draft.Version().Value() != "v3" {
+	if !reflect.DeepEqual(editorParagraphs(t, cs), want) || cs.draft.Version().Value() != "v3" {
 		t.Fatal("reload must show the server's formatted content at its version")
 	}
-	cs.richDoc.InsertText("Merged ")
+	cs.doc.InsertText("Merged ")
 	tt.Frame()
 	click(t, tt, "Save draft")
 	waitMailUntil(t, tt, func() bool { return len(h.provider.DraftUpdates()) == 2 && !cs.inFlight }, "save after reload")
@@ -156,21 +156,37 @@ func TestFormattedDraftConflictReloadsIntoRichText(t *testing.T) {
 	}
 }
 
-func TestSwitchingALoadedDraftsFormatIsAChange(t *testing.T) {
+// A draft keeps the body the server has while nobody edits it, whatever its
+// format. Once edited, it is saved as HTML where the text has formatting and as
+// plain text where it has none.
+func TestSavingALoadedDraftChoosesTheFormatByWhatIsInIt(t *testing.T) {
+	plainBody := func(*testing.T) domainmail.OutgoingBody {
+		return domainmail.NewPlainOutgoingBody("Body\n\n  indented\n")
+	}
+	unformattedHTML := func(t *testing.T) domainmail.OutgoingBody { return richDraftBody(t, "<p>Body</p>") }
+	boldHTML := func(t *testing.T) domainmail.OutgoingBody { return richDraftBody(t, "<p><b>Body</b></p>") }
+	appendText := func(cs *composerState) {
+		cs.doc.SetSelection(cs.doc.Text().Len(), cs.doc.Text().Len())
+		cs.doc.InsertText("!")
+	}
 	for _, tc := range []struct {
 		name     string
 		body     func(t *testing.T) domainmail.OutgoingBody
-		to       string
-		confirm  bool
+		edit     func(cs *composerState)
+		updated  bool
 		wantHTML bool
 		wantText string
 	}{
-		{"plain to rich", func(*testing.T) domainmail.OutgoingBody { return domainmail.NewPlainOutgoingBody("Body") },
-			"Rich text", false, true, "<p>Body</p>"},
-		{"rich to plain", func(t *testing.T) domainmail.OutgoingBody { return richDraftBody(t, "<p><b>Body</b></p>") },
-			"Plain text", true, false, "Body"},
-		{"unformatted rich to plain", func(t *testing.T) domainmail.OutgoingBody { return richDraftBody(t, "<p>Body</p>") },
-			"Plain text", false, false, "Body"},
+		{"plain draft untouched", plainBody, nil, false, false, ""},
+		{"unformatted HTML draft untouched", unformattedHTML, nil, false, false, ""},
+		{"formatted HTML draft untouched", boldHTML, nil, false, false, ""},
+		{"plain draft edited", plainBody, appendText, true, false, "Body\n\n  indented\n!"},
+		{"plain draft formatted", func(*testing.T) domainmail.OutgoingBody { return domainmail.NewPlainOutgoingBody("Body") },
+			func(cs *composerState) { cs.doc.SetSelection(0, 4); cs.doc.ToggleBold() }, true, true, "<p><b>Body</b></p>"},
+		{"unformatted HTML draft edited", unformattedHTML, appendText, true, false, "Body!"},
+		{"formatted HTML draft edited", boldHTML, appendText, true, true, "<p><b>Body!</b></p>"},
+		{"formatted HTML draft unformatted", boldHTML,
+			func(cs *composerState) { cs.doc.SetSelection(0, 4); cs.doc.ToggleBold() }, true, false, "Body"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h, tt := newRichHarness(t, "")
@@ -178,17 +194,20 @@ func TestSwitchingALoadedDraftsFormatIsAChange(t *testing.T) {
 				draftContent(t, []string{"bob@example.test"}, "Plan", "").WithBody(tc.body(t)))
 			h.view.commit(func() { h.view.openBoundComposer(loadedFor(t, draft)) })
 			tt.Frame()
-			click(t, tt, tc.to)
-			tt.Frame()
-			if got := tt.HasText("Switch to plain text?"); got != tc.confirm {
-				t.Fatalf("formatting warning shown = %v, want %v", got, tc.confirm)
-			}
-			if tc.confirm {
-				click(t, tt, "Switch to plain text")
+			cs := h.view.composer
+			if tc.edit != nil {
+				tc.edit(cs)
 				tt.Frame()
 			}
 			click(t, tt, "Save draft")
-			waitMailUntil(t, tt, func() bool { return len(h.provider.DraftUpdates()) == 1 && !h.view.composer.inFlight }, "format change saved")
+			if !tc.updated {
+				tt.Frame()
+				if cs.status != composerDraftUnchanged || len(h.provider.DraftUpdates()) != 0 {
+					t.Fatalf("an untouched draft must save as unchanged: status=%v updates=%d", cs.status, len(h.provider.DraftUpdates()))
+				}
+				return
+			}
+			waitMailUntil(t, tt, func() bool { return len(h.provider.DraftUpdates()) == 1 && !cs.inFlight }, "edited draft saved")
 			body := h.provider.DraftUpdates()[0].Updated().Body()
 			got := body.PlainText()
 			if body.IsHTML() {
@@ -216,8 +235,8 @@ func TestRichDraftRefusesWhatItCannotKeep(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			h, tt := newRichHarness(t, "")
 			openComposer(t, h, tt, "New mail", composerNewMessage)
-			cs := switchToRich(t, h, tt)
-			cs.richDoc.SetText(tc.text)
+			cs := openedComposer(t, h, tt)
+			cs.doc.SetText(tc.text)
 			tt.Frame()
 			click(t, tt, "Save draft")
 			tt.Frame()
@@ -237,8 +256,8 @@ func TestSendingAFormattedDraftSendsWhatIsShown(t *testing.T) {
 	h.view.commit(func() { h.view.openBoundComposer(loadedFor(t, draft)) })
 	tt.Frame()
 	cs := h.view.composer
-	cs.richDoc.SetSelection(cs.richDoc.Text().Len(), cs.richDoc.Text().Len())
-	cs.richDoc.InsertText(" text")
+	cs.doc.SetSelection(cs.doc.Text().Len(), cs.doc.Text().Len())
+	cs.doc.InsertText(" text")
 	tt.Frame()
 	var sent domainmail.OutgoingBody
 	h.provider.SendSavedDraftFn = func(draft domainmail.VersionedServerDraft) error {

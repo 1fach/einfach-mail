@@ -162,7 +162,7 @@ func TestDockBackReturnsTheComposerWithAllItsState(t *testing.T) {
 	}
 	if composerTextsOf(cs) != texts || cs.status != snapshot.status ||
 		cs.validationErr != snapshot.validationErr || !cs.bound || cs.draft.Version() != snapshot.draft.Version() ||
-		cs.richMode != snapshot.richMode || cs.attachErr != snapshot.attachErr {
+		cs.attachErr != snapshot.attachErr {
 		t.Errorf("Dock back changed the draft: %+v vs %+v", cs, snapshot)
 	}
 	if len(cs.attachments) != len(attachments) || cs.attachments[0] != attachments[0] {
@@ -186,13 +186,13 @@ func TestDockBackReturnsTheComposerWithAllItsState(t *testing.T) {
 func TestDockBackKeepsRichTextAndTheEditorContent(t *testing.T) {
 	h := newPopoutHarness(t)
 	openInline(t, h)
-	cs := switchToRich(t, h.mailTestHarness, h.tt)
-	cs.richDoc.SetText(richtext.NewText("Hello world"))
-	doc := cs.richDoc
+	cs := openedComposer(t, h.mailTestHarness, h.tt)
+	cs.doc.SetText(richtext.NewText("Hello world"))
+	doc := cs.doc
 	click(t, h.tt, "Pop out")
 	w := h.host.only()
 	click(t, w.tester(), "Dock back")
-	if h.view.composer != cs || !cs.richMode || cs.richDoc != doc || cs.richDoc.Text().String() != "Hello world" {
+	if h.view.composer != cs || cs.doc != doc || cs.doc.Text().String() != "Hello world" {
 		t.Fatal("the rich text document did not survive the round trip")
 	}
 }
@@ -264,7 +264,7 @@ func TestClosingTheComposerWindowIsVetoedWhileASendIsInFlight(t *testing.T) {
 	cs := h.view.composer
 	cs.to.Set("bob@example.test")
 	cs.subject.Set("Synthetic plan")
-	cs.body.Set("Synthetic body")
+	cs.setBodyText("Synthetic body")
 	click(t, h.tt, "Pop out")
 	w := h.host.only()
 	wt := w.tester()
@@ -303,7 +303,7 @@ func TestCanNavigateAwayStaysFalseWhileAPoppedDraftWriteIsInFlight(t *testing.T)
 	cs := h.view.composer
 	cs.to.Set("bob@example.test")
 	cs.subject.Set("Synthetic plan")
-	cs.body.Set("Synthetic body")
+	cs.setBodyText("Synthetic body")
 	click(t, h.tt, "Pop out")
 	w := h.host.only()
 	click(t, w.tester(), "Save draft")
@@ -341,29 +341,6 @@ func TestComposerDialogsRenderInsideThePopoutWindow(t *testing.T) {
 	}
 }
 
-func TestPlainTextSwitchDialogRendersInsideThePopoutWindow(t *testing.T) {
-	h := newPopoutHarness(t)
-	openInline(t, h)
-	cs := switchToRich(t, h.mailTestHarness, h.tt)
-	cs.richDoc.SetText(richtext.NewText("Hello world"))
-	cs.richDoc.SetSelection(0, 5)
-	cs.richDoc.ToggleBold()
-	click(t, h.tt, "Pop out")
-	w := h.host.only()
-	wt := w.tester()
-	click(t, wt, "Plain text")
-	if !cs.confirmPlain {
-		t.Fatalf("leaving Rich text did not ask; texts=%q", wt.Texts())
-	}
-	if !wt.HasText("Formatting and links will be removed from this message.") {
-		t.Errorf("the confirmation is not in the popped window; texts=%q", wt.Texts())
-	}
-	h.tt.Frame()
-	if h.tt.HasText("Formatting and links will be removed from this message.") {
-		t.Error("the Plain text confirmation opened in the main window")
-	}
-}
-
 func TestPopOutFailureKeepsTheComposerInline(t *testing.T) {
 	h := newPopoutHarness(t)
 	h.host.err = errSyntheticWindow
@@ -374,5 +351,29 @@ func TestPopOutFailureKeepsTheComposerInline(t *testing.T) {
 	}
 	if !h.tt.HasText("Could not open a new window.") {
 		t.Errorf("the failure is not announced; texts=%q", h.tt.Texts())
+	}
+}
+
+func TestPlainTextSwitchDialogRendersInsideThePopoutWindow(t *testing.T) {
+	h := newPopoutHarness(t)
+	openInline(t, h)
+	cs := openedComposer(t, h.mailTestHarness, h.tt)
+	cs.doc.SetText(richtext.NewText("Hello world"))
+	cs.doc.SetSelection(0, 5)
+	cs.doc.ToggleBold()
+	click(t, h.tt, "Pop out")
+	w := h.host.only()
+	wt := w.tester()
+	h.view.commit(cs.togglePlainOnly)
+	wt.Frame()
+	if !cs.confirmPlain {
+		t.Fatalf("a formatted message was not asked about; texts=%q", wt.Texts())
+	}
+	if !wt.HasText(plainSwitchBody) {
+		t.Errorf("the confirmation is not in the popped window; texts=%q", wt.Texts())
+	}
+	h.tt.Frame()
+	if h.tt.HasText(plainSwitchBody) {
+		t.Error("the confirmation opened in the main window")
 	}
 }

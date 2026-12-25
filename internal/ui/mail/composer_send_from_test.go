@@ -49,14 +49,14 @@ func composerOpeners() []composerOpener {
 			}
 			h.view.composer.to.Set("bob@example.test")
 			h.view.composer.subject.Set("Hello")
-			h.view.composer.body.Set("Body")
+			h.view.composer.setBodyText("Body")
 			return "Send"
 		}},
 		{"reply", func(t *testing.T, h *mailTestHarness, tt *ui.Tester) string {
 			if err := tt.Click("Reply"); err != nil {
 				t.Fatalf("open Reply composer: %v", err)
 			}
-			h.view.composer.body.Set("Body")
+			h.view.composer.setBodyText("Body")
 			return "Send reply"
 		}},
 		{"reply all", func(t *testing.T, h *mailTestHarness, tt *ui.Tester) string {
@@ -64,7 +64,7 @@ func composerOpeners() []composerOpener {
 				t.Fatalf("open Reply all composer: %v", err)
 			}
 			waitReady(t, h, tt)
-			h.view.composer.body.Set("Body")
+			h.view.composer.setBodyText("Body")
 			return "Send reply all"
 		}},
 		{"forward", func(t *testing.T, h *mailTestHarness, tt *ui.Tester) string {
@@ -72,7 +72,7 @@ func composerOpeners() []composerOpener {
 				t.Fatalf("open Forward composer: %v", err)
 			}
 			h.view.composer.to.Set("bob@example.test")
-			h.view.composer.body.Set("Body")
+			h.view.composer.setBodyText("Body")
 			return "Send forward"
 		}},
 	}

@@ -4,7 +4,6 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/richtext"
 
 	"einfach-mail/internal/application/applicationtest"
 	domainmail "einfach-mail/internal/domain/mail"
@@ -34,28 +33,24 @@ func TestAComposerHoldsUnsavedInputOnlyForWhatThePersonAdded(t *testing.T) {
 		{"cc", func(cs *composerState) { cs.cc.Set("cc@example.test") }, true},
 		{"bcc", func(cs *composerState) { cs.bcc.Set("bcc@example.test") }, true},
 		{"subject", func(cs *composerState) { cs.subject.Set("Synthetic plan") }, true},
-		{"body", func(cs *composerState) { cs.body.Set("Synthetic words") }, true},
-		{"words added below the signature", func(cs *composerState) { cs.body.Set(cs.body.Peek() + "more") }, true},
+		{"body", func(cs *composerState) { cs.setBodyText("Synthetic words") }, true},
+		{"words added below the signature", func(cs *composerState) { cs.setBodyText(cs.bodyText() + "more") }, true},
 		{"blank recipient and subject", func(cs *composerState) { cs.to.Set(" ,; "); cs.subject.Set("  ") }, false},
-		{"signature deleted", func(cs *composerState) { cs.body.Set("") }, false},
-		{"blank body", func(cs *composerState) { cs.body.Set(" \n ") }, false},
+		{"signature deleted", func(cs *composerState) { cs.setBodyText("") }, false},
+		{"blank body", func(cs *composerState) { cs.setBodyText(" \n ") }, false},
 		{"picked file", func(cs *composerState) {
 			cs.attachments = []SelectedLocalFile{{Path: "/synthetic/doc.txt", Name: "doc.txt", Size: 1}}
 		}, true},
-		{"empty rich text", func(cs *composerState) { cs.richDoc = nil; cs.showRichText(richtext.NewText("")) }, false},
-		{"untouched signature in rich text", func(cs *composerState) { cs.enterRichMode() }, false},
-		{"formatted signature in rich text", func(cs *composerState) {
-			cs.enterRichMode()
-			cs.richDoc.SetSelection(0, cs.richDoc.Text().Len())
-			cs.richDoc.ToggleBold()
+		{"formatted signature", func(cs *composerState) {
+			cs.doc.SetSelection(0, cs.doc.Text().Len())
+			cs.doc.ToggleBold()
 		}, true},
-		{"typed rich text", func(cs *composerState) {
-			cs.enterRichMode()
-			cs.richDoc.SetSelection(0, 0)
-			cs.richDoc.InsertText("Synthetic words")
+		{"typed above the signature", func(cs *composerState) {
+			cs.doc.SetSelection(0, 0)
+			cs.doc.InsertText("Synthetic words")
 		}, true},
 		{"sent message", func(cs *composerState) {
-			cs.body.Set("Synthetic words")
+			cs.setBodyText("Synthetic words")
 			cs.status = composerAccepted
 		}, false},
 	}
@@ -64,7 +59,7 @@ func TestAComposerHoldsUnsavedInputOnlyForWhatThePersonAdded(t *testing.T) {
 			t.Run(mode.name+"/"+tc.name, func(t *testing.T) {
 				h, tt := newSignedMailHarness(t, syntheticSignatureText)
 				openComposer(t, h, tt, mode.open, mode.mode)
-				if got := h.view.composer.body.Peek(); got != wantSignedBody {
+				if got := h.view.composer.bodyText(); got != wantSignedBody {
 					t.Fatalf("composer body = %q, want the signature %q", got, wantSignedBody)
 				}
 				h.view.commit(func() { tc.edit(h.view.composer) })
@@ -135,12 +130,42 @@ func TestUnsavedInputFollowsTypingInABinding(t *testing.T) {
 	if !tt.HasText("unsaved-input-hidden") {
 		t.Fatalf("an untouched composer shows input as unsaved: %q", tt.Texts())
 	}
-	if err := tt.Click("Plain-text message"); err != nil {
+	if err := tt.Click("Message"); err != nil {
 		t.Fatalf("focus body: %v", err)
 	}
 	tt.Type("Synthetic words")
 	tt.Frame()
 	if !tt.HasText("unsaved-input-shown") {
 		t.Errorf("typing did not reach the binding: %q", tt.Texts())
+	}
+}
+
+// A draft nobody edited holds nothing unsaved in any format it was saved in,
+// and any edit of its text does.
+func TestAnUneditedDraftHoldsNothingUnsavedInAnyFormat(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		body func(t *testing.T) domainmail.OutgoingBody
+	}{
+		{"plain", func(*testing.T) domainmail.OutgoingBody {
+			return domainmail.NewPlainOutgoingBody("Body\n\n  indented\n")
+		}},
+		{"unformatted HTML", func(t *testing.T) domainmail.OutgoingBody { return richDraftBody(t, "<p>Body</p>") }},
+		{"formatted HTML", func(t *testing.T) domainmail.OutgoingBody { return richDraftBody(t, "<p><b>Body</b></p>") }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, _ := newRichHarness(t, "")
+			draft := applicationtest.ServerDraft(h.accountID, applicationtest.MessageID("d1"), "v1",
+				draftContent(t, []string{"bob@example.test"}, "Plan", "").WithBody(tc.body(t)))
+			h.view.commit(func() { h.view.openBoundComposer(loadedFor(t, draft)) })
+			cs := h.view.composer
+			if unsaved(h) {
+				t.Fatal("a draft that was only opened reports unsaved input")
+			}
+			h.view.commit(func() { cs.doc.InsertText("!") })
+			if !unsaved(h) {
+				t.Error("an edit of the text is not reported")
+			}
+		})
 	}
 }
