@@ -11,6 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -26,7 +27,12 @@ type fakeMyGoUpdater struct {
 	checkErr      error
 	install       func(context.Context, *mygo.Update, func(int64, int64)) error
 	rollbackCalls atomic.Int32
+	willQuit      func(*mygo.QuitEvent)
 	quitCanceled  func()
+	quit          func()
+	mainQueue     chan func()
+	relaunch      func()
+	mainStopped   bool
 	relaunches    int
 	checks        int
 }
@@ -50,11 +56,36 @@ func (f *fakeMyGoUpdater) Install(ctx context.Context, up *mygo.Update, progress
 	return f.install(ctx, up, progress)
 }
 
-func (f *fakeMyGoUpdater) Relaunch() { f.relaunches++ }
+func (f *fakeMyGoUpdater) Relaunch() {
+	f.relaunches++
+	f.mainQueue <- f.relaunch
+}
+
+func (f *fakeMyGoUpdater) OnWillQuit(fn func(*mygo.QuitEvent)) (off func()) {
+	f.willQuit = fn
+	return func() { f.willQuit = nil }
+}
 
 func (f *fakeMyGoUpdater) OnQuitCanceled(fn func()) (off func()) {
 	f.quitCanceled = fn
 	return func() { f.quitCanceled = nil }
+}
+
+func (f *fakeMyGoUpdater) OnQuit(fn func()) (off func()) {
+	f.quit = fn
+	return func() { f.quit = nil }
+}
+
+func (f *fakeMyGoUpdater) RunOnMain(fn func()) {
+	if f.mainStopped {
+		return
+	}
+	done := make(chan struct{})
+	f.mainQueue <- func() {
+		fn()
+		close(done)
+	}
+	<-done
 }
 
 func TestClassifyInstallEligibility(t *testing.T) {
@@ -87,24 +118,69 @@ func TestClassifyInstallEligibility(t *testing.T) {
 
 func TestDesktopUpdaterNativeUnconfigured(t *testing.T) {
 	t.Parallel()
-	if got := newDesktopUpdater().Eligibility(); got.CanSelfUpdate() {
-		t.Fatalf("native build without injected update configuration is eligible: %v", got)
+	want := domainupdates.EligibilityUnconfigured
+	if mygo.IsDev() {
+		want = domainupdates.EligibilityDevelopmentBuild
+	}
+	if got := newDesktopUpdater().Eligibility(); got != want {
+		t.Fatalf("native build eligibility = %v, want %v", got, want)
 	}
 }
 
-func TestDesktopUpdaterQuitCanceled(t *testing.T) {
+func TestDesktopUpdaterRelaunchOutcome(t *testing.T) {
 	t.Parallel()
-	api := &fakeMyGoUpdater{version: "1.0"}
-	adapter := newDesktopUpdaterWith(api, true)
-	called := false
-	off := adapter.OnQuitCanceled(func() { called = true })
-	if api.quitCanceled == nil {
-		t.Fatal("quit cancellation listener was not registered")
-	}
-	api.quitCanceled()
-	off()
-	if !called || api.quitCanceled != nil {
-		t.Fatal("quit cancellation listener was not invoked and unregistered")
+	for _, tt := range []struct {
+		name                                   string
+		earlierVeto, veto, exited, mainStopped bool
+		wantCalls                              int
+	}{
+		{name: "earlier veto then restart", earlierVeto: true},
+		{name: "updater veto", veto: true, wantCalls: 1},
+		{name: "exit", exited: true},
+		{name: "loop shut down", mainStopped: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				api := &fakeMyGoUpdater{
+					version: "1.0", mainQueue: make(chan func(), 3), mainStopped: tt.mainStopped,
+				}
+				if tt.earlierVeto {
+					api.mainQueue <- func() {
+						api.quitCanceled()
+					}
+				}
+				api.relaunch = func() {
+					if tt.exited {
+						api.quit()
+						return
+					}
+					api.willQuit(&mygo.QuitEvent{})
+					if tt.veto {
+						api.quitCanceled()
+					}
+				}
+				calls := 0
+				adapter := newDesktopUpdaterWith(api, true)
+				if err := adapter.Relaunch(func() { calls++ }); err != nil || api.relaunches != 1 {
+					t.Fatalf("Relaunch error = %v, calls = %d", err, api.relaunches)
+				}
+				if tt.earlierVeto {
+					(<-api.mainQueue)()
+					if calls != 0 {
+						t.Fatal("earlier veto canceled the queued updater restart")
+					}
+				}
+				if !tt.mainStopped {
+					(<-api.mainQueue)()
+					(<-api.mainQueue)()
+				}
+				synctest.Wait()
+				if calls != tt.wantCalls || api.willQuit != nil || api.quitCanceled != nil || api.quit != nil {
+					t.Fatalf("cancellation calls = %d, want %d, or quit hooks still registered", calls, tt.wantCalls)
+				}
+			})
+		})
 	}
 }
 
@@ -160,9 +236,6 @@ func TestDesktopUpdaterReleaseAndProgress(t *testing.T) {
 	}
 	if api.relaunches != 0 {
 		t.Fatal("install relaunched the app")
-	}
-	if err := adapter.Relaunch(); err != nil || api.relaunches != 1 {
-		t.Fatalf("Relaunch error = %v, calls = %d", err, api.relaunches)
 	}
 }
 
@@ -227,7 +300,9 @@ func TestDesktopUpdaterRedactsErrors(t *testing.T) {
 			}
 		})
 	}
+	_, malformedURL := url.Parse("https://example.invalid/%zz")
 	for _, tt := range []struct{ err, want error }{
+		{malformedURL, appupdates.ErrInvalidReleaseData},
 		{errors.New("mygo: installing the update: the update is not signed with the app's key"), appupdates.ErrSignatureRejected},
 		{fmt.Errorf("private path: %w", context.Canceled), context.Canceled},
 		{errors.New("GET https://example.invalid/archive: 404 Not Found"), appupdates.ErrOfflineOrUnavailable},

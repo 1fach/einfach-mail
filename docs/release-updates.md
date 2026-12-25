@@ -7,7 +7,7 @@
 - Wire the update settings, update window, and restart guard into the desktop app.
 - Address MyGo's internal install and rollback diagnostics before enabling the updater. The adapter redacts returned errors, but the pinned library can log local paths or URLs itself.
 - Demonstrate a signed upgrade and rollback between two versions in isolated installations. Verify cache compatibility and rollback notice behavior there.
-- Enable **immutable releases** in the GitHub repository settings before enabling the workflow. The draft check runs before the build. Immutability prevents uploads from changing the release if someone publishes it during the build. Wait for the upload to finish before publishing so the release includes both architectures. [GitHub immutable releases](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases)
+- Enable **immutable releases** in the GitHub repository settings before enabling the workflow. The release workflow verifies the setting through the GitHub repository API in preflight and again before upload. Both checks stop the job if immutability is disabled or cannot be verified. Immutability prevents uploads from changing a release if someone publishes it during the build. Wait for the upload to finish before publishing so the release includes both architectures. [GitHub immutable releases](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases)
 
 ## Owner setup
 
@@ -24,7 +24,8 @@
    ```
 
 3. In repository **Settings → Environments**, create `release`. Restrict deployments to selected tags matching `v*`, add required reviewers, and disable administrator bypass. Enable prevention of self-review when a separate reviewer is available. Restrict creation and updates of `v*` tags to release owners through a tag ruleset. Store the contents of `mygo-update.key` in the `MYGO_UPDATER_PRIVATE_KEY` secret scoped to the `release` environment. [GitHub environment protection rules](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments)
-4. For AppImage distribution, add `appimage` to `linux.formats` alongside the package formats you want to ship. Keep shipping signed AppImages for installed AppImage clients. [MyGo Linux distribution guide](https://github.com/egoist/mygo/blob/v1.0.0-beta.15/docs/distribution.md#appimage)
+4. Configure the repository Actions secret `RELEASE_IMMUTABILITY_TOKEN` with a fine-grained token scoped to this repository with **Administration: read**. GitHub requires that permission for the immutability check. [GitHub repository API](https://docs.github.com/en/rest/repos/repos#check-if-immutable-releases-are-enabled-for-a-repository)
+5. For AppImage distribution, add `appimage` to `linux.formats` alongside the package formats you want to ship. Keep shipping signed AppImages for installed AppImage clients. [MyGo Linux distribution guide](https://github.com/egoist/mygo/blob/v1.0.0-beta.15/docs/distribution.md#appimage)
 
 ## Release checklist
 

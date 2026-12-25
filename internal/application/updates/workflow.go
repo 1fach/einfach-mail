@@ -35,7 +35,7 @@ type Workflow struct {
 	restartRequested bool
 	restartMu        sync.Mutex // Serializes restart dispatch with Close.
 	reservation      RestartReservation
-	offQuitCanceled  func()
+	restartAttempt   uint64
 	closed           bool
 }
 
@@ -74,23 +74,17 @@ func NewWorkflow(options Options) (*Workflow, error) {
 			RolledBackVersion: options.Backend.ConsumeRolledBackVersion(),
 		},
 	}
-	w.offQuitCanceled = options.Backend.OnQuitCanceled(w.cancelRestart)
 	return w, nil
 }
 
-// Close detaches the quit listener and releases any pending restart.
+// Close prevents new restart requests. A queued restart retains its reservation
+// until its own cancellation callback runs or the process exits.
 func (w *Workflow) Close() {
 	w.restartMu.Lock()
+	defer w.restartMu.Unlock()
 	w.mu.Lock()
 	w.closed = true
-	off := w.offQuitCanceled
-	w.offQuitCanceled = nil
 	w.mu.Unlock()
-	w.restartMu.Unlock()
-	if off != nil {
-		off()
-	}
-	w.cancelRestart()
 }
 
 func (w *Workflow) Snapshot() domainupdates.Snapshot {
@@ -171,19 +165,7 @@ func (w *Workflow) check(ctx context.Context, trigger domainupdates.CheckTrigger
 
 	if err != nil {
 		w.mu.Lock()
-		switch {
-		case errors.Is(err, context.Canceled):
-			w.pending = previousPending
-			w.state.Phase = state.Phase
-			w.state.Available = state.Available
-			w.state.Trigger = state.Trigger
-			w.state.FailedOperation = state.FailedOperation
-			w.state.Failure = state.Failure
-		case trigger == domainupdates.TriggerManual:
-			w.failLocked(domainupdates.OperationCheck, err)
-		default:
-			w.setPhaseLocked(domainupdates.PhaseIdle)
-		}
+		w.restoreAfterCheckFailureLocked(state, previousPending, trigger, err)
 		return w.notifyAndUnlock(), err
 	}
 
@@ -210,6 +192,30 @@ func (w *Workflow) check(ctx context.Context, trigger domainupdates.CheckTrigger
 		w.setPhaseLocked(domainupdates.PhaseAvailable)
 	}
 	return w.notifyAndUnlock(), prefErr
+}
+
+func (w *Workflow) restoreAfterCheckFailureLocked(prior domainupdates.Snapshot, pending PendingRelease, trigger domainupdates.CheckTrigger, err error) {
+	if pending != nil {
+		w.pending = pending
+		w.state.Available = prior.Available
+	}
+	switch {
+	case errors.Is(err, context.Canceled):
+		w.state.Trigger = prior.Trigger
+		fallthrough
+	case pending != nil && trigger == domainupdates.TriggerBackground:
+		w.state.Phase = prior.Phase
+		w.state.FailedOperation = prior.FailedOperation
+		w.state.Failure = prior.Failure
+	case pending != nil:
+		w.state.Phase = domainupdates.PhaseAvailable
+		w.state.FailedOperation = domainupdates.OperationCheck
+		w.state.Failure = ClassifyError(err)
+	case trigger == domainupdates.TriggerManual:
+		w.failLocked(domainupdates.OperationCheck, err)
+	default:
+		w.setPhaseLocked(domainupdates.PhaseIdle)
+	}
 }
 
 func (w *Workflow) suppressedLocked(version domainupdates.Version) bool {
@@ -351,11 +357,13 @@ func (w *Workflow) RequestRestart(confirmDiscardDrafts bool) (domainupdates.Rest
 	w.mu.Unlock()
 	guard := w.options.RestartGuard
 	switch {
+	case closed:
+		return domainupdates.RestartFailed, ErrRestartFailed
 	case phase != domainupdates.PhaseReadyToRestart:
 		return domainupdates.RestartBlockedByNoInstalledUpdate, ErrNoInstalledUpdate
 	case requested:
 		return domainupdates.RestartFailed, ErrOperationInProgress
-	case guard == nil || closed:
+	case guard == nil:
 		return domainupdates.RestartFailed, ErrRestartFailed
 	}
 
@@ -369,10 +377,12 @@ func (w *Workflow) RequestRestart(confirmDiscardDrafts bool) (domainupdates.Rest
 	w.mu.Lock()
 	w.restartRequested = true
 	w.reservation = reservation
+	w.restartAttempt++
+	attempt := w.restartAttempt
 	w.mu.Unlock()
 
-	if err := w.options.Backend.Relaunch(); err != nil {
-		w.cancelRestart()
+	if err := w.options.Backend.Relaunch(func() { w.cancelRestartAttempt(attempt) }); err != nil {
+		w.cancelRestartAttempt(attempt)
 		return domainupdates.RestartFailed, ErrRestartFailed
 	}
 	return domainupdates.RestartAllowed, nil
@@ -391,14 +401,15 @@ func restartBlockError(blocker domainupdates.RestartBlocker) (domainupdates.Rest
 	}
 }
 
-func (w *Workflow) cancelRestart() {
+func (w *Workflow) cancelRestartAttempt(attempt uint64) {
 	w.mu.Lock()
+	if w.restartAttempt != attempt || w.reservation == nil {
+		w.mu.Unlock()
+		return
+	}
 	reservation := w.reservation
 	w.reservation = nil
 	w.mu.Unlock()
-	if reservation == nil {
-		return
-	}
 	reservation.Release()
 	w.mu.Lock()
 	w.restartRequested = false

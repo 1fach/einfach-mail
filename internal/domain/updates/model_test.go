@@ -92,9 +92,20 @@ func TestSanitizeReleaseNotes(t *testing.T) {
 		{"multiline image", "a![alt](img.png\n \"title with )\")b", "ab"},
 		{"reference images", "a![alt][ref]b\n![shortcut]\n  [ref]: img.png", "ab"},
 		{"reference definition continuation", "[ref]:\n  img.png\n  \"title\"\nbody", "body"},
+		{"reference definition before list", "[ref]:\n- Important fix", "[ref]:\n- Important fix"},
+		{"reference definition before heading", "[ref]:\n## Important fix", "[ref]:\n## Important fix"},
+		{"reference definition with trailing prose", "[ref]: img.png extra words", "[ref]: img.png extra words"},
+		{"reference definition fragment", "[ref]: #fix\nbody", "body"},
+		{"reference definition invalid destination", "[ref]: img(unfinished.png\nbody", "[ref]: img(unfinished.png\nbody"},
+		{"reference definition angle destination", "[ref]: <image.png> 'Title'\nbody", "body"},
+		{"reference definition title and prose", "[ref]: img.png\n  \"Title\" and more\nbody", "  \"Title\" and more\nbody"},
+		{"image inside heading", "# A ![alt\nImportant fix ]", "# A ![alt\nImportant fix ]"},
+		{"image before ordered list", "A ![alt\n11) Important fix ]", "A ![alt\n11) Important fix ]"},
+		{"image before thematic break", "A ![alt\n- - -\nImportant fix ]", "A ![alt\n- - -\nImportant fix ]"},
+		{"image before fence", "A ![alt\n```text\nImportant fix ]\n```", "A ![alt\n```text\nImportant fix ]\n```"},
 		{"HTML tags", "a<p title='a > b'>text</p><img src=x><!-- comment -->b", "atextb"},
-		{"unclosed image label", "A ![broken\n- Important fix", "A broken\n- Important fix"},
-		{"unclosed image destination", "A ![label](broken\n- Important fix", "A broken\n- Important fix"},
+		{"unclosed image label", "A ![broken\n- Important fix ]", "A ![broken\n- Important fix ]"},
+		{"unclosed image destination", "A ![label](broken\n- Important fix )", "A ![label](broken\n- Important fix )"},
 		{"escaped image", `\![alt](url)`, `\![alt](url)`},
 		{"inline code", "Examples: `![alt](url) <img>` and `` `x` ``", "Examples: `![alt](url) <img>` and `` `x` ``"},
 		{"generics", "Option<T>", "Option<T>"},
@@ -118,6 +129,43 @@ func TestSanitizeReleaseNotes(t *testing.T) {
 	prefix := exact[:MaxReleaseNotesBytes-1]
 	if notes := SanitizeReleaseNotes(prefix + "🌿z"); !notes.Truncated() || !utf8.ValidString(notes.Text()) || notes.Text() != prefix {
 		t.Fatal("notes should truncate before the partial rune")
+	}
+}
+
+func TestSanitizeReleaseNotesRawLimit(t *testing.T) {
+	t.Parallel()
+	prefix := "fix" + strings.Repeat("\x00", maxRawReleaseNotesBytes-len("fix")-1)
+	notes := SanitizeReleaseNotes(prefix + "🌿")
+	if !notes.Truncated() || notes.Text() != "fix" {
+		t.Fatalf("raw cutoff split a rune or retained controls: %+v", notes)
+	}
+}
+
+func TestSanitizeReleaseNotesAdversarial(t *testing.T) {
+	t.Parallel()
+	const size = 64*1024 - len("\n- Important fix")
+	var backticks strings.Builder
+	for width := 1; backticks.Len()+width+1 <= size; width++ {
+		backticks.WriteString(strings.Repeat("`", width))
+		backticks.WriteByte(' ')
+	}
+	for name, raw := range map[string]string{
+		"open labels":         strings.Repeat("![", size/2),
+		"open destinations":   strings.Repeat("![a](", size/5),
+		"deep nesting":        strings.Repeat("![a", size/4) + strings.Repeat("]", size/4),
+		"unmatched backticks": backticks.String(),
+		"unmatched HTML":      strings.Repeat("<a title='", size/10),
+	} {
+		t.Run(name, func(t *testing.T) {
+			start := time.Now()
+			notes := SanitizeReleaseNotes(raw + "\n- Important fix")
+			if !strings.HasSuffix(notes.Text(), "- Important fix") {
+				t.Fatalf("sanitizer dropped the following list item")
+			}
+			if elapsed := time.Since(start); elapsed >= 500*time.Millisecond {
+				t.Errorf("sanitized %d bytes in %s, want under 500 ms", len(raw), elapsed)
+			}
+		})
 	}
 }
 

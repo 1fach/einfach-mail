@@ -193,10 +193,19 @@ func openUpdateDir(path string) (*os.File, error) {
 }
 
 func createUpdateDir(path string) (*os.File, error) {
-	if err := os.MkdirAll(filepath.Dir(path), privateDirPermissions); err != nil {
+	parent := filepath.Dir(path)
+	if err := os.MkdirAll(parent, privateDirPermissions); err != nil {
 		return nil, err
 	}
-	if err := os.Mkdir(path, privateDirPermissions); err != nil && !errors.Is(err, os.ErrExist) {
+	switch err := os.Mkdir(path, privateDirPermissions); {
+	case err == nil:
+		// The later sync of the app directory covers the preferences rename,
+		// while this sync makes the app directory's own entry durable.
+		if parentDir, err := os.Open(parent); err == nil {
+			_ = parentDir.Sync()
+			_ = parentDir.Close()
+		}
+	case !errors.Is(err, os.ErrExist):
 		return nil, err
 	}
 	dir, err := openUpdateDir(path)

@@ -26,6 +26,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+      - name: Require immutable releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_IMMUTABILITY_TOKEN: ${{ secrets.RELEASE_IMMUTABILITY_TOKEN }}
+        run: |
+          immutable=$(GH_TOKEN="${RELEASE_IMMUTABILITY_TOKEN:-$GH_TOKEN}" \
+            gh api "repos/$GITHUB_REPOSITORY/immutable-releases" --jq '.enabled')
+          [[ "$immutable" == true ]]
       - name: Verify release configuration
         run: |
           version=$(jq -er '.version | select(type == "string" and length > 0)' mygo.json)
@@ -99,15 +107,33 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
+      - name: Require immutable releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_IMMUTABILITY_TOKEN: ${{ secrets.RELEASE_IMMUTABILITY_TOKEN }}
+        run: |
+          immutable=$(GH_TOKEN="${RELEASE_IMMUTABILITY_TOKEN:-$GH_TOKEN}" \
+            gh api "repos/$GITHUB_REPOSITORY/immutable-releases" --jq '.enabled')
+          [[ "$immutable" == true ]]
       - name: Sign and upload Linux artifacts to the draft
         env:
           GH_TOKEN: ${{ github.token }}
           MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
         run: |
           : "${MYGO_UPDATER_PRIVATE_KEY:?Configure the release environment signing key}"
-          if ! gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json isDraft > /dev/null; then
-            gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
-              --draft --verify-tag --title "$GITHUB_REF_NAME" --generate-notes
+          tag=$(jq -rn --arg tag "$GITHUB_REF_NAME" '$tag | @uri')
+          if ! response=$(gh api --include "repos/$GITHUB_REPOSITORY/releases/tags/$tag"); then
+            status=${response%%$'\n'*}
+            [[ "$status" =~ ^HTTP/[0-9.]+[[:blank:]]+404([[:space:]]|$) ]] || exit 1
+
+            # The tag endpoint only finds published releases. The paginated
+            # list also includes drafts when called with contents: write.
+            matches=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" |
+              jq -r --arg tag "$GITHUB_REF_NAME" '.[] | select(.tag_name == $tag) | .id')
+            if [[ -z "$matches" ]]; then
+              gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+                --draft --verify-tag --title "$GITHUB_REF_NAME" --generate-notes
+            fi
           fi
           draft=$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)
           [[ "$draft" == true ]]

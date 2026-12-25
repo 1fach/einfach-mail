@@ -16,12 +16,12 @@ import (
 )
 
 type fakeBackend struct {
-	current      domainupdates.Version
-	eligibility  domainupdates.InstallEligibility
-	rollback     domainshared.Option[domainupdates.Version]
-	check        func(context.Context) (PendingRelease, error)
-	relaunch     func() error
-	quitCanceled func()
+	current       domainupdates.Version
+	eligibility   domainupdates.InstallEligibility
+	rollback      domainshared.Option[domainupdates.Version]
+	check         func(context.Context) (PendingRelease, error)
+	relaunch      func() error
+	cancelRestart func()
 
 	checks     atomic.Int32
 	relaunches atomic.Int32
@@ -43,17 +43,13 @@ func (b *fakeBackend) Check(ctx context.Context) (PendingRelease, error) {
 	return b.check(ctx)
 }
 
-func (b *fakeBackend) Relaunch() error {
+func (b *fakeBackend) Relaunch(onCanceled func()) error {
+	b.cancelRestart = onCanceled
 	b.relaunches.Add(1)
 	if b.relaunch == nil {
 		return nil
 	}
 	return b.relaunch()
-}
-
-func (b *fakeBackend) OnQuitCanceled(fn func()) (off func()) {
-	b.quitCanceled = fn
-	return func() { b.quitCanceled = nil }
 }
 
 type fakeRelease struct {
@@ -283,6 +279,51 @@ func TestWorkflowCheckFailure(t *testing.T) {
 			if got.LastCheckAt.IsSome() || store.saves != 0 || !w.IsBackgroundCheckDue() {
 				t.Fatal("unsuccessful check changed the schedule")
 			}
+		})
+	}
+}
+
+func TestWorkflowFailedRefreshKeepsOffer(t *testing.T) {
+	t.Parallel()
+	for _, checkErr := range []error{context.DeadlineExceeded, ErrOfflineOrUnavailable, ErrInvalidReleaseData, ErrSignatureRejected} {
+		t.Run(checkErr.Error(), func(t *testing.T) {
+			t.Parallel()
+			b := backendForTest(t)
+			release := availableForTest(t, b.current, "2")
+			b.check = func(context.Context) (PendingRelease, error) {
+				if b.checks.Load() == 1 {
+					return fakeRelease{release: release}, nil
+				}
+				return nil, checkErr
+			}
+			w := workflowForTest(t, Options{Backend: b})
+			offered, err := w.Check(t.Context(), domainupdates.TriggerManual)
+			requirePhase(t, offered, err, nil, domainupdates.PhaseAvailable)
+
+			wantErr := checkErr
+			if checkErr == context.DeadlineExceeded {
+				wantErr = ErrOfflineOrUnavailable
+			}
+			background, err := w.Check(t.Context(), domainupdates.TriggerBackground)
+			requirePhase(t, background, err, wantErr, offered.Phase)
+			if background.Available != offered.Available || background.FailedOperation != offered.FailedOperation ||
+				background.Failure != offered.Failure {
+				t.Fatalf("background refresh changed the standing offer: %+v", background)
+			}
+			manual, err := w.Check(t.Context(), domainupdates.TriggerManual)
+			requirePhase(t, manual, err, wantErr, domainupdates.PhaseAvailable)
+			if manual.Available != offered.Available || manual.FailedOperation != domainupdates.OperationCheck ||
+				manual.Failure != ClassifyError(wantErr) {
+				t.Fatalf("manual refresh did not retain the offer and report the check failure: %+v", manual)
+			}
+			background, err = w.Check(t.Context(), domainupdates.TriggerBackground)
+			requirePhase(t, background, err, wantErr, manual.Phase)
+			if background.Available != manual.Available || background.FailedOperation != manual.FailedOperation ||
+				background.Failure != manual.Failure {
+				t.Fatalf("background refresh changed the prior manual failure: %+v", background)
+			}
+			installed, err := w.Install(t.Context())
+			requirePhase(t, installed, err, nil, domainupdates.PhaseReadyToRestart)
 		})
 	}
 }
@@ -738,7 +779,8 @@ func TestWorkflowRestart(t *testing.T) {
 	if _, err := w.RequestRestart(true); err != ErrOperationInProgress || b.relaunches.Load() != 1 {
 		t.Fatal("duplicate restart was dispatched")
 	}
-	b.quitCanceled()
+	cancelFirst := b.cancelRestart
+	cancelFirst()
 	if guard.held {
 		t.Fatal("quit veto did not release the restart reservation")
 	}
@@ -746,11 +788,24 @@ func TestWorkflowRestart(t *testing.T) {
 	if blocker != domainupdates.RestartAllowed || err != nil || !guard.held || b.relaunches.Load() != 2 {
 		t.Fatalf("restart after quit veto = %d, %v", blocker, err)
 	}
-	w.Close()
-	if b.quitCanceled != nil || guard.held {
-		t.Fatal("Close left a quit cancellation listener or restart reservation")
+	cancelFirst()
+	if !guard.held {
+		t.Fatal("stale cancellation released the second reservation")
 	}
-
+	w.Close()
+	if !guard.held {
+		t.Fatal("Close released the queued restart reservation")
+	}
+	if blocker, err := w.RequestRestart(true); blocker != domainupdates.RestartFailed || err != ErrRestartFailed {
+		t.Fatalf("restart after Close = %d, %v", blocker, err)
+	}
+	b.cancelRestart()
+	if guard.held || b.relaunches.Load() != 2 {
+		t.Fatal("queued restart veto after Close did not release its own reservation")
+	}
+	if _, err := w.RequestRestart(true); err != ErrRestartFailed {
+		t.Fatalf("restart after the closed workflow's cancellation = %v", err)
+	}
 }
 
 func TestWorkflowRestartWithoutGuard(t *testing.T) {

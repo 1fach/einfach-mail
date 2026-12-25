@@ -17,8 +17,8 @@ type Backend interface {
 	Eligibility() domainupdates.InstallEligibility
 	ConsumeRolledBackVersion() domainshared.Option[domainupdates.Version]
 	Check(ctx context.Context) (PendingRelease, error)
-	Relaunch() error
-	OnQuitCanceled(fn func()) (off func())
+	// Relaunch calls onCanceled at most once, only if this attempt ends without quitting.
+	Relaunch(onCanceled func()) error
 }
 
 type PreferencesStore interface {

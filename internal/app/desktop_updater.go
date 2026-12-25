@@ -7,11 +7,13 @@ import (
 	"errors"
 	"io"
 	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -30,7 +32,10 @@ type mygoUpdaterAPI interface {
 	Check(context.Context) (*mygo.Update, error)
 	Install(context.Context, *mygo.Update, func(downloaded, total int64)) error
 	Relaunch()
+	OnWillQuit(func(*mygo.QuitEvent)) (off func())
 	OnQuitCanceled(func()) (off func())
+	OnQuit(func()) (off func())
+	RunOnMain(func())
 }
 
 type desktopUpdater struct {
@@ -108,13 +113,34 @@ func (d *desktopUpdater) Check(ctx context.Context) (appupdates.PendingRelease, 
 	return &desktopPendingRelease{api: d.api, update: up, release: release}, nil
 }
 
-func (d *desktopUpdater) Relaunch() error {
-	d.api.Relaunch()
-	return nil
-}
+func (d *desktopUpdater) Relaunch(onCanceled func()) error {
+	var willQuit, exited atomic.Bool
+	offWill := d.api.OnWillQuit(func(*mygo.QuitEvent) { willQuit.Store(true) })
+	offCancel := d.api.OnQuitCanceled(func() { willQuit.Store(false) })
+	offQuit := d.api.OnQuit(func() { exited.Store(true) })
+	removeHooks := func() {
+		offWill()
+		offCancel()
+		offQuit()
+	}
 
-func (d *desktopUpdater) OnQuitCanceled(fn func()) (off func()) {
-	return d.api.OnQuitCanceled(fn)
+	d.api.Relaunch()
+	// RunOnMain posts to the same FIFO from a background goroutine. A veto
+	// from an earlier queued quit is only observed after Relaunch has run.
+	go func() {
+		ran := false
+		d.api.RunOnMain(func() {
+			ran = true
+			removeHooks()
+			if !willQuit.Load() && !exited.Load() {
+				onCanceled()
+			}
+		})
+		if !ran {
+			removeHooks()
+		}
+	}()
+	return nil
 }
 
 type desktopPendingRelease struct {
@@ -147,8 +173,15 @@ func mapMyGoUpdateError(err, fallback error) error {
 		return appupdates.ErrOfflineOrUnavailable
 	}
 
+	if urlErr, ok := errors.AsType[*url.Error](err); ok {
+		// MyGo returns url.Parse failures directly. The HTTP client uses a
+		// request method as Op instead, including for EOF and redirect errors.
+		if urlErr.Op == "parse" {
+			return appupdates.ErrInvalidReleaseData
+		}
+		return appupdates.ErrOfflineOrUnavailable
+	}
 	if _, ok := errors.AsType[net.Error](err); ok {
-		// This includes URL errors wrapping redirect-policy failures or EOF.
 		return appupdates.ErrOfflineOrUnavailable
 	}
 	if _, ok := errors.AsType[*jsontext.SyntacticError](err); ok {
@@ -201,6 +234,13 @@ func (nativeMyGoUpdater) Install(ctx context.Context, up *mygo.Update, progress 
 }
 
 func (nativeMyGoUpdater) Relaunch() { mygo.App.Relaunch() }
+
+func (nativeMyGoUpdater) OnWillQuit(fn func(*mygo.QuitEvent)) (off func()) {
+	return mygo.App.OnWillQuit(fn)
+}
+
+func (nativeMyGoUpdater) OnQuit(fn func()) (off func()) { return mygo.App.OnQuit(fn) }
+func (nativeMyGoUpdater) RunOnMain(fn func())           { mygo.RunOnMain(fn) }
 
 func (nativeMyGoUpdater) OnQuitCanceled(fn func()) (off func()) {
 	return mygo.App.OnQuitCanceled(fn)

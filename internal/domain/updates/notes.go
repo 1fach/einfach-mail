@@ -9,18 +9,12 @@ import (
 
 const MaxReleaseNotesBytes = 64 * 1024
 
-const maxMarkupPasses = 16
-
-var (
-	noteMarkup = regexp.MustCompile(
-		`(?is:<!--.*?(?:-->|$)|<\?.*?(?:\?>|$)|<!\[CDATA\[.*?(?:\]\]>|$)|` +
-			`<!DOCTYPE\b(?:[^>"']|"[^"]*"|'[^']*')*>|` +
-			`</?[a-z][a-z0-9:-]*(?:/[ \t\n]*|[ \t\n]+(?:[^<>"']|"[^"]*"|'[^']*')*)?>)|` +
-			`\\[^\n]|\x60+|!\[|` +
-			`(?m:^ {0,3}\[(?:\\.|[^\[\]\\\n])+\]: *(?:\n[^\S\n]*[^\s][^\n]*|[^\n]*)(?:\n {1,3}(?:"[^"\n]*"|'[^'\n]*'|\([^()\n]*\))[^\S\n]*)?(?:\n|$))`,
-	)
-	angleRemover = strings.NewReplacer("<", "", ">", "")
+const (
+	maxMarkupPasses         = 16
+	maxRawReleaseNotesBytes = 1 << 20 // MyGo's MaxManifestSize.
 )
+
+var angleRemover = strings.NewReplacer("<", "", ">", "")
 
 const htmlTags = " a abbr acronym address applet area article aside audio b base basefont bdi bdo big blockquote body br button canvas caption center cite code col colgroup data datalist dd del details dfn dialog dir div dl dt em embed fencedframe fieldset figcaption figure font footer form frame frameset h1 h2 h3 h4 h5 h6 head header hgroup hr html i iframe img input ins kbd label legend li link main map mark marquee math menu meta meter nav nobr noembed noframes noscript object ol optgroup option output p param picture plaintext portal pre progress q rb rp rt rtc ruby s samp script search section select selectedcontent slot small source span strike strong style sub summary svg sup table tbody td template textarea tfoot th thead time title tr track tt u ul var video wbr xmp "
 
@@ -30,6 +24,10 @@ type ReleaseNotes struct {
 }
 
 func SanitizeReleaseNotes(raw string) ReleaseNotes {
+	truncated := len(raw) > maxRawReleaseNotesBytes
+	if truncated {
+		raw = truncateNoteBytes(raw, maxRawReleaseNotesBytes)
+	}
 	raw = strings.ReplaceAll(raw, "\r\n", "\n")
 	raw = strings.ToValidUTF8(raw, "")
 	raw = strings.Map(func(r rune) rune {
@@ -46,13 +44,16 @@ func SanitizeReleaseNotes(raw string) ReleaseNotes {
 	}, raw)
 	raw = trimNotes(cleanNoteMarkup(raw))
 	if len(raw) <= MaxReleaseNotesBytes {
-		return ReleaseNotes{text: raw}
+		return ReleaseNotes{text: raw, truncated: truncated}
 	}
-	end := MaxReleaseNotesBytes
-	for !utf8.RuneStart(raw[end]) {
+	return ReleaseNotes{text: strings.Clone(truncateNoteBytes(raw, MaxReleaseNotesBytes)), truncated: true}
+}
+
+func truncateNoteBytes(text string, end int) string {
+	for end > 0 && !utf8.RuneStart(text[end]) {
 		end--
 	}
-	return ReleaseNotes{text: strings.Clone(raw[:end]), truncated: true}
+	return text[:end]
 }
 
 func (n ReleaseNotes) Text() string    { return n.text }
@@ -79,113 +80,449 @@ func cleanNoteMarkup(text string) string {
 }
 
 func stripNoteMarkup(source string, removeUnstableAngles bool) string {
-	var clean strings.Builder
-	writeText := func(text string) {
-		if removeUnstableAngles {
-			text = angleRemover.Replace(text)
-		}
-		clean.WriteString(text)
+	if !strings.ContainsAny(source, "![<`") {
+		return source
 	}
-	text := source
-	for len(text) > 0 {
-		match := noteMarkup.FindStringIndex(text)
-		if match == nil {
-			writeText(text)
-			break
-		}
-		writeText(text[:match[0]])
-		start := len(source) - len(text) + match[0]
-		marker := text[match[0]:match[1]]
-		text = text[match[1]:]
-		switch {
-		case marker == "![":
-			if rest, matched := afterImageDelimiter(text, '[', ']'); matched {
-				text = rest
-				switch {
-				case strings.HasPrefix(text, "("):
-					text, _ = afterImageDelimiter(text[1:], '(', ')')
-				case strings.HasPrefix(text, "["):
-					text, _ = afterImageDelimiter(text[1:], '[', ']')
-				}
-			}
-		case marker[0] == '`':
-			end := inlineCodeEnd(text, len(marker))
-			clean.WriteString(marker)
-			clean.WriteString(text[:end])
-			text = text[end:]
-		case marker[0] == '\\':
-			writeText(marker)
-		case marker[0] == '<':
-			if !isHTMLMarkup(marker) {
-				writeText(marker)
-			}
-		default:
-			// A reference definition starts on its own line. The regex also
-			// sees the beginning of each suffix we scan as a line start.
-			if start > 0 && source[start-1] != '\n' {
-				writeText(marker[:1])
-				text = source[start+1:]
+	delimiters := matchNoteDelimiters(source)
+	html := noteHTML{source: source}
+	var clean strings.Builder
+	for i := 0; i < len(source); {
+		if i == 0 || source[i-1] == '\n' {
+			if end := referenceDefinitionEnd(source[i:]); end != 0 {
+				i += end
+				continue
 			}
 		}
+		end := i + 1
+		switch source[i] {
+		case '\\':
+			if end < len(source) && source[end] != '\n' {
+				end++
+			}
+		case '`':
+			if codeEnd := delimiters.codeEnd(i); codeEnd != 0 {
+				clean.WriteString(source[i:codeEnd])
+				i = codeEnd
+				continue
+			}
+		case '!':
+			if imageEnd := delimiters.imageEnd(source, i); imageEnd != 0 {
+				i = imageEnd
+				continue
+			}
+		case '<':
+			if htmlEnd := html.markupEnd(i); htmlEnd != 0 {
+				i = htmlEnd
+				continue
+			}
+		}
+		literal := source[i:end]
+		if removeUnstableAngles {
+			literal = angleRemover.Replace(literal)
+		}
+		clean.WriteString(literal)
+		i = end
 	}
 	return clean.String()
 }
 
-func isHTMLMarkup(marker string) bool {
-	if marker[1] == '!' || marker[1] == '?' || marker[1] == '/' {
-		return true
-	}
-	end := 1 + strings.IndexAny(marker[1:], " \t\n/>")
-	return strings.TrimSpace(marker[end:len(marker)-1]) != "" ||
-		strings.Contains(htmlTags, " "+strings.ToLower(marker[1:end])+" ")
+type noteDelimiters struct {
+	code, images []int32
 }
 
-func inlineCodeEnd(text string, width int) int {
-	for offset := 0; offset < len(text); {
-		start := strings.IndexByte(text[offset:], '`')
-		if start < 0 {
+func (d noteDelimiters) codeEnd(i int) int {
+	if d.code == nil {
+		return 0
+	}
+	return int(d.code[i])
+}
+
+func (d noteDelimiters) imageEnd(source string, i int) int {
+	if d.images == nil || i+1 == len(source) || source[i+1] != '[' {
+		return 0
+	}
+	end := int(d.images[i+1])
+	if end != 0 && end < len(source) && (source[end] == '[' || source[end] == '(') {
+		end = int(d.images[end])
+	}
+	return end
+}
+
+// Index the next full run of each width. A preceding escape can consume the
+// first opening backtick, but a closing run always uses its full width.
+func nextCodeEnds(source string) []int32 {
+	if !strings.ContainsRune(source, '`') {
+		return nil
+	}
+	ends := make([]int32, len(source))
+	next := make([]int32, len(source)+1)
+	for end := len(source); end > 0; {
+		start := end - 1
+		if source[start] == '`' {
+			for start > 0 && source[start-1] == '`' {
+				start--
+			}
+			width := end - start
+			ends[start] = next[width]
+			if width > 1 {
+				ends[start+1] = next[width-1]
+			}
+			next[width] = int32(end)
+		}
+		end = start
+	}
+	return ends
+}
+
+func matchNoteDelimiters(source string) noteDelimiters {
+	d := noteDelimiters{code: nextCodeEnds(source)}
+	if strings.Contains(source, "![") {
+		d.images = make([]int32, len(source))
+	}
+	if d.code == nil && d.images == nil {
+		return d
+	}
+	var stack noteDelimiterStack
+	for start := 0; start < len(source); {
+		end := nextNoteBlock(source, start)
+		stack.reset()
+		for i := start; i < end; i++ {
+			switch source[i] {
+			case '\\':
+				if i+1 < end && source[i+1] != '\n' {
+					i++
+				}
+			case '`':
+				if codeEnd := d.codeEnd(i); stack.quote == 0 && codeEnd != 0 && codeEnd <= end {
+					i = codeEnd - 1
+				} else {
+					d.code[i] = 0
+					for i+1 < end && source[i+1] == '`' {
+						i++
+						d.code[i] = 0
+					}
+				}
+			default:
+				if d.images != nil {
+					stack.match(source, i, d.images)
+				}
+			}
+		}
+		start = end
+	}
+	return d
+}
+
+type noteDelimiterStack struct {
+	brackets, parens []int
+	destination      int
+	quote            byte
+}
+
+func (s *noteDelimiterStack) reset() {
+	s.brackets = s.brackets[:0]
+	s.parens = s.parens[:0]
+	s.destination = -1
+	s.quote = 0
+}
+
+func (s *noteDelimiterStack) match(source string, i int, ends []int32) {
+	c := source[i]
+	if s.quote != 0 {
+		if c == s.quote {
+			s.quote = 0
+		}
+		return
+	}
+	switch c {
+	case '[':
+		s.brackets = append(s.brackets, i)
+	case ']':
+		if n := len(s.brackets); n != 0 {
+			open := s.brackets[n-1]
+			s.brackets = s.brackets[:n-1]
+			ends[open] = int32(i + 1)
+			if open > 0 && source[open-1] == '!' {
+				s.destination = i + 1
+			}
+		}
+	case '(':
+		if i == s.destination || len(s.parens) != 0 {
+			s.parens = append(s.parens, i)
+		}
+	case ')':
+		if n := len(s.parens); n != 0 {
+			ends[s.parens[n-1]] = int32(i + 1)
+			s.parens = s.parens[:n-1]
+		}
+	case '"', '\'':
+		if len(s.parens) != 0 && (source[i-1] == ' ' || source[i-1] == '\n') {
+			s.quote = c
+		}
+	}
+}
+
+func nextNoteBlock(source string, start int) int {
+	line, following, _ := strings.Cut(source[start:], "\n")
+	if following == "" {
+		return len(source)
+	}
+	end := start + len(line) + 1
+	line = strings.TrimSpace(line)
+	if line == "" || noteFence(line) || line[0] == '#' && noteATXHeading.MatchString(line) {
+		return end
+	}
+	for end < len(source) {
+		line, _, newline := strings.Cut(source[end:], "\n")
+		if noteBlockBoundary(line) {
 			break
 		}
-		start += offset
-		offset = start + 1
-		for offset < len(text) && text[offset] == '`' {
-			offset++
+		end += len(line)
+		if newline {
+			end++
 		}
-		if offset-start == width {
-			return offset
+	}
+	return end
+}
+
+var (
+	noteATXHeading     = regexp.MustCompile(`^#{1,6}(?: |$)`)
+	noteOrderedList    = regexp.MustCompile(`^[0-9]+[.)](?: |$)`)
+	noteThematicBreak  = regexp.MustCompile(`^(?:-(?: *-){2,}|\*(?: *\*){2,}|_(?: *_){2,})$`)
+	noteReferenceLabel = regexp.MustCompile(`^ {0,3}\[(?:\\.|[^\[\]\\])+\]:`)
+)
+
+func noteFence(line string) bool {
+	line = strings.TrimLeft(line, " ")
+	return strings.HasPrefix(line, "```") || strings.HasPrefix(line, "~~~")
+}
+
+func noteBlockBoundary(line string) bool {
+	line = strings.TrimSpace(line)
+	if line == "" || line[0] == '>' || noteFence(line) {
+		return true
+	}
+	if strings.ContainsRune("-+*", rune(line[0])) && (len(line) == 1 || line[1] == ' ') {
+		return true
+	}
+	switch line[0] {
+	case '#':
+		return noteATXHeading.MatchString(line)
+	case '-', '*', '_':
+		return noteThematicBreak.MatchString(line)
+	default:
+		return line[0] >= '0' && line[0] <= '9' && noteOrderedList.MatchString(line)
+	}
+}
+
+func referenceDefinitionEnd(source string) int {
+	if source[0] != '[' && source[0] != ' ' {
+		return 0
+	}
+	line, next, newline := strings.Cut(source, "\n")
+	label := noteReferenceLabel.FindStringIndex(line)
+	if label == nil {
+		return 0
+	}
+	end := noteLineEnd(line, newline)
+	destination := strings.TrimSpace(line[label[1]:])
+	if destination == "" {
+		line, next, newline = strings.Cut(next, "\n")
+		if noteBlockBoundary(line) {
+			return 0
+		}
+		end += noteLineEnd(line, newline)
+		destination = strings.TrimSpace(line)
+	}
+	tail, valid := afterReferenceDestination(destination)
+	if !valid {
+		return 0
+	}
+	if tail != "" {
+		if !validReferenceTitle(tail) {
+			return 0
+		}
+		return end
+	}
+	line, _, newline = strings.Cut(next, "\n")
+	if !noteBlockBoundary(line) && validReferenceTitle(strings.TrimSpace(line)) {
+		end += noteLineEnd(line, newline)
+	}
+	return end
+}
+
+func noteLineEnd(line string, newline bool) int {
+	if newline {
+		return len(line) + 1
+	}
+	return len(line)
+}
+
+func afterReferenceDestination(destination string) (tail string, valid bool) {
+	if noteBlockBoundary(destination) {
+		return "", false
+	}
+	end := strings.IndexFunc(destination, unicode.IsSpace)
+	if end < 0 {
+		end = len(destination)
+	}
+	if destination[0] == '<' {
+		close := strings.IndexAny(destination[1:], "<>")
+		if close <= 0 || destination[close+1] != '>' {
+			return "", false
+		}
+		end = close + 2
+	} else if !validBareReferenceDestination(destination[:end]) {
+		return "", false
+	}
+	if end == len(destination) {
+		return "", true
+	}
+	tail = strings.TrimLeftFunc(destination[end:], unicode.IsSpace)
+	return tail, len(tail) != len(destination)-end
+}
+
+func validBareReferenceDestination(token string) bool {
+	depth := 0
+	for i := 0; i < len(token); i++ {
+		switch token[i] {
+		case '<', '>':
+			return false
+		case '(':
+			depth++
+		case ')':
+			depth--
+			if depth < 0 {
+				return false
+			}
+		case '\\':
+			// A backslash can escape punctuation in a Markdown destination.
+			if i+1 < len(token) && strings.ContainsRune(`\()<>`, rune(token[i+1])) {
+				i++
+			}
+		}
+	}
+	return depth == 0
+}
+
+func validReferenceTitle(title string) bool {
+	if len(title) < 2 {
+		return false
+	}
+	close := title[0]
+	switch close {
+	case '(':
+		close = ')'
+	case '\'', '"':
+	default:
+		return false
+	}
+	for i := 1; i < len(title); i++ {
+		switch title[i] {
+		case close:
+			return i == len(title)-1
+		case '\\':
+			i++
+		case '(':
+			if close == ')' {
+				return false
+			}
+		}
+	}
+	return false
+}
+
+type noteHTML struct {
+	source string
+	ends   []int32
+	missed [3]bool
+}
+
+func (h *noteHTML) markupEnd(start int) int {
+	text := h.source[start:]
+	for kind, marker := range [...]struct{ open, close string }{
+		{"<!--", "-->"}, {"<?", "?>"}, {"<![CDATA[", "]]>"},
+	} {
+		if len(text) >= len(marker.open) && strings.EqualFold(text[:len(marker.open)], marker.open) {
+			if !h.missed[kind] {
+				if end := strings.Index(text[len(marker.open):], marker.close); end >= 0 {
+					return start + len(marker.open) + end + len(marker.close)
+				}
+				// Every later opener of this kind would scan the same
+				// suffix and fail to find a terminator.
+				h.missed[kind] = true
+			}
+			return 0
+		}
+	}
+	return h.tagEnd(start)
+}
+
+func (h *noteHTML) tagEnd(start int) int {
+	text := h.source[start:]
+	if len(text) > 9 && strings.EqualFold(text[:9], "<!doctype") && text[9] == ' ' {
+		return h.attributeEnd(start + 9)
+	}
+	name := 1
+	if len(text) > name && text[name] == '/' {
+		name++
+	}
+	if len(text) <= name || !asciiLetter(text[name]) {
+		return 0
+	}
+	end := name + 1
+	for end < len(text) && htmlNameByte(text[end]) {
+		end++
+	}
+	if end == len(text) {
+		return 0
+	}
+	known := name == 2 || strings.Contains(htmlTags, " "+strings.ToLower(text[name:end])+" ")
+	switch text[end] {
+	case '>':
+		if known {
+			return start + end + 1
+		}
+	case ' ', '\n':
+		if known || !strings.HasPrefix(strings.TrimLeft(text[end:], " \n"), ">") {
+			return h.attributeEnd(start + end)
+		}
+	case '/':
+		afterSlash := strings.TrimLeft(text[end+1:], " \n")
+		if strings.HasPrefix(afterSlash, ">") {
+			return len(h.source) - len(afterSlash) + 1
 		}
 	}
 	return 0
 }
 
-func afterImageDelimiter(text string, open, close byte) (rest string, matched bool) {
-	depth := 1
-	var quote byte
-	for i := 0; i < len(text); i++ {
-		c := text[i]
-		switch {
-		case c == '\n':
-			if strings.HasPrefix(strings.TrimLeft(text[i+1:], " "), "\n") {
-				return text, false
-			}
-		case c == '\\':
-			if i+1 < len(text) && text[i+1] != '\n' {
-				i++
-			}
-		case quote != 0:
-			if c == quote {
-				quote = 0
-			}
-		case open == '(' && (c == '"' || c == '\'') && i > 0 && (text[i-1] == ' ' || text[i-1] == '\n'):
-			quote = c
-		case c == open:
-			depth++
-		case c == close:
-			depth--
-			if depth == 0 {
-				return text[i+1:], true
+func asciiLetter(b byte) bool {
+	return b|0x20 >= 'a' && b|0x20 <= 'z'
+}
+
+func htmlNameByte(b byte) bool {
+	return asciiLetter(b) || b >= '0' && b <= '9' || b == ':' || b == '-'
+}
+
+// Index attribute tails from right to left so a malformed tag can never
+// rescan a long run of quoted attributes from each nested opener.
+func (h *noteHTML) attributeEnd(start int) int {
+	if h.ends == nil {
+		h.ends = make([]int32, len(h.source)+1)
+		var single, double int
+		for i := len(h.source) - 1; i >= 0; i-- {
+			switch h.source[i] {
+			case '>':
+				h.ends[i] = int32(i + 1)
+			case '<':
+			case '\'':
+				h.ends[i], single = h.ends[single], i+1
+			case '"':
+				h.ends[i], double = h.ends[double], i+1
+			default:
+				h.ends[i] = h.ends[i+1]
 			}
 		}
 	}
-	return text, false
+	return int(h.ends[start])
 }
