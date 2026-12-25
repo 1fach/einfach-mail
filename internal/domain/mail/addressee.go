@@ -3,6 +3,8 @@ package mail
 import (
 	"fmt"
 	"slices"
+	"strings"
+	"unicode"
 
 	"einfach-mail/internal/domain/shared"
 )
@@ -39,11 +41,14 @@ type Addressee struct {
 }
 
 // newAddressee reports false for an entry with neither a usable name nor a
-// valid address. An address that ParseRecipient rejects, such as a legacy
+// valid address. A name is usable when it holds something visible. An address that ParseRecipient rejects, such as a legacy
 // Exchange distinguished name, counts as no address, so it is never shown or
 // used to address mail.
 func newAddressee(entry RecipientEntry) (Addressee, bool) {
 	name := SanitizeDisplayName(entry.Name)
+	if !hasVisibleRune(name) {
+		name = ""
+	}
 	address, err := ParseRecipient(entry.Address)
 	if err != nil {
 		address = Recipient{}
@@ -52,6 +57,29 @@ func newAddressee(entry RecipientEntry) (Addressee, bool) {
 		return Addressee{}, false
 	}
 	return Addressee{name: name, address: address}, true
+}
+
+// hasVisibleRune reports whether name holds a letter, number, punctuation mark
+// or symbol that shows. Invisible characters such as zero-width spaces, joiners,
+// byte order marks, tag characters, soft hyphens, Hangul fillers and combining
+// marks on their own do not. They stay in a name that has a visible rune,
+// because emoji sequences and some scripts need joiners.
+func hasVisibleRune(name string) bool {
+	return strings.IndexFunc(name, func(r rune) bool {
+		if unicode.In(r, unicode.L, unicode.N, unicode.P, unicode.S) {
+			return !isBlankGlyph(r)
+		}
+		return false
+	}) >= 0
+}
+
+// isBlankGlyph reports the letters and symbols that draw nothing.
+func isBlankGlyph(r rune) bool {
+	switch r {
+	case 0x115f, 0x1160, 0x3164, 0xffa0, 0x2800:
+		return true
+	}
+	return false
 }
 
 // Name returns the sanitized display name. It may be empty.

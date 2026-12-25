@@ -183,3 +183,67 @@ func TestRecipientTypesPrintRedacted(t *testing.T) {
 		})
 	}
 }
+
+func TestNewMessageRecipientsTreatsAnInvisibleNameAsEmpty(t *testing.T) {
+	t.Parallel()
+	cases := map[string]struct {
+		name        string
+		wantName    string
+		wantVisible bool
+	}{
+		"zero-width space":         {"\u200b", "", false},
+		"zero-width joiner alone":  {"\u200d", "", false},
+		"zero-width non-joiner":    {"\u200c\u200c", "", false},
+		"byte order mark":          {"\ufeff", "", false},
+		"word joiner":              {"\u2060", "", false},
+		"tag characters":           {"\U000E0041\U000E0042", "", false},
+		"deprecated format":        {"\u206a\u206b", "", false},
+		"interlinear annotation":   {"\ufff9\ufffa\ufffb", "", false},
+		"soft hyphen":              {"\u00ad", "", false},
+		"hangul filler":            {"\u3164", "", false},
+		"halfwidth hangul filler":  {"\uffa0", "", false},
+		"hangul choseong filler":   {"\u115f\u1160", "", false},
+		"braille blank":            {"\u2800", "", false},
+		"combining marks alone":    {"\u0301\u0302", "", false},
+		"mixed invisible":          {"\u200b\u3164\u0301\u00ad", "", false},
+		"no-break space":           {"\u00a0\u00a0", "", false},
+		"joiner inside a name":     {"A\u200dB", "A\u200dB", true},
+		"family emoji with joiner": {"\U0001F468\u200d\U0001F469\u200d\U0001F467", "\U0001F468\u200d\U0001F469\u200d\U0001F467", true},
+		"zero-width around a name": {"\u200bAda\u200b", "\u200bAda\u200b", true},
+		"combined letter":          {"e\u0301", "e\u0301", true},
+		"digits":                   {"007", "007", true},
+		"punctuation":              {"?", "?", true},
+		"symbol":                   {"\u2605", "\u2605", true},
+		"script that needs joiner": {"\u0915\u094d\u200d\u0937", "\u0915\u094d\u200d\u0937", true},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			alone := mail.NewMessageRecipients([]mail.RecipientEntry{{Name: tc.name}}, nil, nil)
+			if tc.wantVisible {
+				if got := alone.To(); len(got) != 1 || got[0].Name() != tc.wantName || alone.Unlisted() != 0 {
+					t.Errorf("name %q: listed %d, unlisted %d, want it listed as %q", tc.name, len(got), alone.Unlisted(), tc.wantName)
+				}
+				return
+			}
+			if len(alone.To()) != 0 || alone.Unlisted() != 1 {
+				t.Errorf("name %q without an address: listed %d, unlisted %d, want it unlisted", tc.name, len(alone.To()), alone.Unlisted())
+			}
+			withAddress := mail.NewMessageRecipients([]mail.RecipientEntry{{Name: tc.name, Address: "ada@example.test"}}, nil, nil)
+			got := withAddress.To()
+			if len(got) != 1 || got[0].Name() != "" || !got[0].Address().IsSome() {
+				t.Errorf("name %q with an address: want the address with an empty name", tc.name)
+			}
+		})
+	}
+}
+
+// The Address Book keeps showing what SanitizeDisplayName returns.
+func TestSanitizeDisplayNameStillKeepsInvisibleCharacters(t *testing.T) {
+	t.Parallel()
+	for _, raw := range []string{"A\u200bB", "\u200b", "\ufeffAda", "\u3164", "A\u00adB"} {
+		if got := mail.SanitizeDisplayName(raw); got != raw {
+			t.Errorf("SanitizeDisplayName(%q) = %q, want it unchanged", raw, got)
+		}
+	}
+}

@@ -201,3 +201,14 @@ func TestContactSuggestionStaysRedacted(t *testing.T) {
 		t.Fatalf("GoString() = %q", suggestion.GoString())
 	}
 }
+
+func TestNewContactKeepsInvisibleCharactersInTheDisplayName(t *testing.T) {
+	t.Parallel()
+	addresses := []mail.Recipient{recipient(t, "claire@example.test")}
+	for _, raw := range []string{"A\u200bB", "\u200b", "\u3164", "A\u200dB"} {
+		contact, err := mail.NewContact("contact-1", raw, addresses)
+		if err != nil || contact.DisplayName() != raw {
+			t.Errorf("NewContact(%q) display name = %q, %v, want it unchanged", raw, contact.DisplayName(), err)
+		}
+	}
+}
