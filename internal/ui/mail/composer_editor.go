@@ -173,21 +173,23 @@ type composerBody struct {
 
 // editorLook is what makes the editor be built anew: a read-only editor is
 // read-only for good, one without formatting has no shortcuts for it, and the
-// text size is a number the editor takes whole.
+// text size is a number the editor takes whole, as is the scale of the room
+// around lists.
 type editorLook struct {
 	readOnly, formatting bool
-	size                 float32
+	size, scale          float32
 }
 
 func (b *composerBody) buildEditor() {
 	v, cs := b.v, b.cs
 	label, placeholder := composerBodyLabels(cs.mode)
 	look := func() editorLook {
-		return editorLook{readOnly: b.disabled(), formatting: v.formattingOn(), size: theme.BodyLarge()}
+		return editorLook{readOnly: b.disabled(), formatting: v.formattingOn(), size: theme.BodyLarge(), scale: theme.Scaled(1)}
 	}
 	// The document keeps the text, the selection and the undo steps, and
 	// cs.scroll where the editor is scrolled to.
 	switchOn(v, look, func(l editorLook) {
+		space := newBlockSpace(cs.doc, l.scale, composerParagraphGap*l.size)
 		options := richtext.EditorOptions{
 			Label:       label,
 			Placeholder: placeholder,
@@ -198,7 +200,8 @@ func (b *composerBody) buildEditor() {
 			OnChange:   func() { cs.afterEdit(l.formatting) },
 			FontSize:   l.size,
 			LineHeight: theme.LineReading,
-			Theme:      &richtext.Theme{ParagraphSpacing: composerParagraphGap, Indent: composerListIndent},
+			Theme:      composerEditorTheme(),
+			Space:      space.Above,
 			// A click on a link while composing must not launch a browser.
 			OnLink:    func(string) {},
 			OnKey:     func(k ui.Key, m ui.Modifiers) bool { return b.key(l, k, m) },
@@ -222,6 +225,19 @@ func (b *composerBody) buildEditor() {
 			b.editor.AutoFocus()
 		}
 	})
+}
+
+// composerEditorTheme is the look of the page: the room between paragraphs and
+// the hang of a list, with the markers of lists in the subtle text color and
+// the bar along a quote in the firm hairline.
+func composerEditorTheme() *richtext.Theme {
+	colors := theme.Of()
+	return &richtext.Theme{
+		ParagraphSpacing: composerParagraphGap,
+		Indent:           composerListIndent,
+		Marker:           colors.TextSubtle,
+		QuoteBar:         colors.HairlineStrong,
+	}
 }
 
 // key is asked about each key the editor gets, before the editor acts on it.
