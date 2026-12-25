@@ -11,9 +11,12 @@ func TestCalendarColorsKeepTheirContrastForEveryToken(t *testing.T) {
 			for token := -1; token <= CalendarColorCount; token++ {
 				c := p.CalendarColors(token)
 				label := fmt.Sprintf("token %d", token)
-				onContent, onCard := c.Fill.Over(p.Content), c.Fill.Over(p.Card)
+				onContent, onCard, onMuted := c.Fill.Over(p.Content), c.Fill.Over(p.Card), c.Fill.Over(p.Muted)
 				assertContrast(t, label+" text on fill over content", c.Text, onContent, 4.5)
 				assertContrast(t, label+" text on fill over card", c.Text, onCard, 4.5)
+				// A bar of the month grid runs over the shaded days of other months.
+				assertContrast(t, label+" text on fill over a shaded day", c.Text, onMuted, 4.5)
+				assertContrast(t, label+" accent on fill over a shaded day", c.Accent, onMuted, 3)
 				assertContrast(t, label+" dot on navigation", c.Dot, p.Navigation, 3)
 				assertContrast(t, label+" dot on content", c.Dot, p.Content, 3)
 				assertContrast(t, label+" dot on card", c.Dot, p.Card, 3)

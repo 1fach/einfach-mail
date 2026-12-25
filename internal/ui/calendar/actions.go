@@ -70,7 +70,7 @@ func (v *View) OpenEventComposer(event domaincalendar.Occurrence) {
 		}
 		title := "Calendar event details"
 		if v.supports(domainaccount.CalendarActionUpdateEvent) {
-			title = "Edit calendar event"
+			title = "Edit event"
 		}
 		c := newEditComposer(title)
 		if event.IsRecurring() {

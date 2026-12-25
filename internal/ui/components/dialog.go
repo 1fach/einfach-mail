@@ -21,8 +21,9 @@ func ConfirmPanel(panel ui.Element) ui.Element {
 	)
 }
 
-// DialogHeading is the question a confirmation asks, which names the dialog.
-func DialogHeading(title string) ui.Element {
+// DialogHeading is the question a confirmation asks, which names the dialog. A
+// title that follows state is a function, as for [ui.Text].
+func DialogHeading[T ui.StringValue](title T) ui.Element {
 	return ui.Text(title).
 		Style(s.FontSize(theme.Subhead), s.FontWeight(s.Semibold)).
 		Role(ui.RoleHeading).
@@ -36,7 +37,7 @@ func DialogBodyLook() s.Attr {
 
 // DialogBody is a paragraph under the question. Use [Sentence] with
 // [DialogBodyLook] when a name in it is strong.
-func DialogBody(text string) ui.Element {
+func DialogBody[T ui.StringValue](text T) ui.Element {
 	return ui.Text(text).Style(DialogBodyLook())
 }
 

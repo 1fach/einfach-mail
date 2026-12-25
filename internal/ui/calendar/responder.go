@@ -87,13 +87,20 @@ func (r *responder) finished() bool {
 	}
 }
 
+// commentInvalid reports that the comment is what stopped the response, which
+// the Comment row says under itself.
+func (r *responder) commentInvalid() bool {
+	return r.phase == responseInvalid && errors.Is(r.err, domaincalendar.ErrInvalidResponseComment)
+}
+
 func (r *responder) request() (domaincalendar.MeetingResponseRequest, error) {
-	comment, err := domaincalendar.ParseResponseComment(strings.TrimSpace(r.comment))
-	if err != nil {
-		return domaincalendar.MeetingResponseRequest{}, err
-	}
-	if !r.send {
-		comment = domaincalendar.ResponseComment{}
+	// A comment that is not sent is dropped, so it is not checked either.
+	var comment domaincalendar.ResponseComment
+	if r.send {
+		var err error
+		if comment, err = domaincalendar.ParseResponseComment(strings.TrimSpace(r.comment)); err != nil {
+			return domaincalendar.MeetingResponseRequest{}, err
+		}
 	}
 	return domaincalendar.NewMeetingResponseRequest(r.invitation, responseActions[r.action], r.send, comment)
 }

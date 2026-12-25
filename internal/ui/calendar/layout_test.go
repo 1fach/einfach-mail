@@ -156,7 +156,8 @@ func TestMonthGridSitsOnTheCardSurface(t *testing.T) {
 	h.waitSynced()
 	h.switchTo("Month", PeriodMonth)
 	grid := h.mustHave(ui.RoleGrid, "Month grid").Bounds
-	if !h.hasPixel(ui.Rect{X: grid.X, Y: grid.Y + grid.H - 2, W: grid.W, H: 2}, theme.Light().Card) {
+	// The last row ends in a hairline, so the probe sits above it.
+	if !h.hasPixel(ui.Rect{X: grid.X, Y: grid.Y + grid.H - 6, W: grid.W, H: 2}, theme.Light().Card) {
 		t.Error("the month grid is not drawn on the card surface")
 	}
 }

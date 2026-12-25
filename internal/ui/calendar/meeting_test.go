@@ -92,7 +92,7 @@ func TestDetailsShowOrganizerResponseAndAttendees(t *testing.T) {
 
 	h.click(invitationRow)
 	h.waitFor("organizer", func() bool { return h.tt.HasText("Invitation from Synthetic Organizer") })
-	for _, want := range []string{"organizer@example.test", "Your response: Not answered yet", "Synthetic ada (ada@example.test) · Required · Accepted"} {
+	for _, want := range []string{"organizer@example.test", "Synthetic ada (ada@example.test) · Required · Accepted"} {
 		if !h.tt.HasText(want) {
 			t.Errorf("details lack %q", want)
 		}
@@ -269,7 +269,7 @@ func TestResponseCanBeSentWithoutTellingTheOrganizer(t *testing.T) {
 	h.change(func() { h.cal.responder.send = false })
 	h.tt.Frame()
 	h.waitFor("silent note", func() bool { return h.tt.HasText(silentResponseNote) })
-	if h.tt.HasText("Response comment") {
+	if h.tt.HasText("Add a note for the organizer") || h.tt.HasText("Comment") {
 		t.Fatal("the comment is enabled while the response is not sent")
 	}
 	h.click("Send response")

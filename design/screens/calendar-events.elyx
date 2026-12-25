@@ -889,7 +889,7 @@ export calendarScopeChoice = frame : calendarEventRepeating {
     }
 
     question = frame : editor.alertDialog {
-      doc: "Delete… asks the same before its confirmation. A repeating invitation asks \"This is a repeating invitation. Which part do you want to answer?\"",
+      doc: "A repeating invitation asks \"This is a repeating invitation. Which part do you want to answer?\" Delete… on a repeating event asks its own question, calendarDeleteScope.",
       left: 0px,
       top: 0px,
 
@@ -912,6 +912,50 @@ export calendarScopeChoice = frame : calendarEventRepeating {
 
       alertTitle {
         contents: "Edit repeating event"
+      }
+    }
+  }
+}
+
+export calendarDeleteScope = frame : calendarEventRepeating {
+  doc: "Delete… on the repeating 1:1: which part to delete comes first, then the delete question.",
+  meta: {code: "internal/ui/calendar/composer_view.go"},
+  left: 9200px,
+  top: 2400px,
+  overrides: [insert(overlay, after = shell.windowShell.body)],
+
+  overlay = frame : editor.editorOverlay {
+    left: 0px,
+    top: 0px,
+    ignore-stack: .true,
+
+    dialogSlot {
+      overrides: [insert(question, after = .nil)]
+    }
+
+    question = frame : editor.alertDialog {
+      left: 0px,
+      top: 0px,
+
+      alertButtons {
+        @with-variant(buttons.button)
+        alertConfirm {
+          label {
+            contents: "Entire series"
+          }
+        }
+
+        alertOther {
+          display: .visible
+        }
+      }
+
+      alertMessage {
+        contents: "This is a repeating event. Which part do you want to delete?"
+      }
+
+      alertTitle {
+        contents: "Delete repeating event"
       }
     }
   }
@@ -940,7 +984,15 @@ export calendarDeleteConfirm = frame : views.calendarMonth {
 
       alertButtons {
         alertConfirm {
-          fill[0].color: palette.colors.danger
+          fill[0].color: palette.colors.danger-soft,
+          border[0].color: palette.colors.danger,
+          border[0].opacity: 0.4,
+          doc: "The soft red of every dangerous action. Cancel has focus when the question opens.",
+          shadow[1]: .nil,
+
+          label {
+            fill[0].color: palette.colors.danger
+          }
         }
       }
 

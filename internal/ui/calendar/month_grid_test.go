@@ -1,6 +1,7 @@
 package calendar
 
 import (
+	"einfach-mail/internal/ui/components"
 	"regexp"
 	"slices"
 	"strings"
@@ -185,11 +186,12 @@ func TestMonthDayClosesItsMoreListWhenItFits(t *testing.T) {
 		h.cal.events = slices.DeleteFunc(slices.Clone(all), func(event domaincalendar.Occurrence) bool {
 			return event.ID().Value() == "event-e4"
 		})
+		h.cal.shown++
 	})
 	if h.cal.moreOpen(ninth).Peek() {
 		t.Fatal("a day that fits kept its list open")
 	}
-	h.change(func() { h.cal.events = all })
+	h.change(func() { h.cal.events, h.cal.shown = all, h.cal.shown+1 })
 	if h.cal.moreOpen(ninth).Peek() {
 		t.Fatal("the list reopened when the day grew again")
 	}
@@ -337,7 +339,7 @@ func TestMonthAgendaListsOnlyDaysWithEventsInOneListbox(t *testing.T) {
 	if hasExactText(h, "Tuesday, January 8") || hasExactText(h, "No events") {
 		t.Fatalf("an empty day is listed; texts=%q", h.tt.Texts())
 	}
-	if !h.tt.HasText("Wednesday, January 9, today") || !h.tt.HasText("Monday, January 21") {
+	if !h.tt.HasText("Wednesday, January 9") || !h.tt.HasText("Today") || !h.tt.HasText("Monday, January 21") {
 		t.Fatalf("days with events are not grouped; texts=%q", h.tt.Texts())
 	}
 	h.click("Monday, January 7, 09:00 UTC–10:00 UTC, Monday review")
@@ -428,5 +430,40 @@ func TestMonthGridRemembersTheMoreListOfOverflowingDaysOnly(t *testing.T) {
 	h.tt.Frame()
 	if got := len(h.cal.moreListOpen); got != 1 {
 		t.Fatalf("%d days hold a list state, want only the 9th: %v", got, h.cal.moreListOpen)
+	}
+}
+
+// A commit that changes nothing the weeks are laid out from, as a keystroke in
+// a dialog over the month, does not lay them out again. A change of the events
+// or of the period does.
+func TestMonthLaysOutOnlyWhenWhatItIsBuiltFromChanges(t *testing.T) {
+	h := monthHarness(t, regionDE)
+	laid := 0
+	h.change(func() {
+		h.cal.layoutWeek = func(week [7]components.Date, agenda periodAgenda, zone *time.Location) monthWeek {
+			laid++
+			return layoutMonthWeek(week, agenda, zone)
+		}
+		h.cal.shown++
+	})
+	if laid == 0 {
+		t.Fatal("a change of the events did not lay the weeks out")
+	}
+
+	laid = 0
+	for range 5 {
+		h.change(func() {})
+	}
+	h.click("New event")
+	h.tt.Type("Synthetic planning")
+	if laid != 0 {
+		t.Fatalf("%d weeks laid out again with nothing changed", laid)
+	}
+
+	h.click("Cancel")
+	next, _ := h.cal.period.Containing(date(2030, time.February, 10), time.Monday)
+	h.change(func() { h.cal.showPeriod(next) })
+	if laid == 0 {
+		t.Fatal("a change of the period did not lay the weeks out")
 	}
 }
