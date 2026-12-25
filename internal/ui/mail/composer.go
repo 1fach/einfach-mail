@@ -663,10 +663,28 @@ func composerBodyLabels(mode composerMode) (label, placeholder string) {
 	}
 }
 
+// forwardNoteDelay is how long the text rests before the forward note looks
+// for formatting. Finding it reads the whole message, which a key press must
+// not wait for in a long one.
+const forwardNoteDelay = 250 * time.Millisecond
+
 // buildForwardNote says the forwarded message stays plain text while the note
 // above it carries formatting.
 func (v *View) buildForwardNote(cs *composerState) {
-	v.show(func() bool { return cs.mode == composerForward && hasRichFormatting(cs.doc.Text()) }, func() {
+	if cs.mode != composerForward {
+		return
+	}
+	c := ui.Current()
+	formatted := func() bool { return ui.Untrack(func() bool { return hasRichFormatting(cs.doc.Text()) }) }
+	shown := ui.NewSignal(formatted())
+	var cancel func()
+	ui.Watch(cs.doc.Version, func(uint64, uint64) {
+		if cancel != nil {
+			cancel()
+		}
+		cancel = c.After(forwardNoteDelay, func() { shown.Set(formatted()) })
+	})
+	ui.Show(shown.Get, func() {
 		ui.Text("The forwarded message is added as plain text.").Style(mutedCaption)
 	})
 }

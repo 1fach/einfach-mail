@@ -301,6 +301,8 @@ func TestOnlyAFormattedForwardSaysTheOriginalIsPlainText(t *testing.T) {
 			cs.doc.SetSelection(0, 5)
 			cs.doc.ToggleBold()
 			tt.Frame()
+			tt.Advance(forwardNoteDelay)
+			tt.Frame()
 			if got, want := tt.HasText(note), tc.mode == composerForward; got != want {
 				t.Errorf("note shown = %v, want %v", got, want)
 			}
