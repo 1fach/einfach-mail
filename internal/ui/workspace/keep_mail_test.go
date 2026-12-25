@@ -557,3 +557,63 @@ func TestClosingTheComposeWindowLeavesTheCurrentDestinationInPlace(t *testing.T)
 		})
 	}
 }
+
+func TestDockedComposerToastDismissesOnReturnToMailOrSignOut(t *testing.T) {
+	const dockedMsg = "Your message is back in Mail."
+	cases := []struct {
+		name      string
+		away      []Destination
+		act       func(f *keepFixture)
+		wantDest  Destination
+		wantToast bool
+	}{
+		{
+			name:     "manual goTo Mail",
+			away:     []Destination{DestinationCalendar},
+			act:      func(f *keepFixture) { f.goTo(DestinationMail) },
+			wantDest: DestinationMail,
+		},
+		{
+			name:     "CloseSettings over Mail",
+			away:     []Destination{DestinationSettings},
+			act:      func(f *keepFixture) { f.w.CloseSettings() },
+			wantDest: DestinationMail,
+		},
+		{
+			name:      "CloseSettings over Calendar keeps toast",
+			away:      []Destination{DestinationCalendar, DestinationSettings},
+			act:       func(f *keepFixture) { f.w.CloseSettings() },
+			wantDest:  DestinationCalendar,
+			wantToast: true,
+		},
+		{
+			name:     "sign out",
+			away:     []Destination{DestinationSettings},
+			act:      func(f *keepFixture) { f.w.onSignOutRequested() },
+			wantDest: DestinationSettings,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newKeepFixture(t)
+			f.compose()
+			f.click("Pop out")
+			for _, dest := range tc.away {
+				f.goTo(dest)
+			}
+			f.host.windows[0].userClose()
+			f.waitFor("the docked toast", func() bool { return f.tt.HasText(dockedMsg) })
+
+			tc.act(f)
+			f.settle()
+			f.tt.Advance(500 * time.Millisecond)
+			f.tt.Frame()
+			if f.w.Destination() != tc.wantDest {
+				t.Errorf("destination = %v, want %v", f.w.Destination(), tc.wantDest)
+			}
+			if got := f.tt.HasText(dockedMsg); got != tc.wantToast {
+				t.Errorf("docked toast visible = %v, want %v; texts=%q", got, tc.wantToast, f.tt.Texts())
+			}
+		})
+	}
+}

@@ -23,8 +23,8 @@ func (v *View) HasUnsavedComposer() bool {
 func (cs *composerState) holdsUnsavedInput(htmlOK bool) bool {
 	cs.followInput()
 	switch {
-	case cs.status == composerAccepted, cs.status == composerAcceptedNeedsResolution:
-		// The provider has the message.
+	case cs.status == composerAccepted, cs.status == composerAcceptedNeedsResolution, cs.status == composerDraftDiscarded:
+		// The provider has the message, or already discarded the draft.
 		return false
 	case len(cs.attachments) > 0:
 		// A draft keeps no attachments.

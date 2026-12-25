@@ -8,7 +8,9 @@ import (
 	"github.com/egoist/mygo/ui/richtext"
 
 	"einfach-mail/internal/application/applicationtest"
+	appmail "einfach-mail/internal/application/mail"
 	domainmail "einfach-mail/internal/domain/mail"
+	domainshared "einfach-mail/internal/domain/shared"
 	"einfach-mail/internal/ui/components"
 )
 
@@ -478,5 +480,89 @@ func TestPlainTextSwitchDialogRendersInsideThePopoutWindow(t *testing.T) {
 	h.tt.Frame()
 	if h.tt.HasText(plainSwitchBody) {
 		t.Error("the confirmation opened in the main window")
+	}
+}
+
+func TestCaptionCloseDoesNotDockAnAlreadyDiscardedDraft(t *testing.T) {
+	h := newPopoutHarness(t)
+	h.provider.DiscardServerDraftFn = func(domainshared.MessageID, domainmail.DraftVersion) error { return nil }
+	openInline(t, h)
+	cs := h.view.composer
+	h.view.commit(func() { cs.bindDraft(newOpenedDraft(t, h)) })
+	h.tt.Frame()
+	click(t, h.tt, "Pop out")
+	w := h.host.only()
+	wt := w.tester()
+
+	cs.subject.Set("Edited subject")
+	cs.setBodyText("Edited body")
+	click(t, wt, "Discard draft")
+	click(t, wt, "Discard draft")
+	waitMailUntil(t, h.tt, func() bool { return cs.status == composerDraftDiscarded && !cs.inFlight }, "draft discarded")
+	if unsaved(h.mailTestHarness) {
+		t.Fatal("HasUnsavedComposer() = true after discarding the draft")
+	}
+
+	w.userClose()
+	h.tt.Frame()
+	if !w.closed || h.view.composer != nil || h.view.inlineComposerOpen() {
+		t.Fatalf("caption Close docked an already-discarded draft: closed=%v composer=%v inline=%v",
+			w.closed, h.view.composer != nil, h.view.inlineComposerOpen())
+	}
+}
+
+func TestClosingTheComposerWindowIsVetoedWhileDraftBusy(t *testing.T) {
+	h := newPopoutHarness(t)
+	gate := make(chan struct{})
+	started := make(chan struct{}, 1)
+	h.provider.RecoverDraftFn = func(domainmail.DraftOperationID) (domainmail.VersionedServerDraft, error) {
+		started <- struct{}{}
+		<-gate
+		return domainmail.VersionedServerDraft{}, appmail.ErrDraftCreationNotFound
+	}
+	pending := domainmail.NewPendingDraftCreation(h.accountID, domainmail.NewDraftOperationID(), domainshared.Some("Plan"), h.now)
+	h.cache.SeedPendingDraftCreation(pending)
+	h.view.commit(func() { h.view.pendingDraft = &pending })
+	openInline(t, h)
+	click(t, h.tt, "Pop out")
+	w := h.host.only()
+	wt := w.tester()
+	click(t, wt, "Check Drafts")
+	<-started
+	if !h.view.draftBusy {
+		t.Fatal("draftBusy is false while Check Drafts runs")
+	}
+
+	w.userClose()
+	if w.closed || h.view.composer == nil || h.view.composerWindow == nil {
+		t.Fatal("caption Close closed the compose window while draftBusy was active")
+	}
+
+	close(gate)
+	waitMailUntil(t, h.tt, func() bool { return !h.view.draftBusy }, "Check Drafts to finish")
+	w.userClose()
+	if !w.closed || h.view.composer != nil {
+		t.Fatal("caption Close stayed blocked after draftBusy ended")
+	}
+}
+
+func TestCaptionCloseWhileHiddenRestoresComposerFieldFocusOnReturn(t *testing.T) {
+	h := newHideHarness(t, 0)
+	openComposer(t, h.mailTestHarness, h.tt, "New mail", composerNewMessage)
+	h.view.composer.subject.Set("Synthetic plan")
+	click(t, h.tt, "Pop out")
+	win := h.host.only()
+	wt := win.tester()
+	h.hide()
+
+	click(t, wt, "Subject")
+	if !wt.Focused("Subject") {
+		t.Fatal("Subject did not take focus in the pop-out compose window")
+	}
+
+	win.userClose()
+	h.show()
+	if !h.tt.Focused("Subject") {
+		t.Fatal("returning to Mail did not restore focus to Subject after hidden caption Close")
 	}
 }

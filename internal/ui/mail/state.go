@@ -706,15 +706,9 @@ func (v *View) selectedMessageIsCached(id domainshared.MessageID) bool {
 }
 
 func (v *View) clearActionFeedback() {
-	v.readStateFeedback = messageWriteStatus{}
-	v.flagFeedback = messageWriteStatus{}
-	v.classificationFeedback = messageWriteStatus{}
-	v.categoryFeedback = messageWriteStatus{}
-	v.junkFeedback = messageWriteStatus{}
-	v.moveFeedback = messageWriteStatus{}
-	v.copyFeedback = messageWriteStatus{}
-	v.wellKnownFeedback = messageWriteStatus{}
-	v.permanentFeedback = messageWriteStatus{}
+	for _, st := range v.writeStatuses() {
+		*st = messageWriteStatus{}
+	}
 	v.draftNotice = draftNotice{}
 	// A picker opened on the old message list must not apply to the new one.
 	v.categoryPicker = categoryPickerState{}

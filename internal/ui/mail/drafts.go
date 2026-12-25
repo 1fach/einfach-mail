@@ -508,7 +508,7 @@ func (v *View) reloadDraft() {
 
 func (v *View) closeComposer() {
 	cs := v.composer
-	if cs == nil || cs.inFlight {
+	if cs == nil || cs.inFlight || v.draftBusy {
 		return
 	}
 	cs.open = false

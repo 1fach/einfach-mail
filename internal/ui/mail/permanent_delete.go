@@ -111,12 +111,12 @@ func (v *View) buildPermanentDeleteDialog(pane *readerPane) {
 		cancel:    "Cancel",
 		action: confirmAction{label: permanentDeleteLabel, destructive: true, onClick: v.act(func() {
 			v.permanentDelete.confirmOpen = false
-			v.startPermanentDelete(v.permanentDelete.target)
+			v.startPermanentDelete(pane, v.permanentDelete.target)
 		})},
 	})
 }
 
-func (v *View) startPermanentDelete(target permanentDeleteTarget) {
+func (v *View) startPermanentDelete(pane *readerPane, target permanentDeleteTarget) {
 	if v.workflow == nil || v.messageUpdateActive {
 		return
 	}
@@ -135,12 +135,12 @@ func (v *View) startPermanentDelete(target permanentDeleteTarget) {
 		outcome, err := workflow.PermanentlyDeleteMessage(ctx, target.folder, target.messageID)
 		v.postUI(func() {
 			v.messageUpdateActive = false
-			v.finishPermanentDelete(target, outcome, err)
+			v.finishPermanentDelete(pane, target, outcome, err)
 		})
 	}()
 }
 
-func (v *View) finishPermanentDelete(target permanentDeleteTarget, outcome appmail.PermanentDeleteOutcome, err error) {
+func (v *View) finishPermanentDelete(pane *readerPane, target permanentDeleteTarget, outcome appmail.PermanentDeleteOutcome, err error) {
 	switch {
 	case errors.Is(err, appmail.ErrPermanentDeleteOutcomeUnknown):
 		v.permanentFeedback = messageWriteStatus{}
@@ -157,6 +157,7 @@ func (v *View) finishPermanentDelete(target permanentDeleteTarget, outcome appma
 			persist:    persistentFailure(err),
 			actionKind: "permanent-delete",
 		}
+		keepWriteInWindow(&v.permanentFeedback, pane)
 	default:
 		v.permanentFeedback = messageWriteStatus{}
 		v.removeMessageFromList(target.messageID)

@@ -349,7 +349,7 @@ func (v *View) buildCategoryPickerModal(pane *readerPane) {
 					}
 					names, folder, id := picker.selected(), picker.folder, picker.messageID
 					picker.open = false
-					v.updateCategories(folder, id, names)
+					v.updateCategories(pane, folder, id, names)
 				}))
 		})
 	})
@@ -380,9 +380,15 @@ func (v *View) buildCategoryChoices(picker *categoryPickerState) {
 	})
 }
 
+type categoryWriteResult struct {
+	writeReq bool
+	outcome  appmail.CategoriesUpdateOutcome
+	err      error
+}
+
 // updateCategories sends the request once, after the folder's durable write
 // marker is committed.
-func (v *View) updateCategories(folder domainmail.FolderReference, msgID domainshared.MessageID, names []domainmail.CategoryName) {
+func (v *View) updateCategories(pane *readerPane, folder domainmail.FolderReference, msgID domainshared.MessageID, names []domainmail.CategoryName) {
 	if v.workflow == nil || v.messageUpdateInProgress() || v.selectedFolder == nil || *v.selectedFolder != folder ||
 		!v.canUpdateMessageIn(folder, domainaccount.MailActionSetCategories) || !v.selectedMessageIsCached(msgID) {
 		return
@@ -397,37 +403,37 @@ func (v *View) updateCategories(folder domainmail.FolderReference, msgID domains
 		if reqErr != nil {
 			writeReq = true
 		}
-		v.postUI(func() { v.finishCategories(folder, msgID, writeReq, outcome, err) })
+		v.postUI(func() { v.finishCategories(pane, folder, msgID, categoryWriteResult{writeReq: writeReq, outcome: outcome, err: err}) })
 	}()
 }
 
 func (v *View) finishCategories(
+	pane *readerPane,
 	folder domainmail.FolderReference,
 	msgID domainshared.MessageID,
-	writeReq bool,
-	outcome appmail.CategoriesUpdateOutcome,
-	err error,
+	r categoryWriteResult,
 ) {
 	v.messageUpdateActive = false
 	if v.selectedFolder == nil || *v.selectedFolder != folder {
 		v.categoryFeedback = messageWriteStatus{}
 		return
 	}
-	v.folderWriteSyncReq = writeReq
-	if err != nil {
+	v.folderWriteSyncReq = r.writeReq
+	if r.err != nil {
 		v.categoryFeedback = messageWriteStatus{
 			kind:      writeFailed,
 			messageID: msgID,
-			message:   categoriesFailureMessage(err),
+			message:   categoriesFailureMessage(r.err),
 			isAlert:   true,
-			allowPerm: errors.Is(err, appshared.ErrAccessDenied),
-			persist:   persistentFailure(err),
+			allowPerm: errors.Is(r.err, appshared.ErrAccessDenied),
+			persist:   persistentFailure(r.err),
 		}
+		keepWriteInWindow(&v.categoryFeedback, pane)
 		return
 	}
-	v.patchCachedCategories(msgID, outcome.Categories)
+	v.patchCachedCategories(msgID, r.outcome.Categories)
 	status := messageWriteStatus{kind: writeConfirmed, messageID: msgID, message: "Categories updated."}
-	if outcome.CacheErr != nil {
+	if r.outcome.CacheErr != nil {
 		status.kind = writeConfirmedNeedsSync
 		status.message += " Sync this folder to update the list."
 	}

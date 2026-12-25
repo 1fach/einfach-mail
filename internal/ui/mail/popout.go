@@ -156,7 +156,7 @@ func (v *View) requestComposerWindowClose(win PopoutWindow) bool {
 		return true
 	}
 	cs := v.composer
-	if cs != nil && cs.inFlight {
+	if (cs != nil && cs.inFlight) || v.draftBusy {
 		return false
 	}
 	// The window is going away, so it is not closed again from closeComposer.
@@ -331,8 +331,10 @@ func (v *View) closePoppedReader() {
 func (v *View) detachPoppedReader(pane *readerPane) {
 	pane.closed = true
 	pane.viewer.close()
-	if v.classificationFeedback.reader == pane {
-		v.classificationFeedback = messageWriteStatus{}
+	for _, st := range v.writeStatuses() {
+		if st.reader == pane {
+			*st = messageWriteStatus{}
+		}
 	}
 	if v.popped == pane {
 		v.popped = nil

@@ -68,11 +68,12 @@ type Workspace struct {
 	popoutHost uimail.PopoutWindowHost
 	unread     map[Destination]bool
 
-	opening          bool
-	openingTarget    Destination
-	openGen          uint64
-	drawerOpen       bool
-	sidebarCollapsed bool
+	opening            bool
+	openingTarget      Destination
+	openGen            uint64
+	drawerOpen         bool
+	sidebarCollapsed   bool
+	dockedToastShowing bool
 	// shellMode is tracked, and nil until the shell is built.
 	shellMode func() components.NavigationMode
 
@@ -203,6 +204,9 @@ func (w *Workspace) navigateTo(dest Destination) {
 	case DestinationSettings:
 		w.destination = dest
 	case DestinationMail, DestinationCalendar, DestinationAddressBook:
+		if dest == DestinationMail {
+			w.dismissDockedComposerNotice()
+		}
 		if w.activePane != nil && w.pageDest == dest && !w.opening {
 			w.destination = dest
 			return
@@ -222,6 +226,9 @@ func (w *Workspace) CloseSettings() {
 	w.commit(func() {
 		if w.activePane != nil {
 			w.destination = w.pageDest
+			if w.destination == DestinationMail {
+				w.dismissDockedComposerNotice()
+			}
 			return
 		}
 		w.navigateTo(DestinationMail)
@@ -296,6 +303,7 @@ func (w *Workspace) closeActivePane() {
 // the panes of a session, rather than moving between destinations, goes through
 // it.
 func (w *Workspace) closePanes() {
+	w.dismissDockedComposerNotice()
 	w.closeActivePane()
 	if w.kept != nil {
 		w.kept.pane.Close()
@@ -520,6 +528,7 @@ func (w *Workspace) showDockedComposerNotice(mail *uimail.View) {
 	}
 	window.Post(func() {
 		if stillAway() {
+			w.dockedToastShowing = true
 			components.ShowStatusToast(components.StatusToastSpec{
 				Kind: components.StatusSuccess, Message: "Your message is back in Mail.",
 				ActionLabel: "Open Mail",
@@ -528,9 +537,23 @@ func (w *Workspace) showDockedComposerNotice(mail *uimail.View) {
 						w.NavigateTo(DestinationMail)
 					}
 				},
+				OnClose: func() { w.dockedToastShowing = false },
 			})
 		}
 	})
+}
+
+func (w *Workspace) dismissDockedComposerNotice() {
+	if !w.dockedToastShowing {
+		return
+	}
+	w.dockedToastShowing = false
+	w.mu.Lock()
+	window := w.window
+	w.mu.Unlock()
+	if window != nil {
+		window.Post(components.DismissStatusToast)
+	}
 }
 
 func (w *Workspace) reviewPermission(req appaccount.PermissionRequest) {

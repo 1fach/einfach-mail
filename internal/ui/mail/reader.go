@@ -1057,6 +1057,7 @@ func (v *View) toggleSelectedReadState(pane *readerPane) {
 					allowPerm: errors.Is(err, appshared.ErrAccessDenied),
 					persist:   persistentFailure(err),
 				}
+				keepWriteInWindow(&v.readStateFeedback, pane)
 				return
 			}
 			v.patchCachedReadState(msgID, outcome.State)
@@ -1123,6 +1124,7 @@ func (v *View) updateSelectedFollowUpFlag(pane *readerPane, requested domainmail
 					allowPerm: errors.Is(err, appshared.ErrAccessDenied),
 					persist:   persistentFailure(err),
 				}
+				keepWriteInWindow(&v.flagFeedback, pane)
 				return
 			}
 			v.patchCachedFollowUpFlag(msgID, outcome.Status)
@@ -1197,6 +1199,7 @@ func (v *View) updateSelectedJunkStatus(pane *readerPane, requested domainmail.J
 					allowPerm: errors.Is(err, appshared.ErrAccessDenied),
 					persist:   persistentFailure(err),
 				}
+				keepWriteInWindow(&v.junkFeedback, pane)
 				return
 			}
 			if outcome.Cache == appmail.ConfirmedNeedsSync {
@@ -1266,6 +1269,7 @@ func (v *View) startWellKnownMove(pane *readerPane, kind domainmail.FolderKind) 
 					persist:    persistentFailure(err),
 					actionKind: actionKind,
 				}
+				keepWriteInWindow(&v.wellKnownFeedback, pane)
 				return
 			}
 			if outcome.Cache == appmail.ConfirmedNeedsSync {
@@ -1321,7 +1325,7 @@ func (v *View) messagePickerDestinations() []folderDestination {
 	return v.moveDestinations()
 }
 
-func (v *View) submitMessagePicker() {
+func (v *View) submitMessagePicker(pane *readerPane) {
 	dests, picker := v.messagePickerDestinations(), v.messagePicker
 	if !picker.open || picker.selectedIdx < 0 || picker.selectedIdx >= len(dests) {
 		return
@@ -1329,9 +1333,9 @@ func (v *View) submitMessagePicker() {
 	v.messagePicker.open = false
 	chosen := dests[picker.selectedIdx]
 	if picker.isCopy {
-		v.executeMessageCopy(picker.source, picker.messageID, chosen)
+		v.executeMessageCopy(pane, picker.source, picker.messageID, chosen)
 	} else {
-		v.executeMessageMove(picker.source, picker.messageID, chosen)
+		v.executeMessageMove(pane, picker.source, picker.messageID, chosen)
 	}
 }
 
@@ -1366,12 +1370,13 @@ func (v *View) buildMessagePickerModal(pane *readerPane) {
 					i := v.messagePicker.selectedIdx
 					return i < 0 || i >= len(v.messagePickerDestinations())
 				})).
-				OnClick(v.act(v.submitMessagePicker))
+				OnClick(v.act(func() { v.submitMessagePicker(pane) }))
 		})
 	})
 }
 
 func (v *View) executeMessageMove(
+	pane *readerPane,
 	source domainmail.FolderReference,
 	msgID domainshared.MessageID,
 	dest folderDestination,
@@ -1412,6 +1417,7 @@ func (v *View) executeMessageMove(
 					allowPerm: errors.Is(err, appshared.ErrAccessDenied),
 					persist:   persistentFailure(err),
 				}
+				keepWriteInWindow(&v.moveFeedback, pane)
 				return
 			}
 			if outcome == appmail.ConfirmedNeedsSync {
@@ -1427,6 +1433,7 @@ func (v *View) executeMessageMove(
 }
 
 func (v *View) executeMessageCopy(
+	pane *readerPane,
 	source domainmail.FolderReference,
 	msgID domainshared.MessageID,
 	dest folderDestination,
@@ -1463,6 +1470,7 @@ func (v *View) executeMessageCopy(
 					allowPerm: errors.Is(err, appshared.ErrAccessDenied),
 					persist:   persistentFailure(err),
 				}
+				keepWriteInWindow(&v.copyFeedback, pane)
 				return
 			}
 			if outcome == appmail.ConfirmedNeedsSync {

@@ -253,7 +253,9 @@ func (v *View) openReplyComposer(pane *readerPane) {
 	cs.sourceSubject, cs.hasSourceSubj = subj, hasSubj
 	v.openComposerState(cs)
 	v.showComposerWhereSeen(pane)
-	v.loadReplyQuoteStatus(cs)
+	if v.composer == cs {
+		v.loadReplyQuoteStatus(cs)
+	}
 }
 
 func (v *View) openReplyAllComposer(pane *readerPane) {
@@ -287,9 +289,11 @@ func (v *View) openDraftReplyOrForward(pane *readerPane, mode composerMode, acti
 	cs.sourceSubject, cs.hasSourceSubj = subj, hasSubj
 	v.openComposerState(cs)
 	v.showComposerWhereSeen(pane)
-	v.loadReplyContext(cs)
-	if cs.quotesOriginal() {
-		v.loadReplyQuoteStatus(cs)
+	if v.composer == cs {
+		v.loadReplyContext(cs)
+		if cs.quotesOriginal() {
+			v.loadReplyQuoteStatus(cs)
+		}
 	}
 }
 
@@ -878,7 +882,7 @@ func (v *View) buildComposerActions(cs *composerState) {
 				}
 				return "Discard"
 			}), footerGhost).
-				Disabled(live(v, func() bool { return cs.inFlight })).
+				Disabled(live(v, func() bool { return cs.inFlight || v.draftBusy })).
 				OnClick(v.act(v.closeComposer))
 			v.show(func() bool { return v.draftWritesSupported() && cs.mode == composerNewMessage && canSubmit() }, func() {
 				composerFooterButton("mail-save-draft-button", func() string { return "Save draft" }, footerSecondary).

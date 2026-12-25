@@ -354,7 +354,7 @@ func (v *View) finishInferenceClassification(
 			allowPerm: errors.Is(r.err, appshared.ErrAccessDenied),
 			persist:   persistentFailure(r.err),
 		}
-		v.keepClassificationInWindow(pane)
+		keepWriteInWindow(&v.classificationFeedback, pane)
 		return
 	}
 
@@ -419,15 +419,7 @@ func (v *View) finishInferenceClassification(
 	}
 	v.classificationFeedback = messageWriteStatus{kind: kind, messageID: msgID, message: text, isAlert: alert, allowPerm: allowPerm, persist: alert}
 	if kind != writeConfirmed {
-		v.keepClassificationInWindow(pane)
-	}
-}
-
-func (v *View) keepClassificationInWindow(pane *readerPane) {
-	if pane.closed {
-		v.classificationFeedback = messageWriteStatus{}
-	} else if pane.isPopout {
-		v.classificationFeedback.reader = pane
+		keepWriteInWindow(&v.classificationFeedback, pane)
 	}
 }
 
