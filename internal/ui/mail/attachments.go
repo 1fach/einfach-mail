@@ -339,6 +339,7 @@ func (v *View) buildAttachmentChip(pane *readerPane, idx int, att domainmail.Att
 			s.Padding(theme.SpaceS, theme.SpaceM, theme.SpaceS, theme.SpaceS),
 			s.Background(p.Muted), s.BorderWidth(1), s.BorderColor(p.Divider), s.Radius(attachmentChipRadius),
 			s.Hover(s.Background(p.ListHover.Over(p.Muted))), s.Pressed(s.Background(p.Active.Over(p.Muted))),
+			theme.QuickColors,
 		).
 		Children(func() {
 			buildChipTile(keyPrefix+"-tile", attachmentTint(att))

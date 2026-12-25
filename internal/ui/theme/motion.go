@@ -21,6 +21,11 @@ var (
 	MotionClose = ui.Animation{Duration: 150 * time.Millisecond, Ease: ui.EaseInOut}
 )
 
+// QuickColors recolors a control with [MotionQuick] as it is hovered, pressed or
+// chosen. Put it in the style of a control, last. A list that scrolls or reuses
+// its rows for other items leaves it out, so that no row fades then.
+var QuickColors = ui.Animate(&ui.Transition{Animation: MotionQuick, Colors: true})
+
 // OpenClose takes tr in with [MotionOpen] and out with [MotionClose], for what
 // enters and exits with s.Enter and s.Exit. Set the properties that animate on
 // tr: it moves nothing until it names some.

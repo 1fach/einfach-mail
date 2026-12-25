@@ -90,6 +90,7 @@ func NavItem(spec NavItemSpec) ui.Element {
 			s.Padding(0, navItemGap, 0, theme.SpaceM), s.Gap(navItemGap),
 			s.Hover(s.Background(p.ListHover)),
 			s.When(spec.current, steady(s.Background(p.ListActive))),
+			theme.QuickColors,
 		)
 	if spec.OnClick != nil {
 		btn.OnClick(spec.OnClick)

@@ -151,6 +151,7 @@ func buildCloseButton(panel components.ModalPanel) {
 			s.Background(p.ListHover), s.TextColor(p.TextMuted),
 			s.Hover(s.TextColor(p.Text)),
 			s.Pressed(s.Background(p.Active), s.TextColor(p.Text)),
+			theme.QuickColors,
 			s.Disabled(s.Background(s.Transparent), s.TextColor(p.TextDisabled)),
 		).
 		Disabled(func() bool { return !panel.CanClose() }).
@@ -185,6 +186,7 @@ func (v *View) buildSectionTab(sec Section) {
 			s.BorderWidth(1), s.BorderColor(p.Divider),
 			s.Hover(s.Background(p.ListHover)),
 			s.When(selected, s.BorderColor(p.Primary), active, s.Hover(active)),
+			theme.QuickColors,
 		).
 		OnClick(func() { v.state.SetSection(sec) }).
 		Children(func() {

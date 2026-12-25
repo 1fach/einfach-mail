@@ -211,6 +211,7 @@ func (v *View) buildOverlayButtons(pane *readerPane) {
 			s.Radius(theme.RadiusPill), s.Background(theme.Of().ListHover), s.TextColor(theme.Of().TextMuted),
 			s.Hover(s.Background(theme.Of().Active), s.TextColor(theme.Of().Text)),
 			s.Pressed(s.Background(theme.Of().Active)),
+			theme.QuickColors,
 		).
 		OnClick(closeViewer).
 		Children(func() {
@@ -648,6 +649,7 @@ var (
 		s.Background(theme.Of().Primary), s.TextColor(theme.Of().OnPrimary), s.BorderColor(theme.Of().Primary),
 		s.Hover(s.Background(theme.Of().PrimaryHover)),
 		s.Pressed(s.Background(theme.Of().PrimaryPressed)),
+		theme.QuickColors,
 		// Disabled, it reads as the plain button does: muted text on the card.
 		s.Disabled(s.Background(theme.Of().Card), s.BorderColor(theme.Of().ControlBorder), s.TextColor(theme.Of().TextDisabled)),
 	)
@@ -665,6 +667,7 @@ func viewerFindButton(find func()) ui.Element {
 			s.BorderWidth(1), s.BorderColor(p.HairlineStrong), s.Background(p.Card), s.TextColor(p.TextMuted),
 			s.Hover(s.Background(p.ListHover), s.TextColor(p.Text)),
 			s.Pressed(s.Background(p.Active)),
+			theme.QuickColors,
 		).
 		OnClick(find).
 		Children(func() {
@@ -687,6 +690,7 @@ func viewerButton(key, label string, icon *ui.SVG, primary bool) ui.Element {
 			s.Shadow(s.BoxShadow{Y: 1, Blur: 2, Color: p.ShadowAmbient}),
 			s.Hover(s.Background(p.ListHover)),
 			s.Pressed(s.Background(p.Active)),
+			theme.QuickColors,
 			s.Disabled(s.TextColor(p.TextDisabled)),
 		).
 		Children(func() {

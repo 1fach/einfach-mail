@@ -11,6 +11,19 @@ import (
 // confirmWidth is the width of a confirmation at the usual text size.
 const confirmWidth float32 = 440
 
+// dialogRise is how far below its place a dialog's panel starts.
+const dialogRise float32 = 6
+
+var dialogMotion = theme.OpenClose(ui.Transition{Opacity: true, Pose: true})
+
+// DialogMotion brings the panel of a ui.Dialog or ui.DialogFor in with a fade
+// and a small rise, and takes it out with a fade. MyGo fades the scrim with the
+// panel, and what leaves takes no input and no focus. Where the desktop asks
+// for less motion the panel does not rise.
+func DialogMotion() s.Attr {
+	return s.Of(ui.Animate(dialogMotion), s.Enter(s.Opacity(0), s.Y(dialogRise)), s.Exit(s.Opacity(0)))
+}
+
 // ConfirmPanel gives the panel of a small confirmation, one that a ui.DialogFor
 // shows over a window, its size, padding, corners, gap and hairline.
 func ConfirmPanel(panel ui.Element) ui.Element {
@@ -18,6 +31,7 @@ func ConfirmPanel(panel ui.Element) ui.Element {
 		s.Width(theme.Length(confirmWidth)), s.MaxWidth(s.Fill),
 		s.Padding(theme.SpaceXL), s.Gap(theme.SpaceM),
 		s.Radius(theme.RadiusL), s.BorderWidth(1), s.BorderColor(theme.Of().HairlineStrong),
+		DialogMotion(),
 	)
 }
 
@@ -52,7 +66,7 @@ func DialogButtons(build func()) {
 func dialogButtonLook(weight s.Weight, pad float32) s.Attr {
 	return s.Of(
 		s.Height(theme.Length(theme.ControlHeight)), s.Padding(0, pad-1),
-		s.FontSize(theme.Body), s.FontWeight(weight),
+		s.FontSize(theme.Body), s.FontWeight(weight), theme.QuickColors,
 	)
 }
 

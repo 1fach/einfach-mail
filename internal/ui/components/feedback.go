@@ -28,8 +28,10 @@ const (
 	statusToastEndPadding float32 = 7
 	inlineLoadingGap      float32 = 10
 	inlineLoadingSpinner  float32 = 20
-	statusToastMotion             = 200 * time.Millisecond
 )
+
+// statusToastMotion fades the toast in with a small rise and out with a fade.
+var statusToastMotion = theme.OpenClose(ui.Transition{Opacity: true, Pose: true})
 
 type StatusToastKind int
 
@@ -126,10 +128,7 @@ func statusToast(t ui.ToastParts) {
 				s.BoxShadow{Y: 1, Color: p.Glass.Rim, Inset: true},
 			),
 			s.Enter(s.Opacity(0), s.Y(8)), s.Exit(s.Opacity(0)),
-			ui.Animate(&ui.Transition{
-				Opacity: true, Pose: true,
-				Animation: ui.Animation{Duration: statusToastMotion, Ease: ui.EaseOut},
-			}),
+			ui.Animate(statusToastMotion),
 		).
 		Children(func() {
 			statusGlyph(t.Type)

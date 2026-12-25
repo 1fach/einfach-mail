@@ -330,6 +330,7 @@ func (v *View) buildMessageRow(row messageRow) {
 		Padding:        s.Padding(10, theme.SpaceM, 10, theme.SpaceL),
 		SelectedRim:    true,
 		SelectedShadow: true,
+		Instant:        true,
 		TabStop: func() bool {
 			return selected() || (row.selected.Get() == components.NoSelection && row.index() == 0)
 		},

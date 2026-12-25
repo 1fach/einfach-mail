@@ -206,6 +206,7 @@ func (v *View) buildHTMLToggle(pane *readerPane) {
 			s.Height(theme.Length(htmlToolButtonH)), s.NoShrink(true), s.Padding(0, htmlToolButtonPadX), s.Align(s.Center),
 			s.Radius(theme.RadiusXS), s.Background(p.Card), s.BorderWidth(1), s.BorderColor(p.Divider),
 			s.Hover(s.Background(p.ListHover.Over(p.Card))), s.Pressed(s.Background(p.Active.Over(p.Card))),
+			theme.QuickColors,
 		).
 		Children(func() {
 			ui.Text(label).Style(
@@ -294,6 +295,7 @@ func (v *View) buildMessageLinksButton(pane *readerPane, links []appmail.Externa
 			s.Radius(theme.RadiusXS), s.Background(s.Transparent), s.BorderWidth(0),
 			s.FontSize(theme.Label), s.FontWeight(s.Medium), s.TextColor(p.TextAccent),
 			s.Hover(s.Background(p.ListHover)), s.When(pane.linksOpen.Get, s.Background(p.ListActive)),
+			theme.QuickColors,
 		).
 		PopoverMenuButton(components.GlassMenu(func(m *ui.Menu) {
 			m.Style(s.MinWidth(theme.Scaled(linkMenuWidth)))

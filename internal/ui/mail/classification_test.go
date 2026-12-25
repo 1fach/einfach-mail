@@ -16,6 +16,7 @@ import (
 	domainmail "einfach-mail/internal/domain/mail"
 	domainshared "einfach-mail/internal/domain/shared"
 	"einfach-mail/internal/ui/components"
+	"einfach-mail/internal/ui/theme"
 )
 
 const (
@@ -480,6 +481,8 @@ func TestOnlyAnUnselectedOtherTabWithUnreadMailShowsTheUnreadDot(t *testing.T) {
 	}
 
 	h.clickTab(t, "Other")
+	// The underline slides to the tab, so wait for it to rest.
+	h.tt.Advance(theme.MotionMove.Duration)
 	selectedRead := tabPixels(t, h, "Other")
 	h.setReadState(domainmail.ReadStateUnread)
 	if !samePixels(selectedRead, tabPixels(t, h, "Other")) {

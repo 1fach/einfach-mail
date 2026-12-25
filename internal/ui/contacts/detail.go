@@ -144,6 +144,7 @@ func (v *View) buildAddressRow(index int, address string) {
 					s.Width(size), s.Height(size), s.NoShrink(true), s.Padding(0), s.Align(s.Center), s.Justify(s.Center),
 					s.Radius(theme.RadiusControl), s.TextColor(p.TextMuted),
 					s.Hover(s.Background(p.ListHover), s.TextColor(p.Text)),
+					theme.QuickColors,
 				).
 				Children(func() {
 					ui.Icon(icons.Copy).Style(s.FontSize(theme.Length(addressIconSize)))

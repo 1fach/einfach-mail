@@ -80,7 +80,7 @@ func (c *composer) generalError() bool {
 // styleDialogPanel makes a dialog's panel hold rows that run edge to edge,
 // with the corners clipping them.
 func styleDialogPanel(panel ui.Element) {
-	panel.Style(s.Padding(0), s.Gap(0), s.MaxWidth(s.Percent(100)), s.Overflow(s.Clip))
+	panel.Style(s.Padding(0), s.Gap(0), s.MaxWidth(s.Percent(100)), s.Overflow(s.Clip), components.DialogMotion())
 }
 
 // pendingSentence is the one sentence the dialog says about a create that is

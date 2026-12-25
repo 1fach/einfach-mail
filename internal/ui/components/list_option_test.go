@@ -50,6 +50,7 @@ type listApp struct {
 	focus     FocusGroup[string]
 	fill      *OptionFill
 	pressed   int
+	instant   bool
 }
 
 func newListApp() *listApp {
@@ -79,6 +80,7 @@ func (a *listApp) view() {
 					Selected: func() bool { return index() == selected() },
 					TabStop:  func() bool { return index() == max(selected(), 0) },
 					Fill:     a.fill,
+					Instant:  a.instant,
 					Focus:    a.focus.Target(item),
 					OnActivate: func() {
 						a.activated = append(a.activated, item)
@@ -235,6 +237,7 @@ func TestListOptionFills(t *testing.T) {
 			x, y = sample("Alpha")
 			assertColor(t, "resting fill", pixelAt(tt, x, y), p.Content)
 			tt.MoveTo(ui.Point{X: x, Y: y})
+			tt.Advance(theme.MotionQuick.Duration)
 			assertColor(t, "hover fill", pixelAt(tt, x, y), p.ListHover.Over(p.Content))
 		})
 	}
@@ -249,6 +252,7 @@ func TestListOptionCustomFillReplacesTheUnselectedFills(t *testing.T) {
 	x, y := b.X+b.W-8, b.Y+b.H/2
 	assertColor(t, "custom rest fill", pixelAt(tt, x, y), rest)
 	tt.MoveTo(ui.Point{X: x, Y: y})
+	tt.Advance(theme.MotionQuick.Duration)
 	assertColor(t, "custom hover fill", pixelAt(tt, x, y), hover)
 	sb := mustRole(t, tt, ui.RoleListItem, "Beta").Bounds
 	assertColor(t, "selected fill", pixelAt(tt, sb.X+sb.W-8, sb.Y+sb.H/2), theme.Light().ListActive.Over(theme.Light().Content))

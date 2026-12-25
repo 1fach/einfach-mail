@@ -43,12 +43,24 @@ A feature view names the timing and never writes a number.
   scrim fades.
 - The pill switch slides one selected background to the new choice with Move,
   and the background takes the new segment's width.
+- The underline of the tabs slides to the chosen tab with Move, as the switch
+  does.
+- A dialog and the attachment viewer fade in with Open and rise a few pixels.
+  They fade out with Close. The scrim fades with them.
+- A banner opens and closes its height with Open and Close, so the content
+  below moves with it. The mail composer's banners are still instant.
+- Buttons, nav items and list options change color with Quick on hover, press
+  and selection. The message list and the contact list stay instant, so no row
+  fades while the list scrolls, syncs or reuses a row, and a held arrow key
+  leaves no trail. The app rail and the title bar buttons stay instant too.
+- The status toast comes in with Open and goes with Close.
 - A state applies at once. Reversing halfway goes on from where it is.
 - What leaves takes no input and no focus.
 - These are instant: the saved sidebar state at start, the first paint, a theme
   or text-size change made in the app, a window resize and a pane with no
   sidebar.
-- Reduced motion shows the end state at once.
+- Reduced motion shows the end state at once. Nothing slides, rises or
+  resizes. Colors and fades still play in place.
 
 ## Working with it
 

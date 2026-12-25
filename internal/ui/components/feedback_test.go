@@ -324,7 +324,7 @@ func TestToastReplacingAnotherIsTheOnlyOneReadWhileTheyCrossfade(t *testing.T) {
 	app.show(tt, StatusToastSpec{Kind: StatusLoading, Message: "Moving folder…"})
 	app.window.Post(func() { ShowStatusToast(StatusToastSpec{Kind: StatusSuccess, Message: "Folder moved"}) })
 	tt.Frame()
-	tt.Advance(statusToastMotion / 2)
+	tt.Advance(theme.MotionOpen.Duration / 2)
 	if tt.HasText("Moving folder…") || !tt.HasText("Folder moved") {
 		t.Errorf("texts %q, want the result alone", tt.Texts())
 	}
@@ -332,8 +332,23 @@ func TestToastReplacingAnotherIsTheOnlyOneReadWhileTheyCrossfade(t *testing.T) {
 	if during.Name != "Folder moved" {
 		t.Errorf("the status reads %q", during.Name)
 	}
-	tt.Advance(statusToastMotion)
+	tt.Advance(theme.MotionOpen.Duration)
 	if after := status(t, tt); !approx(during.Bounds.Y, after.Bounds.Y, 8) || !approx(center(during.Bounds).X, center(after.Bounds).X, 1) {
 		t.Errorf("the new toast moved from %v to %v as the old one went", during.Bounds, after.Bounds)
+	}
+}
+
+// The toast comes in over the shared Open time, rising from a little below.
+func TestStatusToastRisesIntoPlaceOverTheSharedOpenTime(t *testing.T) {
+	app := &feedbackApp{}
+	tt := newTester(t, app.view, 800, 400)
+	app.window.Post(func() { ShowStatusToast(StatusToastSpec{Kind: StatusSuccess, Message: "Folder moved"}) })
+	tt.Frame()
+	tt.Advance(theme.MotionOpen.Duration / 4)
+	early := status(t, tt).Bounds.Y
+	settle(t, tt)
+	rest := status(t, tt).Bounds.Y
+	if early <= rest {
+		t.Errorf("a quarter in, the toast is at %v, want below its place at %v", early, rest)
 	}
 }

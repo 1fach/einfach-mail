@@ -135,6 +135,7 @@ func TestCommandBarActionsAndAccessDeniedPermissionReview(t *testing.T) {
 		t.Fatalf("click Mark as unread (denied): %v", err)
 	}
 	waitMailUntil(t, tt, func() bool { return tt.HasText("Review mail permissions…") }, "permission review on AccessDenied")
+	tt.Advance(theme.MotionOpen.Duration) // The notice opens its height first.
 	if err := tt.Click("Review mail permissions…"); err != nil {
 		t.Fatalf("click Review mail permissions: %v", err)
 	}
