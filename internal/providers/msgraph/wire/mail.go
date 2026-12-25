@@ -137,37 +137,72 @@ func (a *API) messageDeltaProgress(nextLink, deltaLink *string) (mail.DeltaProgr
 	return mail.DeltaProgress{}, transport.ErrInvalidResponse
 }
 
-func (a *API) FetchMessageBody(
+func (a *API) FetchMessageContent(
 	ctx context.Context,
 	messageID shared.MessageID,
 	token *auth.AccessToken,
-) (mail.MessageBody, error) {
-	target, err := a.authority.MessageBodyURL(messageID.Value())
+) (mail.MessageContent, error) {
+	target, err := a.authority.MessageContentURL(messageID.Value())
 	if err != nil {
-		return mail.MessageBody{}, err
+		return mail.MessageContent{}, err
 	}
 	body, err := a.transport.Get(ctx, transport.ReadMessageBody, target, token)
 	if err != nil {
-		return mail.MessageBody{}, err
+		return mail.MessageContent{}, err
 	}
-	return DecodeMessageBody(body)
+	return DecodeMessageContent(body)
 }
 
-func DecodeMessageBody(raw []byte) (mail.MessageBody, error) {
+// DecodeMessageContent decodes the body strictly. The recipients never fail
+// it, because a message must open even when a server sends them in a shape this
+// client does not know: a list that is not an array is empty, and an element
+// that is not a recipient object is counted as one the message cannot list.
+func DecodeMessageContent(raw []byte) (mail.MessageContent, error) {
 	var wire struct {
-		Body *wireBodyContent `json:"body"`
+		Body          *wireBodyContent `json:"body"`
+		ToRecipients  json.RawMessage  `json:"toRecipients"`
+		CcRecipients  json.RawMessage  `json:"ccRecipients"`
+		BccRecipients json.RawMessage  `json:"bccRecipients"`
 	}
 	if err := json.Unmarshal(raw, &wire); err != nil || wire.Body == nil || wire.Body.ContentType == nil || wire.Body.Content == nil {
-		return mail.MessageBody{}, transport.ErrInvalidResponse
+		return mail.MessageContent{}, transport.ErrInvalidResponse
 	}
+	var body mail.MessageBody
 	switch *wire.Body.ContentType {
 	case "html":
-		return mail.NewMessageBody(mail.BodyTypeHTML, *wire.Body.Content), nil
+		body = mail.NewMessageBody(mail.BodyTypeHTML, *wire.Body.Content)
 	case "text":
-		return mail.NewMessageBody(mail.BodyTypeText, *wire.Body.Content), nil
+		body = mail.NewMessageBody(mail.BodyTypeText, *wire.Body.Content)
 	default:
-		return mail.MessageBody{}, transport.ErrInvalidRecord
+		return mail.MessageContent{}, transport.ErrInvalidRecord
 	}
+	recipients := mail.NewMessageRecipients(
+		recipientEntries(wire.ToRecipients),
+		recipientEntries(wire.CcRecipients),
+		recipientEntries(wire.BccRecipients),
+	)
+	return mail.NewMessageContent(body, recipients), nil
+}
+
+func recipientEntries(raw json.RawMessage) []mail.RecipientEntry {
+	var elements []json.RawMessage
+	if err := json.Unmarshal(raw, &elements); err != nil {
+		return nil
+	}
+	entries := make([]mail.RecipientEntry, len(elements))
+	for i, element := range elements {
+		var recipient WireRecipient
+		if err := json.Unmarshal(element, &recipient); err != nil || recipient.EmailAddress == nil {
+			continue
+		}
+		if name := recipient.EmailAddress.Name; name != nil {
+			entries[i].Name = *name
+		}
+		if address := recipient.EmailAddress.Address; address != nil {
+			entries[i].Address = *address
+		}
+	}
+	return entries
 }
 
 // SetMessageReadState sends a single PATCH {"isRead":...} and confirms the echoed read state.

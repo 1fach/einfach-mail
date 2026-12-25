@@ -115,6 +115,18 @@ Views never read `ui.Preferences` themselves, and `internal/ui/theme`, `internal
 
 **Verification.** `internal/app/textscale_test.go` runs the preview Mail, Calendar (grid, agenda, all-day overflow), Accounts, account setup, Settings and both composers under factors 1.25 and 1.5 in a 1280×800 and a compact window. It fails when a single-line text does not grow with the factor (a fixed box clips it) or when two texts cross where they did not at the usual size. Theme tests cover the factor in `Install`, the type scale and live changes.
 
+## Message Recipients (issue #771)
+
+Opening a message reads its To, Cc and Bcc recipients in the same request as its body (`MailProvider.FetchMessageContent`, returning `domainmail.MessageContent`). Sync does not carry them, so the Graph delta `$select` and its reset-link check are unchanged.
+
+- **Graph:** `$select=body,toRecipients,ccRecipients,bccRecipients`. A recipient list in an unexpected shape is empty and never fails the body.
+- **EWS:** the same `GetItem` as the body, see [docs/ews-design.md](ews-design.md) for the paths, the fallback and the lookup limits.
+- **Bcc** is only there on mail the user sent or drafted. A received message has none.
+- **Cap:** `MaxListedRecipients = 1000` over To, then Cc, then Bcc. `MessageRecipients.Unlisted` counts the rest and every entry with neither a usable name nor a valid address, so nothing is dropped uncounted.
+- **Names** go through `SanitizeDisplayName`, the same cleaning the Address Book applies to a contact name. An address `ParseRecipient` rejects, such as a legacy Exchange distinguished name, is no address.
+- **Privacy:** `RecipientEntry`, `Addressee`, `MessageRecipients` and `MessageContent` print redacted.
+- **Not yet:** the application ignores the recipients, the cache keeps none and the reader shows none. Reply all and forward keep reading from the server.
+
 ## Message Attachment Indicator
 
 **Decision (issue #461).** A message row shows a paperclip when the server reports that the message has at least one non-inline attachment. The flag is a hint for the list. The reader stays the authority on a message's attachments, and Einfach Mail does not parse bodies or attachment lists to reconcile it.

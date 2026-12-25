@@ -90,8 +90,8 @@ func TestNewContactSanitizesTheDisplayName(t *testing.T) {
 		"Claire\xffExample":                "Claire Example",
 		"":                                 "",
 		"\x00\n\t":                         "",
-		strings.Repeat("é", 300):           strings.Repeat("é", mail.MaxContactDisplayNameRunes),
-		"ab " + strings.Repeat("c", 400):   "ab " + strings.Repeat("c", mail.MaxContactDisplayNameRunes-3),
+		strings.Repeat("é", 300):           strings.Repeat("é", mail.MaxDisplayNameRunes),
+		"ab " + strings.Repeat("c", 400):   "ab " + strings.Repeat("c", mail.MaxDisplayNameRunes-3),
 		strings.Repeat("a", 255) + " bcde": strings.Repeat("a", 255),
 	}
 	for raw, want := range cases {

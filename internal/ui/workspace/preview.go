@@ -272,11 +272,12 @@ func (p *previewProvider) SearchMessages(context.Context, domainmail.FolderRefer
 	return appmail.SearchPage{}, appshared.ErrUnsupportedOperation
 }
 
-func (p *previewProvider) FetchMessageBody(_ context.Context, _ domainmail.FolderReference, id domainshared.MessageID) (domainmail.MessageBody, error) {
-	if body, ok := p.bodies[id]; ok {
-		return body, nil
+func (p *previewProvider) FetchMessageContent(_ context.Context, _ domainmail.FolderReference, id domainshared.MessageID) (domainmail.MessageContent, error) {
+	body, ok := p.bodies[id]
+	if !ok {
+		body = domainmail.NewMessageBody(domainmail.BodyTypeText, "Synthetic preview body")
 	}
-	return domainmail.NewMessageBody(domainmail.BodyTypeText, "Synthetic preview body"), nil
+	return domainmail.NewMessageContent(body, domainmail.MessageRecipients{}), nil
 }
 
 func (p *previewProvider) ListMessageAttachments(context.Context, domainmail.FolderReference, domainshared.MessageID) ([]domainmail.Attachment, error) {

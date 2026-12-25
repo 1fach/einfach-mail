@@ -405,16 +405,16 @@ func (r *AccountProviderRouter) SearchMessages(
 	return backend.SearchMessages(ctx, folder, query, cursor)
 }
 
-func (r *AccountProviderRouter) FetchMessageBody(
+func (r *AccountProviderRouter) FetchMessageContent(
 	ctx context.Context,
 	folder domainmail.FolderReference,
 	messageID domainshared.MessageID,
-) (domainmail.MessageBody, error) {
+) (domainmail.MessageContent, error) {
 	backend, err := r.requireMailRead(folder.AccountID())
 	if err != nil {
-		return domainmail.MessageBody{}, err
+		return domainmail.MessageContent{}, err
 	}
-	return backend.FetchMessageBody(ctx, folder, messageID)
+	return backend.FetchMessageContent(ctx, folder, messageID)
 }
 
 // ListMessageAttachments delegates to the active provider without requiring

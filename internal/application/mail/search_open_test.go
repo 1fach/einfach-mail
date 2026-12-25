@@ -68,7 +68,7 @@ func TestOpenSearchHitFetchesOnceSanitizesAndStoresNothing(t *testing.T) {
 
 	fetches := 0
 	for _, call := range f.provider.Calls() {
-		if call == "FetchMessageBody" {
+		if call == "FetchMessageContent" {
 			fetches++
 		}
 	}
@@ -122,7 +122,7 @@ func TestOpenSearchHitRejectsAHitOutsideTheAccountOrItsFolder(t *testing.T) {
 			t.Errorf("%s: OpenSearchHit() succeeded, want an error", name)
 		}
 	}
-	if n := f.provider.Count("FetchMessageBody"); n != 0 {
+	if n := f.provider.Count("FetchMessageContent"); n != 0 {
 		t.Fatalf("a rejected hit still fetched %d bodies", n)
 	}
 }

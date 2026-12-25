@@ -1009,7 +1009,9 @@ type MailProvider struct {
 	WellKnown      map[domainmail.FolderKind]domainmail.FolderReference
 	Deltas         map[domainmail.FolderReference][]DeltaStep
 	Body           domainmail.MessageBody
-	// FetchBodyFn replaces the default, which returns Body.
+	// Recipients are the To, Cc and Bcc recipients FetchMessageContent returns.
+	Recipients domainmail.MessageRecipients
+	// FetchBodyFn replaces the body FetchMessageContent returns, which is Body.
 	FetchBodyFn func(ctx context.Context) (domainmail.MessageBody, error)
 
 	SetReadStateFn      func(requested domainmail.ReadState) (domainmail.ReadState, error)
@@ -1295,16 +1297,20 @@ func (p *MailProvider) SearchMessages(
 	return p.SearchFn(ctx, folder, query, cursor)
 }
 
-func (p *MailProvider) FetchMessageBody(
+func (p *MailProvider) FetchMessageContent(
 	ctx context.Context,
 	_ domainmail.FolderReference,
 	_ domainshared.MessageID,
-) (domainmail.MessageBody, error) {
-	p.Record("FetchMessageBody")
+) (domainmail.MessageContent, error) {
+	p.Record("FetchMessageContent")
+	body := p.Body
 	if p.FetchBodyFn != nil {
-		return p.FetchBodyFn(ctx)
+		var err error
+		if body, err = p.FetchBodyFn(ctx); err != nil {
+			return domainmail.MessageContent{}, err
+		}
 	}
-	return p.Body, nil
+	return domainmail.NewMessageContent(body, p.Recipients), nil
 }
 
 func (p *MailProvider) SetMessageReadState(

@@ -221,14 +221,15 @@ func (p *Provider) SearchMessages(
 	})
 }
 
-// FetchMessageBody fetches the raw untrusted body of messageID.
-func (p *Provider) FetchMessageBody(
+// FetchMessageContent fetches the raw untrusted body and the recipients of
+// messageID.
+func (p *Provider) FetchMessageContent(
 	ctx context.Context,
 	folder domainmail.FolderReference,
 	messageID shared.MessageID,
-) (domainmail.MessageBody, error) {
-	return runMailOp(ctx, p, folder.AccountID(), func(opCtx context.Context, token *auth.AccessToken) (domainmail.MessageBody, error) {
-		return p.api.FetchMessageBody(opCtx, messageID, token)
+) (domainmail.MessageContent, error) {
+	return runMailOp(ctx, p, folder.AccountID(), func(opCtx context.Context, token *auth.AccessToken) (domainmail.MessageContent, error) {
+		return p.api.FetchMessageContent(opCtx, messageID, token)
 	})
 }
 

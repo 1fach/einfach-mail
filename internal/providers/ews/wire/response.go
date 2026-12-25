@@ -20,6 +20,8 @@ const (
 	CodeFolderNotFound               = "ErrorFolderNotFound"
 	CodeCalendarFolderInvalid        = "ErrorCalendarFolderIsInvalidForCalendarView"
 	CodeSchemaValidation             = "ErrorSchemaValidation"
+	CodeInvalidPropertyRequest       = "ErrorInvalidPropertyRequest"
+	CodeInvalidPropertyForOperation  = "ErrorInvalidPropertyForOperation"
 	CodeQueryFilterTooLong           = "ErrorQueryFilterTooLong"
 	CodeInvalidIndexedPagingParams   = "ErrorInvalidIndexedPagingParameters"
 	CodeInvalidServerVersion         = "ErrorInvalidServerVersion"

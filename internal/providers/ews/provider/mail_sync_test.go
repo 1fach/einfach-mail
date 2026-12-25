@@ -188,7 +188,7 @@ func TestMailSync_TwoStepDraftsReportsMeetingsAndEXResolution(t *testing.T) {
 	}
 }
 
-func TestMailSync_FetchMessageBodyMimeAndEmptyBodyFallback(t *testing.T) {
+func TestMailSync_FetchMessageContentMimeAndEmptyBodyFallback(t *testing.T) {
 	t.Parallel()
 	var srv *syntheticEWS
 	base := defaultBootstrapHandler(&srv)
@@ -250,19 +250,21 @@ func TestMailSync_FetchMessageBodyMimeAndEmptyBodyFallback(t *testing.T) {
 	folder := domainmail.NewFolderReference(accountID, fid)
 
 	mid1, _ := domainshared.NewMessageID("mime-1")
-	body1, err := prov.FetchMessageBody(t.Context(), folder, mid1)
+	content1, err := prov.FetchMessageContent(t.Context(), folder, mid1)
 	if err != nil {
-		t.Fatalf("FetchMessageBody MIME err = %v", err)
+		t.Fatalf("FetchMessageContent MIME err = %v", err)
 	}
+	body1 := content1.Body()
 	if body1.ContentType() != domainmail.BodyTypeHTML || body1.Content() != "<p>Hello <b>HTML</b></p>" {
 		t.Fatalf("unexpected MIME body: type=%v content=%q", body1.ContentType(), body1.Content())
 	}
 
 	mid2, _ := domainshared.NewMessageID("empty-1")
-	body2, err := prov.FetchMessageBody(t.Context(), folder, mid2)
+	content2, err := prov.FetchMessageContent(t.Context(), folder, mid2)
 	if err != nil {
-		t.Fatalf("FetchMessageBody empty fallback err = %v", err)
+		t.Fatalf("FetchMessageContent empty fallback err = %v", err)
 	}
+	body2 := content2.Body()
 	if body2.ContentType() != domainmail.BodyTypeText || body2.Content() != "" {
 		t.Fatalf("unexpected empty fallback body: type=%v content=%q", body2.ContentType(), body2.Content())
 	}
