@@ -91,31 +91,43 @@ func (cs *composerState) outgoingBody(htmlOK bool) (domainmail.OutgoingBody, str
 	return body, ""
 }
 
-// composerEditorMinHeight keeps the message usable in a short window, which
-// scrolls instead.
-const composerEditorMinHeight float32 = 160
+// The page of the message: text in a column of composerColumnWidth between the
+// padding of the form rows, with composerBottomRoom under the last line so that
+// it can scroll clear of the floating toolbar.
+const (
+	// composerEditorMinHeight keeps the message usable in a short window,
+	// which scrolls instead.
+	composerEditorMinHeight float32 = 160
+	composerColumnWidth     float32 = 600
+	composerBottomRoom      float32 = 64
+	// composerParagraphGap is the room between two paragraphs, in ems of the
+	// text: 12 px at the design's 15 px.
+	composerParagraphGap = 12.0 / 15
+)
 
 func (v *View) buildComposerBody(cs *composerState) {
 	disabled := live(v, v.composerFieldsDisabled)
-	p := theme.Of()
 	v.buildLinkRow(cs, disabled)
 	ui.Column().Key(fmt.Sprintf("mail-composer-editor-%d", cs.session)).
 		Style(
-			s.Grow(1), s.Basis(0), s.MinHeight(theme.Length(composerEditorMinHeight)), s.Padding(theme.Space5, theme.SpaceXL),
-			s.Background(p.Card),
+			s.Grow(1), s.Basis(0), s.MinHeight(theme.Length(composerEditorMinHeight)), s.Background(theme.Of().Card),
 		).
 		Children(func() { v.buildEditor(cs, disabled) })
 }
 
 // editorLook is what makes the editor be built anew: a read-only editor is
-// read-only for good, and one without formatting has no shortcuts for it.
+// read-only for good, one without formatting has no shortcuts for it, and the
+// text size is a number the editor takes whole.
 type editorLook struct {
 	readOnly, formatting bool
+	size                 float32
 }
 
 func (v *View) buildEditor(cs *composerState, disabled func() bool) {
 	label, placeholder := composerBodyLabels(cs.mode)
-	look := func() editorLook { return editorLook{readOnly: disabled(), formatting: v.richTextAvailable()} }
+	look := func() editorLook {
+		return editorLook{readOnly: disabled(), formatting: v.richTextAvailable(), size: theme.BodyLarge()}
+	}
 	c := ui.Current()
 	// The document keeps the text, the selection and the undo steps, and
 	// cs.scroll where the editor is scrolled to.
@@ -125,6 +137,9 @@ func (v *View) buildEditor(cs *composerState, disabled func() bool) {
 			Placeholder: placeholder,
 			ReadOnly:    l.readOnly,
 			NoMarkdown:  !l.formatting,
+			FontSize:    l.size,
+			LineHeight:  theme.LineReading,
+			Theme:       &richtext.Theme{ParagraphSpacing: composerParagraphGap},
 			// A click on a link while composing must not launch a browser.
 			OnLink: func(string) {},
 		}
@@ -137,7 +152,10 @@ func (v *View) buildEditor(cs *composerState, disabled func() bool) {
 		editor := richtext.EditorBase(cs.doc, options).
 			TrackScroll(cs.scroll).
 			Key(fmt.Sprintf("mail-body-input-%d", cs.session)).
-			Style(s.Grow(1), s.Basis(0), s.MinHeight(0))
+			Style(
+				s.Grow(1), s.Basis(0), s.MinHeight(0), s.MaxWidth(composerColumnWidth+2*theme.SpaceXL),
+				s.Padding(theme.Space5, theme.SpaceXL, composerBottomRoom, theme.SpaceXL),
+			)
 		if (cs.mode == composerReply || cs.mode == composerReplyAll) && v.composerMayFocus() {
 			editor.AutoFocus()
 		}
