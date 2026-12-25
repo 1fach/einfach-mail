@@ -16,7 +16,14 @@ shadow, a 1 px hairline on the edge they share with the next pane.
   reading surface; its Pop out pill opens the message in its own
   window. `readingPlaceholder` is the pane with nothing to show, laid out
   like the app's empty reader. `classifiedReadingPane` names the message's
-  view beside the subject.
+  view beside the subject. Under the sender, a `recipientLine` each for To
+  and Cc, and Bcc on mail the user sent (`sentReadingPane`). A line with no
+  one on it is left out. A long list shows three names and "and 12 more"
+  (`collapsedRecipientsPane`). Opened, it wraps and ends with Show less
+  (`openRecipientsPane`), and past six lines it scrolls inside the header
+  (`scrolledRecipientsPane`). Each name is a `recipient`, with
+  `hoveredRecipient` and `focusedRecipient`. `addressTooltip` shows its real
+  address. The pop-out reuses the pane, so it shows the same lines.
 - `composer.elyx`: `composerPane`, the composer used inline in the reading
   pane's slot and in the popped-out compose window. Its Bcc row is hidden
   until the Bcc button on the Cc row opens it. The text page (`editor`)
