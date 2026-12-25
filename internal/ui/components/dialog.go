@@ -46,13 +46,15 @@ func DialogButtons(build func()) {
 	ui.Row().Style(s.Gap(theme.SpaceS), s.Justify(s.End), s.PaddingTop(theme.SpaceS)).Children(build)
 }
 
-// DialogCancelButton is the button that keeps everything as it is.
-func DialogCancelButton(label string) ui.Element {
+// DialogCancelButton is the button that keeps everything as it is. A label that
+// follows state is a function, as for [ui.Button].
+func DialogCancelButton[T ui.StringValue](label T) ui.Element {
 	return ui.Button(label).Style(s.FontWeight(s.Medium), s.BorderColor(theme.Of().HairlineStrong))
 }
 
-// DialogPrimaryButton is the action of a confirmation.
-func DialogPrimaryButton(label string) ui.Element {
+// DialogPrimaryButton is the action of a confirmation. A label that follows
+// state is a function, as for [ui.PrimaryButton].
+func DialogPrimaryButton[T ui.StringValue](label T) ui.Element {
 	return ui.PrimaryButton(label).Style(s.FontWeight(s.Semibold))
 }
 
