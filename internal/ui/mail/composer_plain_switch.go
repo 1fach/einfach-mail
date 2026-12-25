@@ -1,13 +1,11 @@
 package mail
 
 import (
-	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/richtext"
 
 	"einfach-mail/internal/ui/components"
 	"einfach-mail/internal/ui/icons"
-	"einfach-mail/internal/ui/theme"
 )
 
 const (
@@ -87,23 +85,16 @@ func (cs *composerState) setPlainOnly() {
 
 // buildPlainTextSwitchDialog asks before formatting is removed.
 func (v *View) buildPlainTextSwitchDialog() {
-	open := v.dialogSignal(
-		func() bool { return v.composer != nil && v.composer.confirmPlain },
-		func() { v.composer.confirmPlain = false },
-	)
-	ui.Dialog(open, func(panel ui.Element) {
-		components.ConfirmPanel(panel).Key("mail-plain-switch").Role(ui.RoleAlertDialog).Label(plainSwitchAsk)
-		components.DialogHeading(plainSwitchAsk)
-		components.DialogBody(plainSwitchBody).Style(s.TextColor(theme.Of().TextMuted))
-		components.DialogButtons(func() {
-			components.DialogCancelButton(plainSwitchKeep).Key("mail-plain-switch-keep").AutoFocus().
-				OnClick(func() { open.Set(false) })
-			components.DialogDangerButton(plainSwitchApply).Key("mail-plain-switch-apply").
-				OnClick(v.act(func() {
-					if cs := v.composer; cs != nil && cs.confirmPlain {
-						cs.setPlainOnly()
-					}
-				}))
-		})
+	v.confirm(confirmSpec{
+		open:      func() bool { return v.composer != nil && v.composer.confirmPlain },
+		dismissed: func() { v.composer.confirmPlain = false },
+		title:     components.Fixed(plainSwitchAsk),
+		message:   components.Fixed(plainSwitchBody),
+		cancel:    plainSwitchKeep,
+		action: confirmAction{label: plainSwitchApply, destructive: true, onClick: v.act(func() {
+			if cs := v.composer; cs != nil && cs.confirmPlain {
+				cs.setPlainOnly()
+			}
+		})},
 	})
 }
