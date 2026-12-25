@@ -143,25 +143,30 @@ func TestGlassPillDividersSplitTheButtons(t *testing.T) {
 func TestGlassPillButtonsKeepTheirContrastOnTheCapsule(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		p := theme.For(dark)
-		fill := p.Glass.Pill.Over(p.Content)
 		name := "light"
 		if dark {
 			name = "dark"
 		}
-		t.Run(name, func(t *testing.T) {
-			if got := theme.ContrastRatio(p.TextMuted, fill); got < 4.5 {
-				t.Errorf("glyph on the capsule: %.2f:1", got)
-			}
-			if got := theme.ContrastRatio(p.Text, p.ListHover.Over(fill)); got < 4.5 {
-				t.Errorf("hovered glyph: %.2f:1", got)
-			}
-			if got := theme.ContrastRatio(p.Text, p.Active.Over(fill)); got < 4.5 {
-				t.Errorf("pressed glyph: %.2f:1", got)
-			}
-			if got := theme.ContrastRatio(p.TextAccent, p.ListActive.Over(fill)); got < 4.5 {
-				t.Errorf("active glyph: %.2f:1", got)
-			}
-		})
+		for surface, base := range map[string]s.Color{"content": p.Content, "card, opaque": p.Card} {
+			fill := p.Glass.Pill.Over(base)
+			t.Run(name+"/"+surface, func(t *testing.T) { checkPillContrast(t, p, fill) })
+		}
+	}
+}
+
+func checkPillContrast(t *testing.T, p theme.Palette, fill s.Color) {
+	t.Helper()
+	if got := theme.ContrastRatio(p.TextMuted, fill); got < 4.5 {
+		t.Errorf("glyph on the capsule: %.2f:1", got)
+	}
+	if got := theme.ContrastRatio(p.Text, p.ListHover.Over(fill)); got < 4.5 {
+		t.Errorf("hovered glyph: %.2f:1", got)
+	}
+	if got := theme.ContrastRatio(p.Text, p.Active.Over(fill)); got < 4.5 {
+		t.Errorf("pressed glyph: %.2f:1", got)
+	}
+	if got := theme.ContrastRatio(p.TextAccent, p.ListActive.Over(fill)); got < 4.5 {
+		t.Errorf("active glyph: %.2f:1", got)
 	}
 }
 
@@ -364,4 +369,25 @@ func TestGlassPillTextActionsShowTextAndAStaticOneIsNotAButton(t *testing.T) {
 	if _, ok := tt.AccessByRole(ui.RoleButton, "1 / 3"); ok {
 		t.Fatal("a static label is a button")
 	}
+}
+
+// An opaque pill hides what is under it: its fill is the same over any surface.
+func TestOpaqueGlassPillIsTheSameOverAnySurface(t *testing.T) {
+	forEachAppearance(t, func(t *testing.T, a appearance) {
+		p := a.palette()
+		for name, surface := range map[string]func(theme.Palette) s.Color{
+			"accent": func(p theme.Palette) s.Color { return p.Primary }, "danger": func(p theme.Palette) s.Color { return p.Danger.Base },
+		} {
+			tt := newTester(t, func() {
+				pal := theme.Of()
+				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(surface(pal)), s.Padding(theme.SpaceXL)).Children(func() {
+					GlassPillGroupWith("opaque", "Format", GlassPillOptions{Compact: true, Opaque: true}, func() []GlassPillAction {
+						return []GlassPillAction{{ID: "bold", Label: "Bold", Icon: icons.Reply}}
+					})
+				})
+			}, 300, 120, a.options())
+			bar := mustRole(t, tt, ui.RoleToolbar, "Format").Bounds
+			assertColor(t, name+" capsule fill", pixelAt(tt, bar.X+3, bar.Y+bar.H/2), p.Glass.Pill.Over(p.Card))
+		}
+	})
 }

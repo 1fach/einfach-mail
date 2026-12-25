@@ -108,11 +108,38 @@ const (
 func (v *View) buildComposerBody(cs *composerState) {
 	disabled := live(v, v.composerFieldsDisabled)
 	v.buildLinkRow(cs, disabled)
-	ui.Column().Key(fmt.Sprintf("mail-composer-editor-%d", cs.session)).
+	b := &composerBody{v: v, cs: cs, c: ui.Current(), disabled: disabled}
+	b.area = ui.Column().Key(fmt.Sprintf("mail-composer-editor-%d", cs.session)).
 		Style(
 			s.Grow(1), s.Basis(0), s.MinHeight(theme.Length(composerEditorMinHeight)), s.Background(theme.Of().Card),
 		).
-		Children(func() { v.buildEditor(cs, disabled) })
+		Children(func() {
+			b.buildEditor()
+			b.buildPopup()
+		})
+	b.followFocus()
+}
+
+// composerBody is the message field and what floats over it. The area is the
+// column they sit in, which the floating parts are placed in.
+type composerBody struct {
+	v        *View
+	cs       *composerState
+	c        *ui.Context
+	disabled func() bool
+	area     ui.Element
+	// editor is the editor as last built, made anew as its look changes.
+	editor ui.Element
+
+	// focusIn and popupFocus say that the keyboard is in the area, and in the
+	// popup.
+	focusIn, popupFocus *ui.Signal[bool]
+	// nudge asks for the floating parts to be placed again once the layout of
+	// a resize is known.
+	nudge   *ui.Signal[int]
+	geom    *ui.Memo[floatGeom]
+	visible *ui.Memo[bool]
+	popupEl ui.Element
 }
 
 // editorLook is what makes the editor be built anew: a read-only editor is
@@ -123,12 +150,12 @@ type editorLook struct {
 	size                 float32
 }
 
-func (v *View) buildEditor(cs *composerState, disabled func() bool) {
+func (b *composerBody) buildEditor() {
+	v, cs := b.v, b.cs
 	label, placeholder := composerBodyLabels(cs.mode)
 	look := func() editorLook {
-		return editorLook{readOnly: disabled(), formatting: v.richTextAvailable(), size: theme.BodyLarge()}
+		return editorLook{readOnly: b.disabled(), formatting: v.richTextAvailable(), size: theme.BodyLarge()}
 	}
-	c := ui.Current()
 	// The document keeps the text, the selection and the undo steps, and
 	// cs.scroll where the editor is scrolled to.
 	switchOn(v, look, func(l editorLook) {
@@ -141,25 +168,45 @@ func (v *View) buildEditor(cs *composerState, disabled func() bool) {
 			LineHeight:  theme.LineReading,
 			Theme:       &richtext.Theme{ParagraphSpacing: composerParagraphGap},
 			// A click on a link while composing must not launch a browser.
-			OnLink: func(string) {},
+			OnLink:    func(string) {},
+			OnKey:     func(k ui.Key, m ui.Modifiers) bool { return b.key(l, k, m) },
+			OnCommand: func(name string) bool { return b.command(l, name) },
 		}
 		if l.formatting {
 			options.OnLinkCommand = v.act(cs.openLink)
-		} else {
-			options.OnKey = func(k ui.Key, m ui.Modifiers) bool { return plainKey(c, cs.doc, l.readOnly, k, m) }
-			options.OnCommand = func(name string) bool { return plainCommand(c, cs.doc, name) }
 		}
-		editor := richtext.EditorBase(cs.doc, options).
+		b.editor = richtext.EditorBase(cs.doc, options).
 			TrackScroll(cs.scroll).
 			Key(fmt.Sprintf("mail-body-input-%d", cs.session)).
 			Style(
 				s.Grow(1), s.Basis(0), s.MinHeight(0), s.MaxWidth(composerColumnWidth+2*theme.SpaceXL),
 				s.Padding(theme.Space5, theme.SpaceXL, composerBottomRoom, theme.SpaceXL),
-			)
+			).
+			OnPointer(cs.gate.pointer).
+			OnKeyUp(func(ui.KeyEvent) bool { cs.gate.keyUp(); return false })
 		if (cs.mode == composerReply || cs.mode == composerReplyAll) && v.composerMayFocus() {
-			editor.AutoFocus()
+			b.editor.AutoFocus()
 		}
 	})
+}
+
+// key is asked about each key the editor gets, before the editor acts on it.
+func (b *composerBody) key(l editorLook, k ui.Key, m ui.Modifiers) bool {
+	if !l.formatting && plainKey(b.c, b.cs.doc, l.readOnly, k, m) {
+		return true
+	}
+	if k == ui.KeyEscape && m == 0 && b.visible != nil && b.visible.Peek() {
+		b.dismissPopup()
+		return true
+	}
+	b.cs.gate.keyDown(k, m)
+	return false
+}
+
+// command is asked about each command of a menu the editor is to run.
+func (b *composerBody) command(l editorLook, name string) bool {
+	b.cs.gate.command()
+	return !l.formatting && plainCommand(b.c, b.cs.doc, name)
 }
 
 // plainKey keeps an editor of an account that sends plain text only to plain
@@ -215,6 +262,14 @@ func formattingCommand(name string) bool {
 		return true
 	}
 	return strings.HasPrefix(name, "heading")
+}
+
+func (cs *composerState) toggleLink() {
+	if cs.linkOpen {
+		cs.closeLink()
+		return
+	}
+	cs.openLink()
 }
 
 func (cs *composerState) openLink() {

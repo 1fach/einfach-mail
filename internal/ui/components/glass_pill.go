@@ -86,6 +86,9 @@ type GlassPillOptions struct {
 	// the active button raised on it, in place of the glass pill with rules
 	// between its buttons.
 	Segmented bool
+	// Opaque fills the pill with its glass color laid over the card, so that a
+	// pill floating over text hides it: MyGo draws no blur behind glass.
+	Opaque bool
 }
 
 // GlassPillGroup is a toolbar named label, hidden while it has no actions. It
@@ -138,9 +141,18 @@ func GlassPillGroupWith(id, label string, opts GlassPillOptions, actions func() 
 		Style(
 			s.Height(theme.Length(glassPillHeight)), s.Align(s.Center),
 			gap, s.Padding(0, glassPillPadding), s.Radius(theme.RadiusPill),
-			s.Background(p.Glass.Pill), s.BorderWidth(1), s.BorderColor(p.Glass.PillRim),
+			s.Background(pillFill(p, opts.Opaque)), s.BorderWidth(1), s.BorderColor(p.Glass.PillRim),
 			shadow,
 		)
+}
+
+// pillFill is the fill of a pill: the palette's glass, or that glass over the
+// card where the pill must hide what is under it.
+func pillFill(p theme.Palette, opaque bool) s.Color {
+	if opaque {
+		return p.Glass.Pill.Over(p.Card)
+	}
+	return p.Glass.Pill
 }
 
 func glassDivider() {
