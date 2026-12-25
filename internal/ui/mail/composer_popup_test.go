@@ -184,6 +184,73 @@ func TestPopupWaitsForTheKeyThatExtendsTheSelection(t *testing.T) {
 	}
 }
 
+func TestPopupWaitsForEveryKeyThatMovesTheSelection(t *testing.T) {
+	t.Parallel()
+	keys := map[string]ui.Key{
+		"Left": ui.KeyLeft, "Up": ui.KeyUp, "Down": ui.KeyDown,
+		"Home": ui.KeyHome, "End": ui.KeyEnd, "PageUp": ui.KeyPageUp, "PageDown": ui.KeyPageDown,
+	}
+	for name, key := range keys {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			ui.TakeTurn(t)
+			r := newPopupRig(t, 6)
+			r.cs.doc.SetSelection(40, 40)
+			r.tt.Frame()
+			r.tt.HoldModifiers(ui.Shift)
+			r.tt.KeyPress(ui.Shift, key)
+			if r.sel()[0] == r.sel()[1] {
+				t.Fatalf("the key selected nothing: %v", r.sel())
+			}
+			if r.shown() {
+				t.Fatal("the popup shows while the key is down")
+			}
+			r.tt.KeyRelease(ui.Shift, key)
+			r.tt.HoldModifiers(0)
+			if !r.shown() {
+				t.Fatalf("the popup is not shown once the key is up; selection %v", r.sel())
+			}
+		})
+	}
+}
+
+func TestPopupDoesNotWaitForAKeyReleaseThatNeverCame(t *testing.T) {
+	t.Parallel()
+	holdThenLose := []struct {
+		name string
+		lose func(r *popupRig)
+	}{
+		{"focus leaves and comes back", func(r *popupRig) {
+			r.tt.SetFocused(false)
+			r.tt.Frame()
+			r.tt.SetFocused(true)
+			r.tt.Frame()
+		}},
+		{"a click in the message", func(r *popupRig) { r.selectWord(32) }},
+	}
+	for _, tc := range holdThenLose {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ui.TakeTurn(t)
+			r := newPopupRig(t, 6)
+			r.cs.doc.SetSelection(20, 20)
+			r.tt.Frame()
+			r.tt.HoldModifiers(ui.Shift)
+			for range 6 {
+				r.tt.KeyPress(ui.Shift, ui.KeyRight)
+			}
+			if r.shown() {
+				t.Fatal("the popup shows while an arrow key is down")
+			}
+			r.tt.HoldModifiers(0)
+			tc.lose(r)
+			if r.cs.gate.keyBusy.Get() {
+				t.Fatal("the gate still waits for a key that went up elsewhere")
+			}
+		})
+	}
+}
+
 func TestPopupIsNotAnnouncedForAMouseSelection(t *testing.T) {
 	t.Parallel()
 	ui.TakeTurn(t)

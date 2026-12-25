@@ -36,6 +36,8 @@ func (g *selectionGate) pointer(ev ui.PointerEvent) {
 	switch ev.Kind {
 	case ui.PointerPress:
 		if ev.Button == 0 {
+			// A key release that went elsewhere must not hold the gate on.
+			g.keyBusy.Set(false)
 			g.pointerDown.Set(true)
 			g.fromKey = false
 		}

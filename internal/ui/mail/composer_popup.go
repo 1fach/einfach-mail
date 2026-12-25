@@ -35,7 +35,13 @@ type floatGeom struct {
 // followFocus feeds the signals that say where the keyboard is. They are made
 // once the elements they follow exist.
 func (b *composerBody) followFocus() {
-	ui.Watch(func() bool { return b.area.FocusWithin() }, func(in, _ bool) { b.focusIn.Set(in) })
+	ui.Watch(func() bool { return b.area.FocusWithin() }, func(in, _ bool) {
+		b.focusIn.Set(in)
+		if !in {
+			// The release of a key that was down as focus left never comes.
+			b.cs.gate.keyUp()
+		}
+	})
 	ui.Watch(func() bool { return b.popupEl.FocusWithin() }, func(in, _ bool) { b.popupFocus.Set(in) })
 }
 
