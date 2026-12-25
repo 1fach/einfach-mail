@@ -23,6 +23,7 @@ const (
 
 	updateInProgressReason = "Wait for the current mail change to finish."
 	dockHiddenReason       = "Mail is not showing."
+	openWindowFailed       = "Could not open a new window."
 )
 
 // closePopouts force-closes every pop-out window, so neither a window nor the
@@ -67,32 +68,33 @@ func (v *View) composerPoppedOut() bool {
 
 // focusOpenComposer never lets a second composer replace the open one, so the
 // draft is not lost.
-func (v *View) focusOpenComposer() bool {
+func (v *View) focusOpenComposer(from *readerPane) bool {
 	if v.composer == nil {
 		return false
 	}
 	if v.composerWindow != nil {
 		v.composerWindow.Focus()
 	} else if v.hidden {
-		v.popOutComposer()
+		v.popOutComposerFrom(from)
 	}
 	return true
 }
 
 // showComposerWhereSeen moves a composer that opened while Mail is hidden into
-// a window, the only place a person can see it. Without one the composer is
-// dropped, with the toast of the failure waiting for Mail.
-func (v *View) showComposerWhereSeen() {
+// a window, the only place a person can see it.
+func (v *View) showComposerWhereSeen(from *readerPane) {
 	if !v.hidden {
 		return
 	}
-	v.popOutComposer()
+	v.popOutComposerFrom(from)
 	if v.composerWindow == nil {
 		v.dropComposer()
 	}
 }
 
-func (v *View) popOutComposer() {
+func (v *View) popOutComposer() { v.popOutComposerFrom(v.mainReader) }
+
+func (v *View) popOutComposerFrom(from *readerPane) {
 	cs := v.composer
 	host := v.opts.PopoutHost
 	if cs == nil || !cs.open || host == nil || v.composerWindow != nil || v.isClosed() {
@@ -103,13 +105,13 @@ func (v *View) popOutComposer() {
 	opts.Build = v.buildComposerWindow
 	opts.OnCloseRequest = func() bool {
 		allowed := false
-		v.commit(func() { allowed = v.requestComposerWindowClose() })
+		v.commit(func() { allowed = v.requestComposerWindowClose(win) })
 		return allowed
 	}
 	opts.OnClosed = func() { v.commit(func() { v.composerWindowClosed(win) }) }
 	win, _, err := host.OpenWindow(opts)
 	if err != nil {
-		v.notify(components.StatusToastSpec{Kind: components.StatusError, Message: "Could not open a new window."})
+		v.failedIn(from, openWindowFailed)
 		return
 	}
 	v.composerWindow = win
@@ -143,15 +145,31 @@ func (v *View) dropComposer() {
 	v.closeComposerWindow()
 }
 
-// requestComposerWindowClose is vetoed by a send or a draft write in flight, as
-// closing the inline composer is.
-func (v *View) requestComposerWindowClose() bool {
+// SetComposerDockedHandler lets the workspace tell the user where the message
+// went when Mail is out of sight. Set it before mounting the pane.
+func (v *View) SetComposerDockedHandler(handler func()) {
+	v.commit(func() { v.onComposerDocked = handler })
+}
+
+func (v *View) requestComposerWindowClose(win PopoutWindow) bool {
+	if win == nil || v.composerWindow != win {
+		return true
+	}
 	cs := v.composer
-	if cs != nil && cs.inFlight {
+	if (cs != nil && cs.inFlight) || v.draftBusy {
 		return false
 	}
 	// The window is going away, so it is not closed again from closeComposer.
 	v.composerWindow = nil
+	if v.HasUnsavedComposer() {
+		if v.hidden {
+			cs.hiddenFocus = cs.lastFocus
+		}
+		if v.onComposerDocked != nil {
+			v.onComposerDocked()
+		}
+		return true
+	}
 	v.closeComposer()
 	return true
 }
@@ -222,6 +240,9 @@ func (v *View) popOutReader() {
 	pane.detail.richHTML = nil
 	pane.detail.htmlErr = ""
 	pane.detail.attachSaveActive, pane.detail.attachSaveID = false, ""
+	if !pane.detail.failure.signIn || pane.detail.failure.viewer != nil {
+		pane.detail.failure = readerFailure{}
+	}
 
 	v.closePoppedReader()
 	title, ok := msg.Metadata().Subject().Get()
@@ -233,7 +254,7 @@ func (v *View) popOutReader() {
 	opts.OnClosed = func() { v.commit(func() { v.detachPoppedReader(pane) }) }
 	win, renderer, err := host.OpenWindow(opts)
 	if err != nil {
-		v.notify(components.StatusToastSpec{Kind: components.StatusError, Message: "Could not open a new window."})
+		v.notify(components.StatusToastSpec{Kind: components.StatusError, Message: openWindowFailed})
 		return
 	}
 	pane.window, pane.renderer = win, renderer
@@ -266,6 +287,9 @@ func (v *View) dockReader() {
 		return
 	}
 	restored := pane.detail
+	if !restored.failure.signIn || restored.failure.viewer != nil {
+		restored.failure = readerFailure{}
+	}
 	v.closePoppedReader()
 	if id, ok := v.mainReader.selectedMessageID(); !ok || id != pane.msgID {
 		restored.htmlState, restored.richHTML, restored.htmlErr = htmlViewText, nil, ""
@@ -307,6 +331,11 @@ func (v *View) closePoppedReader() {
 func (v *View) detachPoppedReader(pane *readerPane) {
 	pane.closed = true
 	pane.viewer.close()
+	for _, st := range v.writeStatuses() {
+		if st.reader == pane {
+			*st = messageWriteStatus{}
+		}
+	}
 	if v.popped == pane {
 		v.popped = nil
 	}

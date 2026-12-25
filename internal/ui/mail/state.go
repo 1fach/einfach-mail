@@ -144,10 +144,15 @@ type messageDetailState struct {
 	attachErr        string
 	attachSaveActive bool
 	attachSaveID     string
-	// attachSignInMsg stays until the message changes, after a download was
-	// refused because the account must sign in again.
-	attachSignInMsg  string
+	failure          readerFailure
 	savedAttachments map[string]savedAttachmentInfo
+}
+
+type readerFailure struct {
+	message string
+	signIn  bool
+	// A save from a separate attachment window has its own notice there.
+	viewer PopoutWindow
 }
 
 type writeRecoveryReason int
@@ -188,6 +193,7 @@ type messageWriteStatus struct {
 	isAlert    bool
 	allowPerm  bool
 	actionKind string
+	reader     *readerPane
 	// persist keeps a failure in its inline notice, not a status toast: its
 	// outcome may be unknown, or the user must sign in or review permissions.
 	// announced is set once a result went to the status toast.
@@ -294,8 +300,9 @@ type View struct {
 	// composerWindow is nil while the composer sits in the reading pane.
 	// composerPopGen is the open message generation at pop-out: the pane shows
 	// its placeholder until another message is opened.
-	composerWindow PopoutWindow
-	composerPopGen uint64
+	composerWindow   PopoutWindow
+	onComposerDocked func()
+	composerPopGen   uint64
 	// dockRestore is the message a reader window docks back to once the folder
 	// it belongs to has loaded, when the main window had moved to another.
 	dockRestore *messageDetailState
@@ -699,15 +706,9 @@ func (v *View) selectedMessageIsCached(id domainshared.MessageID) bool {
 }
 
 func (v *View) clearActionFeedback() {
-	v.readStateFeedback = messageWriteStatus{}
-	v.flagFeedback = messageWriteStatus{}
-	v.classificationFeedback = messageWriteStatus{}
-	v.categoryFeedback = messageWriteStatus{}
-	v.junkFeedback = messageWriteStatus{}
-	v.moveFeedback = messageWriteStatus{}
-	v.copyFeedback = messageWriteStatus{}
-	v.wellKnownFeedback = messageWriteStatus{}
-	v.permanentFeedback = messageWriteStatus{}
+	for _, st := range v.writeStatuses() {
+		*st = messageWriteStatus{}
+	}
 	v.draftNotice = draftNotice{}
 	// A picker opened on the old message list must not apply to the new one.
 	v.categoryPicker = categoryPickerState{}

@@ -437,6 +437,27 @@ func TestAFailedCopySaysSoAndCopiesNothing(t *testing.T) {
 	}
 }
 
+func TestFailedCopyInAReaderWindowShowsOnlyInThatWindow(t *testing.T) {
+	e := openRecipients(t, allMailCapabilities(), recipientsOf([]domainmail.RecipientEntry{person("Ada Lin", "ada.lin@example.test")}, nil, nil), 1440, 900)
+	host := &fakePopoutHost{t: t}
+	e.h.view.commit(func() { e.h.view.opts.PopoutHost = host })
+	e.tt.Frame()
+	click(t, e.tt, "Pop out")
+	reader := host.only().tester()
+	reader.FailClipboard(errors.New("synthetic clipboard failure"))
+	if err := reader.RightClick("Ada Lin, ada.lin@example.test"); err != nil {
+		t.Fatal(err)
+	}
+	click(t, reader, "Copy email address")
+	if !roleOf(reader, ui.RoleAlert, recipientCopyFailedToast) || reader.Clipboard() != "" {
+		t.Fatal("the reader did not report the failed copy")
+	}
+	e.tt.Frame()
+	if e.tt.HasText(recipientCopyFailedToast) {
+		t.Error("the main window also reported the failure")
+	}
+}
+
 func TestNewMailFromANameOpensAMessageToIt(t *testing.T) {
 	e := openRecipients(t, allMailCapabilities(), recipientsOf([]domainmail.RecipientEntry{person("Ada Lin", "ada.lin@example.test")}, nil, nil), 1440, 900)
 	if err := e.tt.RightClick("Ada Lin, ada.lin@example.test"); err != nil {

@@ -84,7 +84,7 @@ func (v *View) draftCommands(pane *readerPane, caps domainaccount.MailCapabiliti
 // openEditDraft opens the composer only when the provider says the app can keep
 // the whole draft.
 func (v *View) openEditDraft(pane *readerPane) {
-	if v.focusOpenComposer() || v.draftBusy || !v.draftWritesSupported() || !pane.isDraft() ||
+	if v.focusOpenComposer(pane) || v.draftBusy || !v.draftWritesSupported() || !pane.isDraft() ||
 		!v.selectedFolderIsDrafts() || !v.mailWriteAllowed(domainaccount.MailActionSaveDraft) {
 		return
 	}
@@ -96,20 +96,27 @@ func (v *View) openEditDraft(pane *readerPane) {
 	v.draftNotice = draftNotice{}
 	workflow, ctx := v.workflow, v.rootCtx
 	folder, id := msg.Folder(), msg.ID()
-	fromWindow := pane.isPopout
 	go func() {
 		draft, err := workflow.LoadServerDraft(ctx, folder, id)
 		loaded := newLoadedDraft(draft)
 		v.postUI(func() {
 			v.draftBusy = false
+			if pane.closed {
+				return
+			}
 			if err != nil {
-				v.draftNotice = draftNotice{msg: draftLoadMessage(err), tone: theme.ToneError, icon: authIcon(err), alert: true}
+				if pane.isPopout {
+					v.failedIn(pane, draftLoadMessage(err))
+				} else {
+					v.draftNotice = draftNotice{msg: draftLoadMessage(err), tone: theme.ToneError, icon: authIcon(err), alert: true}
+				}
 				return
 			}
 			// A draft asked for in the reading pane is not opened once Mail is
 			// hidden: nobody is looking, and it would open a window unasked.
-			if v.composer == nil && (fromWindow || !v.hidden) {
+			if v.composer == nil && (pane.isPopout || !v.hidden) {
 				v.openBoundComposer(loaded)
+				v.showComposerWhereSeen(pane)
 			}
 		})
 	}()
@@ -501,7 +508,7 @@ func (v *View) reloadDraft() {
 
 func (v *View) closeComposer() {
 	cs := v.composer
-	if cs == nil || cs.inFlight {
+	if cs == nil || cs.inFlight || v.draftBusy {
 		return
 	}
 	cs.open = false
@@ -602,6 +609,7 @@ func (v *View) finishRecovery(operationID domainmail.DraftOperationID, recovery 
 		v.openBoundComposer(loaded)
 		v.composer.serverDirty = true
 		v.composer.status, v.composer.statusCacheErr = composerDraftSaved, recovery.MarkerErr
+		v.showComposerWhereSeen(v.mainReader)
 	case recovery.Kind == appmail.DraftRecoveryFound && made:
 		cs.bindDraft(loaded.draft)
 		cs.serverDirty = true

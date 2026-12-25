@@ -75,6 +75,12 @@ func (w *keepPopoutWindow) Close() {
 	}
 }
 
+func (w *keepPopoutWindow) userClose() {
+	if w.opts.OnCloseRequest == nil || w.opts.OnCloseRequest() {
+		w.Close()
+	}
+}
+
 // keepFixture is the workspace with the real Mail view over the offline
 // preview data. Calendar and Address Book are the workspace's own placeholders,
 // which close on leaving.
@@ -508,14 +514,17 @@ func TestACompositionWindowStaysOpenWhileCalendarShows(t *testing.T) {
 }
 
 func TestSignOutNamesTheUnsavedMessageWhileCalendarShows(t *testing.T) {
-	for name, popOut := range map[string]bool{"inline": false, "compose window": true} {
-		t.Run(name, func(t *testing.T) {
+	for _, where := range []string{"inline", "compose window", "docked while hidden"} {
+		t.Run(where, func(t *testing.T) {
 			f := newKeepFixture(t)
 			f.compose()
-			if popOut {
+			if where != "inline" {
 				f.click("Pop out")
 			}
 			f.goTo(DestinationCalendar)
+			if where == "docked while hidden" {
+				f.host.windows[0].userClose()
+			}
 			f.w.NavigateTo(DestinationSettings)
 			f.tt.Frame()
 			if err := f.tt.Click("Sign out"); err != nil {
@@ -524,6 +533,86 @@ func TestSignOutNamesTheUnsavedMessageWhileCalendarShows(t *testing.T) {
 			waitWorkspaceUntil(t, f.tt, func() bool { return f.tt.HasText(removalBodyText) }, "sign-out confirmation")
 			if !f.tt.HasText(unsavedNoticeText) {
 				t.Errorf("the confirmation does not name the message: %q", f.tt.Texts())
+			}
+		})
+	}
+}
+
+func TestClosingTheComposeWindowLeavesTheCurrentDestinationInPlace(t *testing.T) {
+	for _, dest := range []Destination{DestinationCalendar, DestinationAddressBook, DestinationSettings} {
+		t.Run(dest.String(), func(t *testing.T) {
+			f := newKeepFixture(t)
+			f.compose()
+			f.click("Pop out")
+			f.goTo(dest)
+			f.host.windows[0].userClose()
+			f.waitFor("the Open Mail action", func() bool { return f.tt.HasText("Your message is back in Mail.") })
+			if f.w.Destination() != dest || f.host.open() != 0 || !f.w.hasUnsavedInput() {
+				t.Fatal("caption Close switched destinations, left a window open or lost the message")
+			}
+			f.click("Open Mail")
+			if f.w.Destination() != DestinationMail || f.field("Message") != "Alpha beta" || f.field("Subject") != "Synthetic plan" {
+				t.Fatal("Open Mail did not return to the message")
+			}
+		})
+	}
+}
+
+func TestDockedComposerToastDismissesOnReturnToMailOrSignOut(t *testing.T) {
+	const dockedMsg = "Your message is back in Mail."
+	cases := []struct {
+		name      string
+		away      []Destination
+		act       func(f *keepFixture)
+		wantDest  Destination
+		wantToast bool
+	}{
+		{
+			name:     "manual goTo Mail",
+			away:     []Destination{DestinationCalendar},
+			act:      func(f *keepFixture) { f.goTo(DestinationMail) },
+			wantDest: DestinationMail,
+		},
+		{
+			name:     "CloseSettings over Mail",
+			away:     []Destination{DestinationSettings},
+			act:      func(f *keepFixture) { f.w.CloseSettings() },
+			wantDest: DestinationMail,
+		},
+		{
+			name:      "CloseSettings over Calendar keeps toast",
+			away:      []Destination{DestinationCalendar, DestinationSettings},
+			act:       func(f *keepFixture) { f.w.CloseSettings() },
+			wantDest:  DestinationCalendar,
+			wantToast: true,
+		},
+		{
+			name:     "sign out",
+			away:     []Destination{DestinationSettings},
+			act:      func(f *keepFixture) { f.w.onSignOutRequested() },
+			wantDest: DestinationSettings,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newKeepFixture(t)
+			f.compose()
+			f.click("Pop out")
+			for _, dest := range tc.away {
+				f.goTo(dest)
+			}
+			f.host.windows[0].userClose()
+			f.waitFor("the docked toast", func() bool { return f.tt.HasText(dockedMsg) })
+
+			tc.act(f)
+			f.settle()
+			f.tt.Advance(500 * time.Millisecond)
+			f.tt.Frame()
+			if f.w.Destination() != tc.wantDest {
+				t.Errorf("destination = %v, want %v", f.w.Destination(), tc.wantDest)
+			}
+			if got := f.tt.HasText(dockedMsg); got != tc.wantToast {
+				t.Errorf("docked toast visible = %v, want %v; texts=%q", got, tc.wantToast, f.tt.Texts())
 			}
 		})
 	}

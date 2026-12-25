@@ -280,7 +280,7 @@ func (v *View) stepViewer(pane *readerPane, delta int) {
 
 func (v *View) saveViewerAttachment(pane *readerPane) {
 	if att, ok := viewerAttachment(pane); ok {
-		v.startSaveAttachment(pane, att)
+		v.saveAttachment(pane, att, pane.viewer.window)
 	}
 }
 
@@ -320,7 +320,7 @@ func (v *View) popOutViewer(pane *readerPane) {
 	}
 	win, _, err := host.OpenWindow(opts)
 	if err != nil {
-		v.notify(components.StatusToastSpec{Kind: components.StatusError, Message: "Could not open a new window."})
+		v.failedIn(pane, openWindowFailed)
 		return
 	}
 	vw.window = win

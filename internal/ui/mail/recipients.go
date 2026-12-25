@@ -181,7 +181,7 @@ func (v *View) buildRecipientLine(pane *readerPane, line recipientLine) {
 			).Children(func() {
 				ui.Row().Style(s.Wrap(true), s.Align(s.Center), s.GapX(recipientLabelGap), s.GapY(recipientLineGap)).Children(func() {
 					ui.For(func() []int { return indexes(min(built.Get(), shown.Get())) }, func(i int) int { return i }, func(i int) {
-						v.buildRecipient(line, i, shown)
+						v.buildRecipient(pane, line, i, shown)
 					})
 					if line.collapsible() {
 						v.buildRecipientsMore(pane, line, open)
@@ -201,7 +201,7 @@ func indexes(n int) []int {
 
 // buildRecipient is one name and the comma after it. The ring is around the
 // name alone.
-func (v *View) buildRecipient(line recipientLine, i int, shown *ui.Memo[int]) {
+func (v *View) buildRecipient(pane *readerPane, line recipientLine, i int, shown *ui.Memo[int]) {
 	p := theme.Of()
 	person := line.people[i]
 	ui.Row().Style(s.Align(s.Center), s.MinWidth(0)).Children(func() {
@@ -219,7 +219,7 @@ func (v *View) buildRecipient(line recipientLine, i int, shown *ui.Memo[int]) {
 		if person.address != "" {
 			name.PopoverMenu(components.GlassMenu(func(m *ui.Menu) {
 				v.rev.Follow()
-				v.buildRecipientMenu(m, person.address)
+				v.buildRecipientMenu(pane, m, person.address)
 			}))
 		}
 		name.Children(func() {
@@ -274,27 +274,27 @@ func (v *View) buildRecipientsMore(pane *readerPane, line recipientLine, open fu
 // buildRecipientMenu is the Address Book's person menu. New mail is left out,
 // not disabled, where the account cannot send, and it is disabled while a sync
 // runs, as the New mail button is, so that no composer opens late from here.
-func (v *View) buildRecipientMenu(m *ui.Menu, address string) {
+func (v *View) buildRecipientMenu(pane *readerPane, m *ui.Menu, address string) {
 	if v.HasPrimaryAction() {
 		components.MenuItem(m, components.MenuItemSpec{
 			Label: recipientNewMailLabel, Icon: icons.Compose, Disabled: v.syncStatusActive(),
-			OnClick: v.act(func() { v.openNewComposerTo(address) }),
+			OnClick: v.actIn(pane, func() { v.openNewComposerFrom(pane, address) }),
 		}).ID("recipient-new-mail")
 	}
 	components.MenuItem(m, components.MenuItemSpec{
-		Label: recipientCopyLabel, Icon: icons.Copy, OnClick: func() { v.copyRecipientAddress(address) },
+		Label: recipientCopyLabel, Icon: icons.Copy, OnClick: func() { v.copyRecipientAddress(pane, address) },
 	}).ID("recipient-copy-address")
 }
 
-// copyRecipientAddress puts the address on the clipboard and says how it went,
-// through the mail view's toast so that nothing else shows over it.
-func (v *View) copyRecipientAddress(address string) {
+func (v *View) copyRecipientAddress(pane *readerPane, address string) {
 	ui.Current().WriteClipboardThen(address, func(err error) {
-		spec := components.StatusToastSpec{Kind: components.StatusSuccess, Message: recipientCopiedToast}
-		if err != nil {
-			spec = components.StatusToastSpec{Kind: components.StatusError, Message: recipientCopyFailedToast}
-		}
-		v.commit(func() { v.notify(spec) })
+		v.commit(func() {
+			if err != nil {
+				v.failedIn(pane, recipientCopyFailedToast)
+				return
+			}
+			v.notify(components.StatusToastSpec{Kind: components.StatusSuccess, Message: recipientCopiedToast})
+		})
 	})
 }
 

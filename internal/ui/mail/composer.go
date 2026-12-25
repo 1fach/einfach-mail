@@ -197,7 +197,11 @@ func (v *View) openNewComposer() { v.openNewComposerTo("") }
 
 // openNewComposerTo opens a new message addressed to address, or a blank one.
 func (v *View) openNewComposerTo(address string) {
-	if v.focusOpenComposer() {
+	v.openNewComposerFrom(v.mainReader, address)
+}
+
+func (v *View) openNewComposerFrom(from *readerPane, address string) {
+	if v.focusOpenComposer(from) {
 		return
 	}
 	if !v.mailCaps().Supports(domainaccount.MailActionSend) || v.syncStatus.isActive() {
@@ -206,6 +210,7 @@ func (v *View) openNewComposerTo(address string) {
 	cs := newComposerState(composerNewMessage, v.nextComposerSession())
 	cs.to.Set(address)
 	v.openComposerState(cs)
+	v.showComposerWhereSeen(from)
 }
 
 // openPendingComposeTo opens the message InitialComposeTo asked for once the
@@ -218,7 +223,7 @@ func (v *View) openPendingComposeTo() {
 	address := v.pendingComposeTo
 	v.pendingComposeTo = ""
 	if v.composer != nil {
-		v.focusOpenComposer()
+		v.focusOpenComposer(v.mainReader)
 		v.notify(components.StatusToastSpec{Kind: components.StatusError, Message: composeToBusyToast})
 		return
 	}
@@ -226,7 +231,7 @@ func (v *View) openPendingComposeTo() {
 }
 
 func (v *View) openReplyComposer(pane *readerPane) {
-	if v.focusOpenComposer() {
+	if v.focusOpenComposer(pane) {
 		return
 	}
 	if !v.mailCaps().Supports(domainaccount.MailActionReply) || v.syncStatus.isActive() || v.messageUpdateInProgress() {
@@ -247,7 +252,10 @@ func (v *View) openReplyComposer(pane *readerPane) {
 	cs.source = domainmail.NewReplySource(msg.Folder(), msg.ID())
 	cs.sourceSubject, cs.hasSourceSubj = subj, hasSubj
 	v.openComposerState(cs)
-	v.loadReplyQuoteStatus(cs)
+	v.showComposerWhereSeen(pane)
+	if v.composer == cs {
+		v.loadReplyQuoteStatus(cs)
+	}
 }
 
 func (v *View) openReplyAllComposer(pane *readerPane) {
@@ -259,7 +267,7 @@ func (v *View) openForwardComposer(pane *readerPane) {
 }
 
 func (v *View) openDraftReplyOrForward(pane *readerPane, mode composerMode, action domainaccount.MailAction) {
-	if v.focusOpenComposer() {
+	if v.focusOpenComposer(pane) {
 		return
 	}
 	if !v.mailCaps().Supports(action) || v.syncStatus.isActive() || v.messageUpdateInProgress() {
@@ -280,9 +288,12 @@ func (v *View) openDraftReplyOrForward(pane *readerPane, mode composerMode, acti
 	cs.source = domainmail.NewReplySource(msg.Folder(), msg.ID())
 	cs.sourceSubject, cs.hasSourceSubj = subj, hasSubj
 	v.openComposerState(cs)
-	v.loadReplyContext(cs)
-	if cs.quotesOriginal() {
-		v.loadReplyQuoteStatus(cs)
+	v.showComposerWhereSeen(pane)
+	if v.composer == cs {
+		v.loadReplyContext(cs)
+		if cs.quotesOriginal() {
+			v.loadReplyQuoteStatus(cs)
+		}
 	}
 }
 
@@ -365,7 +376,6 @@ func (v *View) openComposerState(cs *composerState) {
 	}
 	v.composer = cs
 	v.settleSignature(cs)
-	v.showComposerWhereSeen()
 }
 
 func (c *composerState) title(hasPending bool) string {
@@ -872,7 +882,7 @@ func (v *View) buildComposerActions(cs *composerState) {
 				}
 				return "Discard"
 			}), footerGhost).
-				Disabled(live(v, func() bool { return cs.inFlight })).
+				Disabled(live(v, func() bool { return cs.inFlight || v.draftBusy })).
 				OnClick(v.act(v.closeComposer))
 			v.show(func() bool { return v.draftWritesSupported() && cs.mode == composerNewMessage && canSubmit() }, func() {
 				composerFooterButton("mail-save-draft-button", func() string { return "Save draft" }, footerSecondary).

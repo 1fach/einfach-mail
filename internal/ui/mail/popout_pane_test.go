@@ -8,7 +8,9 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	applicationtest "einfach-mail/internal/application/applicationtest"
+	appmail "einfach-mail/internal/application/mail"
 	appshared "einfach-mail/internal/application/shared"
+	domainaccount "einfach-mail/internal/domain/account"
 	domainmail "einfach-mail/internal/domain/mail"
 	domainshared "einfach-mail/internal/domain/shared"
 )
@@ -37,9 +39,10 @@ func newOpenAttachment(t *testing.T) *poppedAttachment {
 		return first, domainmail.NewMessageBody(domainmail.BodyTypeText, "Hello first")
 	})
 	attID := applicationtest.Must(domainmail.NewAttachmentID("att-1"))
-	att := applicationtest.Must(domainmail.NewAttachment(attID, "report.pdf", "application/pdf", domainshared.Some(int64(4)), domainmail.AttachmentKindFile, false))
+	data := []byte("%PDF-1.7")
+	att := applicationtest.Must(domainmail.NewAttachment(attID, "report.pdf", "application/pdf", domainshared.Some(int64(len(data))), domainmail.AttachmentKindFile, false))
 	h.provider.AttachmentsByMessage = map[domainshared.MessageID][]domainmail.Attachment{first.ID(): {att}}
-	h.provider.AttachmentBytesByID = map[string][]byte{"att-1": []byte("%PDF")}
+	h.provider.AttachmentBytesByID = map[string][]byte{"att-1": data}
 	files := newFakeUIAttachmentFiles()
 	gate := make(chan struct{})
 	files.saveChosen, files.chooseGate = true, gate
@@ -119,6 +122,86 @@ func TestASaveStartedInTheReaderWindowLocksOnlyThatPane(t *testing.T) {
 	}
 	close(p.gate)
 	waitMailUntil(t, p.h.tt, func() bool { return p.h.view.CanNavigateAway() }, "the save to end")
+}
+
+func TestReaderWindowReportsAttachmentSaveFailuresWhereTheyStarted(t *testing.T) {
+	for _, stage := range []string{"choose", "download", "write", "reader closed"} {
+		t.Run(stage, func(t *testing.T) {
+			p := newPoppedAttachment(t)
+			h, reader := p.h, p.w.tester()
+			errUnavailable := errors.New("synthetic attachment failure")
+			want := "Could not choose a save location for the attachment."
+			switch stage {
+			case "choose", "reader closed":
+				p.files.saveErr = errUnavailable
+			case "download":
+				h.view.Hide()
+				h.provider.DownloadAttachmentFn = func(domainmail.FolderReference, domainshared.MessageID, domainmail.AttachmentID) ([]byte, error) {
+					return nil, errUnavailable
+				}
+				want = attachmentDownloadErrorMessage(errUnavailable)
+			case "write":
+				p.files.writeErr = errUnavailable
+				want = "Could not save the attachment file safely to the chosen location."
+			}
+			chooseAttachmentMenuItem(t, reader, "report.pdf", "Save as…")
+			if stage == "reader closed" {
+				p.w.userClose()
+			}
+			close(p.gate)
+			waitMailUntil(t, h.tt, h.view.CanNavigateAway, "the failed save")
+			if stage != "reader closed" {
+				reader.Frame()
+				if !roleOf(reader, ui.RoleAlert, want) {
+					t.Fatalf("the reader did not show %q", want)
+				}
+			}
+			if stage == "download" {
+				h.view.Show("")
+			}
+			h.tt.Frame()
+			if h.tt.HasText(want) {
+				t.Error("the reader's failure appeared in the main window")
+			}
+		})
+	}
+}
+
+func TestReaderReportsFailedSystemOpenInItsOwnNotice(t *testing.T) {
+	p := newPoppedAttachment(t)
+	h, reader := p.h, p.w.tester()
+	p.files.openErr = errors.New("synthetic open failure")
+	close(p.gate)
+	chooseAttachmentMenuItem(t, reader, "report.pdf", "Save as…")
+	waitMailUntil(t, h.tt, h.view.CanNavigateAway, "the completed save")
+	chooseAttachmentMenuItem(t, reader, "report.pdf", "Open…")
+	click(t, reader, "Open")
+	const want = "Could not open the saved attachment with the system application."
+	waitMailUntil(t, reader, func() bool { return roleOf(reader, ui.RoleAlert, want) }, "the open failure")
+	h.tt.Frame()
+	if h.tt.HasText(want) {
+		t.Error("the open failure also showed in the main window")
+	}
+}
+
+func TestReaderReportsFailedViewerPopOutInTheOverlay(t *testing.T) {
+	p := newPoppedAttachment(t)
+	h, reader := p.h, p.w.tester()
+	openViewerOn(t, reader, "report.pdf")
+	h.host.err = errSyntheticWindow
+	click(t, reader, "Pop out")
+	overlay, ok := reader.AccessNamed("Attachment preview")
+	if !ok {
+		t.Fatal("the attachment preview closed")
+	}
+	notice, ok := reader.AccessByRole(ui.RoleAlert, openWindowFailed)
+	if !ok || !overlay.Bounds.Contains(ui.Point{X: notice.Bounds.X + 1, Y: notice.Bounds.Y + 1}) {
+		t.Fatal("the preview did not report the window failure inside its overlay")
+	}
+	h.tt.Frame()
+	if h.tt.HasText(openWindowFailed) {
+		t.Error("the failure also showed in the main window")
+	}
 }
 
 func TestOpenConfirmationOfASavedAttachmentShowsInTheReaderWindow(t *testing.T) {
@@ -397,5 +480,304 @@ func TestDockBackIsNotBlockedWhenTheReadingPaneAlreadyShowsThatMessage(t *testin
 	h.view.commit(h.view.dockReader)
 	if !w.closed || h.view.popped != nil {
 		t.Fatal("Dock back stayed blocked although the reading pane already shows the message")
+	}
+}
+
+func TestReaderWindowKeepsNonPersistentWriteFailuresInThatWindow(t *testing.T) {
+	errDown := appshared.ErrServiceUnavailable
+	type writeCase struct {
+		setup func(t *testing.T) (*popoutHarness, *fakePopoutWindow, string)
+		run   func(t *testing.T, h *popoutHarness, reader *ui.Tester)
+	}
+	popInbox := func(t *testing.T, extra ...domainaccount.MailAction) (*popoutHarness, *fakePopoutWindow) {
+		t.Helper()
+		h := newMailTestHarness(t, popoutCapabilitiesWith(extra...))
+		h.restartView(h.workflow)
+		first := categorized(t, classified(makeTestMessage(h.inboxRef, "r1", "Alice", "alice@example.test", "Original Topic", "Preview", h.now.Add(-1),
+			domainmail.ReadStateRead, domainshared.None[domainmail.FollowUpFlagStatus]()), domainmail.InferenceClassificationFocused), "Urgent")
+		h.cache.SeedMessage(first, domainshared.Some(domainmail.NewMessageBody(domainmail.BodyTypeText, "Hello first")))
+		second := classified(makeTestMessage(h.inboxRef, "r2", "Bob", "bob@example.test", "Second Topic", "Preview", h.now.Add(-2),
+			domainmail.ReadStateRead, domainshared.None[domainmail.FollowUpFlagStatus]()), domainmail.InferenceClassificationOther)
+		h.cache.SeedMessage(second, domainshared.Some(domainmail.NewMessageBody(domainmail.BodyTypeText, "Hello second")))
+		host := &fakePopoutHost{t: t}
+		h.view.opts.PopoutHost = host
+		tt := newTester(t, h.renderShell, 1280, 900)
+		t.Cleanup(h.view.Close)
+		h.waitSynced(t, tt)
+		ph := &popoutHarness{mailTestHarness: h, tt: tt, host: host}
+		ph.read(t, firstRow, "r1")
+		click(t, tt, popOutLabel)
+		return ph, host.only()
+	}
+	cases := map[string]writeCase{
+		"read state": {
+			setup: func(t *testing.T) (*popoutHarness, *fakePopoutWindow, string) {
+				h, w := popInbox(t)
+				h.provider.SetReadStateFn = func(domainmail.ReadState) (domainmail.ReadState, error) { return 0, errDown }
+				return h, w, readStateFailureMessage(domainmail.ReadStateUnread, errDown)
+			},
+			run: func(t *testing.T, _ *popoutHarness, reader *ui.Tester) { clickCommandBarAction(t, reader, "Mark as unread") },
+		},
+		"follow-up flag": {
+			setup: func(t *testing.T) (*popoutHarness, *fakePopoutWindow, string) {
+				h, w := popInbox(t)
+				h.provider.SetFlagFn = func(domainmail.FollowUpFlagStatus) (domainmail.FollowUpFlagStatus, error) { return 0, errDown }
+				return h, w, followUpFlagFailureMessage(domainmail.FollowUpFlagged, errDown)
+			},
+			run: func(t *testing.T, _ *popoutHarness, reader *ui.Tester) { clickCommandBarAction(t, reader, "Flag") },
+		},
+		"junk": {
+			setup: func(t *testing.T) (*popoutHarness, *fakePopoutWindow, string) {
+				h, w := popInbox(t)
+				h.provider.JunkFn = func(domainshared.MessageID) (domainshared.MessageID, error) { return domainshared.MessageID{}, errDown }
+				return h, w, junkStatusFailureMessage(domainmail.JunkStatusJunk, errDown)
+			},
+			run: func(t *testing.T, _ *popoutHarness, reader *ui.Tester) { clickCommandBarAction(t, reader, "Mark as junk") },
+		},
+		"well-known delete": {
+			setup: func(t *testing.T) (*popoutHarness, *fakePopoutWindow, string) {
+				h, w := popInbox(t)
+				h.provider.MoveFn = func(domainshared.MessageID) (domainshared.MessageID, error) { return domainshared.MessageID{}, errDown }
+				return h, w, mailErrorMessage(errDown)
+			},
+			run: func(t *testing.T, _ *popoutHarness, reader *ui.Tester) { clickCommandBarAction(t, reader, "Delete") },
+		},
+		"move": {
+			setup: func(t *testing.T) (*popoutHarness, *fakePopoutWindow, string) {
+				h, w := popInbox(t)
+				h.provider.MoveFn = func(domainshared.MessageID) (domainshared.MessageID, error) { return domainshared.MessageID{}, errDown }
+				return h, w, mailErrorMessage(errDown)
+			},
+			run: func(t *testing.T, _ *popoutHarness, reader *ui.Tester) {
+				clickCommandBarAction(t, reader, "Move to…")
+				click(t, reader, "Move")
+			},
+		},
+		"copy": {
+			setup: func(t *testing.T) (*popoutHarness, *fakePopoutWindow, string) {
+				h, w := popInbox(t)
+				h.provider.CopyFn = func(domainshared.MessageID) (domainshared.MessageID, error) { return domainshared.MessageID{}, errDown }
+				return h, w, mailErrorMessage(errDown)
+			},
+			run: func(t *testing.T, _ *popoutHarness, reader *ui.Tester) {
+				clickCommandBarAction(t, reader, "Copy to…")
+				click(t, reader, "Copy")
+			},
+		},
+		"permanent delete": {
+			setup: func(t *testing.T) (*popoutHarness, *fakePopoutWindow, string) {
+				h := twoDeletedMessages(t)
+				h.provider.PermanentDeleteFn = func() error { return errDown }
+				return h, h.host.only(), permanentDeleteFailureMessage(errDown)
+			},
+			run: func(t *testing.T, _ *popoutHarness, reader *ui.Tester) {
+				clickCommandBarAction(t, reader, permanentDeleteLabel)
+				click(t, reader, permanentDeleteLabel)
+			},
+		},
+		"categories": {
+			setup: func(t *testing.T) (*popoutHarness, *fakePopoutWindow, string) {
+				h, w := popInbox(t)
+				h.provider.SetCategoriesFn = func([]domainmail.CategoryName) ([]domainmail.CategoryName, error) { return nil, errDown }
+				return h, w, categoriesFailureMessage(errDown)
+			},
+			run: func(t *testing.T, _ *popoutHarness, reader *ui.Tester) {
+				clickCommandBarAction(t, reader, "Categories…")
+				click(t, reader, "Clear all")
+				click(t, reader, "Apply")
+			},
+		},
+		"classification": {
+			setup: func(t *testing.T) (*popoutHarness, *fakePopoutWindow, string) {
+				h, w := popInbox(t, domainaccount.MailActionSetInferenceClassification)
+				h.provider.SetClassificationFn = func(domainmail.InferenceClassification) (domainmail.InferenceClassification, error) {
+					return 0, errDown
+				}
+				return h, w, classificationFailureMessage("Other", errDown)
+			},
+			run: func(t *testing.T, _ *popoutHarness, reader *ui.Tester) { clickCommandBarAction(t, reader, "Move to Other") },
+		},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			h, w, want := tc.setup(t)
+			reader := w.tester()
+			tc.run(t, h, reader)
+			waitMailUntil(t, h.tt, func() bool {
+				reader.Frame()
+				return !h.view.messageUpdateActive && roleOf(reader, ui.RoleAlert, want)
+			}, "the failure in the reader window")
+			h.tt.Frame()
+			if h.tt.HasText(want) || h.view.pendingToast != nil {
+				t.Errorf("the reader's failure reached the main window; texts=%q", h.tt.Texts())
+			}
+
+			w.userClose()
+			h.tt.Frame()
+			for _, st := range h.view.writeStatuses() {
+				if st.message != "" {
+					t.Errorf("closing the reader left status %q behind", st.message)
+				}
+			}
+		})
+	}
+}
+
+func TestReaderWindowWriteFailuresStayOutOfMailAfterHiddenReturnOrClose(t *testing.T) {
+	errDown := appshared.ErrServiceUnavailable
+	wantFlag := followUpFlagFailureMessage(domainmail.FollowUpFlagged, errDown)
+
+	t.Run("hidden then return with reader still open", func(t *testing.T) {
+		h := newHideHarness(t, 0)
+		h.provider.SetFlagFn = func(domainmail.FollowUpFlagStatus) (domainmail.FollowUpFlagStatus, error) { return 0, errDown }
+		_, reader := h.readerWindow(t)
+		h.hide()
+
+		clickCommandBarAction(t, reader, "Flag")
+		waitMailUntil(t, h.tt, func() bool {
+			reader.Frame()
+			return !h.view.messageUpdateActive && roleOf(reader, ui.RoleAlert, wantFlag)
+		}, "the failure in the reader while hidden")
+
+		// The return itself keeps the notice in the pop-out reader without
+		// queuing a main-window toast; the sync Show starts clears it once done.
+		h.view.Show("")
+		if h.view.flagFeedback.announced || h.view.pendingToast != nil {
+			t.Errorf("returning to Mail turned the reader's failure into a main toast: %+v", h.view.flagFeedback)
+		}
+		reader.Frame()
+		if !roleOf(reader, ui.RoleAlert, wantFlag) {
+			t.Error("returning to Mail removed the failure from the open reader")
+		}
+		h.shown.Set(true)
+		h.tt.Frame()
+		if h.tt.HasText(wantFlag) {
+			t.Errorf("returning to Mail showed the reader's failure in Mail; texts=%q", h.tt.Texts())
+		}
+	})
+
+	t.Run("hidden then reader closed before return", func(t *testing.T) {
+		h := newHideHarness(t, 0)
+		h.provider.SetFlagFn = func(domainmail.FollowUpFlagStatus) (domainmail.FollowUpFlagStatus, error) { return 0, errDown }
+		win, reader := h.readerWindow(t)
+		h.hide()
+
+		clickCommandBarAction(t, reader, "Flag")
+		waitMailUntil(t, h.tt, func() bool {
+			reader.Frame()
+			return !h.view.messageUpdateActive && roleOf(reader, ui.RoleAlert, wantFlag)
+		}, "the failure in the reader while hidden")
+
+		win.userClose()
+		h.show()
+		if h.tt.HasText(wantFlag) || h.view.flagFeedback.message != "" {
+			t.Errorf("closing the reader before returning to Mail still leaked the failure; texts=%q", h.tt.Texts())
+		}
+	})
+
+	t.Run("reader closed mid-flight drops late failure", func(t *testing.T) {
+		h := newPopoutHarness(t)
+		gate := make(chan struct{})
+		started := make(chan struct{}, 1)
+		h.provider.MoveFn = func(domainshared.MessageID) (domainshared.MessageID, error) {
+			started <- struct{}{}
+			<-gate
+			return domainshared.MessageID{}, errDown
+		}
+		win := poppedReader(t, h)
+		clickCommandBarAction(t, win.tester(), "Delete")
+		<-started
+		win.userClose()
+		close(gate)
+		waitMailUntil(t, h.tt, func() bool { return !h.view.messageUpdateActive }, "the failed write to finish")
+		h.tt.Frame()
+		if h.tt.HasText(mailErrorMessage(errDown)) || h.view.wellKnownFeedback.message != "" || h.view.pendingToast != nil {
+			t.Errorf("a late failure from a closed reader appeared in Mail; feedback=%+v texts=%q", h.view.wellKnownFeedback, h.tt.Texts())
+		}
+	})
+}
+
+func TestStandaloneAttachmentViewerRoutesAndDropsSaveFailures(t *testing.T) {
+	errDown := errors.New("synthetic viewer save failure")
+	const want = "Could not choose a save location for the attachment."
+	for _, closeMidSave := range []bool{false, true} {
+		name := "stays in standalone viewer"
+		if closeMidSave {
+			name = "dropped when standalone viewer closes mid-save"
+		}
+		t.Run(name, func(t *testing.T) {
+			p := newOpenAttachment(t)
+			h := p.h
+			p.files.saveErr = errDown
+			openViewerOn(t, h.tt, "report.pdf")
+			click(t, h.tt, popOutLabel)
+			viewerWin := h.host.only()
+			vt := viewerWin.tester()
+			click(t, vt, "Save as…")
+			if closeMidSave {
+				viewerWin.userClose()
+			}
+			close(p.gate)
+			waitMailUntil(t, h.tt, h.view.CanNavigateAway, "the viewer save to finish")
+			h.tt.Frame()
+			if h.tt.HasText(want) {
+				t.Error("the standalone viewer's failure appeared in the main window")
+			}
+			if closeMidSave {
+				if h.view.mainReader.detail.failure != (readerFailure{}) {
+					t.Errorf("closing the standalone viewer mid-save kept failure %+v", h.view.mainReader.detail.failure)
+				}
+				return
+			}
+			vt.Frame()
+			if !roleOf(vt, ui.RoleAlert, want) {
+				t.Errorf("the standalone viewer did not show %q; texts=%q", want, vt.Texts())
+			}
+		})
+	}
+}
+
+func TestPopoutReaderShowsFailedEditDraftInline(t *testing.T) {
+	for _, closeMidLoad := range []bool{false, true} {
+		name := "stays in pop-out reader"
+		if closeMidLoad {
+			name = "dropped when reader closes mid-load"
+		}
+		t.Run(name, func(t *testing.T) {
+			h := newPopoutHarness(t)
+			seedDraftMessage(h.mailTestHarness, "d1", "Synthetic draft", domainshared.Some(true))
+			gate := make(chan struct{})
+			started := make(chan struct{}, 1)
+			h.provider.LoadDraftFn = func(domainshared.MessageID) (domainmail.VersionedServerDraft, error) {
+				started <- struct{}{}
+				<-gate
+				return domainmail.VersionedServerDraft{}, appmail.ErrDraftNotEditable
+			}
+			h.view.commit(h.view.Refresh)
+			waitMailUntil(t, h.tt, func() bool { return !h.view.syncTaskActive }, "drafts sync")
+			openDraftFromDrafts(t, h.mailTestHarness, h.tt, "Synthetic draft")
+			click(t, h.tt, popOutLabel)
+			win := h.host.only()
+			reader := win.tester()
+			click(t, reader, "Edit draft")
+			<-started
+			if closeMidLoad {
+				win.userClose()
+			}
+			close(gate)
+			waitMailUntil(t, h.tt, func() bool { return !h.view.draftBusy }, "draft load to finish")
+			want := draftLoadMessage(appmail.ErrDraftNotEditable)
+			h.tt.Frame()
+			if h.tt.HasText(want) || h.view.draftNotice.visible() {
+				t.Errorf("failed Edit draft leaked to main draftNotice=%+v texts=%q", h.view.draftNotice, h.tt.Texts())
+			}
+			if closeMidLoad {
+				return
+			}
+			reader.Frame()
+			if !roleOf(reader, ui.RoleAlert, want) {
+				t.Errorf("pop-out reader did not show %q inline; texts=%q", want, reader.Texts())
+			}
+		})
 	}
 }

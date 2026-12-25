@@ -177,7 +177,7 @@ export mailComposerBcc = frame : mailComposerInline {
 }
 
 export composeWindow = frame : shell.windowShell {
-  doc: "The same composer popped out into its own window. The title bar keeps only the caption controls; the composer header names the window, so the title is not repeated.",
+  doc: "The title bar shows the caption controls and the composer header names the window. Closing from the caption returns an unsaved message to Mail.",
   meta: {code: "internal/ui/mail/composer.go"},
   left: 1840px,
   top: 1300px,

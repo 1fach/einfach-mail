@@ -6,7 +6,9 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"einfach-mail/internal/application/applicationtest"
+	domainaccount "einfach-mail/internal/domain/account"
 	domainmail "einfach-mail/internal/domain/mail"
+	domainshared "einfach-mail/internal/domain/shared"
 )
 
 // unsaved reads what the sign-out confirmation reads, outside any binding.
@@ -137,6 +139,43 @@ func TestUnsavedInputFollowsTypingInABinding(t *testing.T) {
 	tt.Frame()
 	if !tt.HasText("unsaved-input-shown") {
 		t.Errorf("typing did not reach the binding: %q", tt.Texts())
+	}
+}
+
+func TestUnsavedInputFollowsFromChangeInABinding(t *testing.T) {
+	h := newMailTestHarness(t, popoutCapabilitiesWith(domainaccount.MailActionSendFromAlias), "alias@example.test")
+	h.restartView(h.workflow)
+	msg := makeTestMessage(h.inboxRef, "r1", "Alice", "alice@example.test", "Original Topic", "Preview", h.now.Add(-1),
+		domainmail.ReadStateRead, domainshared.None[domainmail.FollowUpFlagStatus]())
+	h.cache.SeedMessage(msg, domainshared.Some(domainmail.NewMessageBody(domainmail.BodyTypeText, "Hello")))
+	tt := newTester(t, func() {
+		h.renderShell()
+		ui.Text(func() string {
+			h.view.Follow()
+			if h.view.HasUnsavedComposer() {
+				return "unsaved-input-shown"
+			}
+			return "unsaved-input-hidden"
+		})
+	}, 1280, 800)
+	t.Cleanup(h.view.Close)
+	h.waitSynced(t, tt)
+	waitMailUntil(t, tt, func() bool { return h.view.signatureLoaded }, "signature loaded")
+
+	openComposer(t, h, tt, "New mail", composerNewMessage)
+	if !tt.HasText("unsaved-input-hidden") {
+		t.Fatalf("an untouched composer shows input as unsaved: %q", tt.Texts())
+	}
+	defaultSender := h.view.composer.fromChoice.Peek()
+	h.view.composer.fromChoice.Set("alias@example.test")
+	tt.Frame()
+	if !tt.HasText("unsaved-input-shown") {
+		t.Errorf("changing From did not recompute the binding: %q", tt.Texts())
+	}
+	h.view.composer.fromChoice.Set(defaultSender)
+	tt.Frame()
+	if !tt.HasText("unsaved-input-hidden") {
+		t.Errorf("restoring default From did not recompute the binding: %q", tt.Texts())
 	}
 }
 

@@ -467,15 +467,19 @@ func (v *View) buildOpenedMessageHeader(pane *readerPane, opened appmail.OpenedM
 	ui.Column().Key("mail-opened-header").Style(s.Gap(readerHeaderGap)).Children(func() {
 		v.buildReaderSubjectRow(pane, msg)
 		v.buildReaderSenderRow(pane, opened, clock)
-		v.buildWriteStatusBar("message-read-state-feedback", msgID, func() messageWriteStatus { return v.readStateFeedback })
-		v.buildWriteStatusBar("message-follow-up-flag-feedback", msgID, func() messageWriteStatus { return v.flagFeedback })
-		v.buildWriteStatusBar("message-classification-feedback", msgID, func() messageWriteStatus { return v.classificationFeedback })
-		v.buildWriteStatusBar("message-categories-feedback", msgID, func() messageWriteStatus { return v.categoryFeedback })
-		v.buildWriteStatusBar("message-junk-status-feedback", msgID, func() messageWriteStatus { return v.junkFeedback })
-		v.buildWriteStatusBar("message-copy-feedback", msgID, func() messageWriteStatus { return v.copyFeedback })
-		v.buildWriteStatusBar("message-move-feedback", msgID, func() messageWriteStatus { return v.moveFeedback })
-		v.buildWriteStatusBar("message-well-known-feedback", msgID, func() messageWriteStatus { return v.wellKnownFeedback })
-		v.buildWriteStatusBar("message-permanent-delete-feedback", msgID, func() messageWriteStatus { return v.permanentFeedback })
+		v.buildWriteStatusBar(pane, "message-read-state-feedback", msgID, func() messageWriteStatus { return v.readStateFeedback })
+		v.buildWriteStatusBar(pane, "message-follow-up-flag-feedback", msgID, func() messageWriteStatus { return v.flagFeedback })
+		v.buildWriteStatusBar(pane, "message-classification-feedback", msgID, func() messageWriteStatus { return v.classificationFeedback })
+		v.buildWriteStatusBar(pane, "message-categories-feedback", msgID, func() messageWriteStatus { return v.categoryFeedback })
+		v.buildWriteStatusBar(pane, "message-junk-status-feedback", msgID, func() messageWriteStatus { return v.junkFeedback })
+		v.buildWriteStatusBar(pane, "message-copy-feedback", msgID, func() messageWriteStatus { return v.copyFeedback })
+		v.buildWriteStatusBar(pane, "message-move-feedback", msgID, func() messageWriteStatus { return v.moveFeedback })
+		v.buildWriteStatusBar(pane, "message-well-known-feedback", msgID, func() messageWriteStatus { return v.wellKnownFeedback })
+		v.buildWriteStatusBar(pane, "message-permanent-delete-feedback", msgID, func() messageWriteStatus { return v.permanentFeedback })
+		// The viewer's overlay covers the header, so it shows the notice itself.
+		v.failureNotice(pane, "message-failure", func(failure readerFailure) bool {
+			return failure.viewer == nil && (!pane.viewer.open() || pane.viewer.window != nil)
+		})
 		v.notice(v.writeRecoveryNotice)
 		v.notice(v.permanentDeleteNotice)
 		v.notice(v.folderReconciliationNotice)
@@ -553,10 +557,10 @@ func (v *View) buildReaderSenderRow(pane *readerPane, opened appmail.OpenedMessa
 }
 
 // buildWriteStatusBar leaves out what a toast says.
-func (v *View) buildWriteStatusBar(id string, msgID domainshared.MessageID, status func() messageWriteStatus) {
+func (v *View) buildWriteStatusBar(pane *readerPane, id string, msgID domainshared.MessageID, status func() messageWriteStatus) {
 	v.notice(func() (components.InfoBarSpec, bool) {
 		st := status()
-		if st.kind == writeIdle || st.announced || st.messageID != msgID || st.message == "" {
+		if st.kind == writeIdle || st.announced || st.messageID != msgID || st.message == "" || (st.reader != nil && st.reader != pane) {
 			return components.InfoBarSpec{}, false
 		}
 		tone := theme.ToneInfo
@@ -1053,6 +1057,7 @@ func (v *View) toggleSelectedReadState(pane *readerPane) {
 					allowPerm: errors.Is(err, appshared.ErrAccessDenied),
 					persist:   persistentFailure(err),
 				}
+				keepWriteInWindow(&v.readStateFeedback, pane)
 				return
 			}
 			v.patchCachedReadState(msgID, outcome.State)
@@ -1119,6 +1124,7 @@ func (v *View) updateSelectedFollowUpFlag(pane *readerPane, requested domainmail
 					allowPerm: errors.Is(err, appshared.ErrAccessDenied),
 					persist:   persistentFailure(err),
 				}
+				keepWriteInWindow(&v.flagFeedback, pane)
 				return
 			}
 			v.patchCachedFollowUpFlag(msgID, outcome.Status)
@@ -1193,6 +1199,7 @@ func (v *View) updateSelectedJunkStatus(pane *readerPane, requested domainmail.J
 					allowPerm: errors.Is(err, appshared.ErrAccessDenied),
 					persist:   persistentFailure(err),
 				}
+				keepWriteInWindow(&v.junkFeedback, pane)
 				return
 			}
 			if outcome.Cache == appmail.ConfirmedNeedsSync {
@@ -1262,6 +1269,7 @@ func (v *View) startWellKnownMove(pane *readerPane, kind domainmail.FolderKind) 
 					persist:    persistentFailure(err),
 					actionKind: actionKind,
 				}
+				keepWriteInWindow(&v.wellKnownFeedback, pane)
 				return
 			}
 			if outcome.Cache == appmail.ConfirmedNeedsSync {
@@ -1317,7 +1325,7 @@ func (v *View) messagePickerDestinations() []folderDestination {
 	return v.moveDestinations()
 }
 
-func (v *View) submitMessagePicker() {
+func (v *View) submitMessagePicker(pane *readerPane) {
 	dests, picker := v.messagePickerDestinations(), v.messagePicker
 	if !picker.open || picker.selectedIdx < 0 || picker.selectedIdx >= len(dests) {
 		return
@@ -1325,9 +1333,9 @@ func (v *View) submitMessagePicker() {
 	v.messagePicker.open = false
 	chosen := dests[picker.selectedIdx]
 	if picker.isCopy {
-		v.executeMessageCopy(picker.source, picker.messageID, chosen)
+		v.executeMessageCopy(pane, picker.source, picker.messageID, chosen)
 	} else {
-		v.executeMessageMove(picker.source, picker.messageID, chosen)
+		v.executeMessageMove(pane, picker.source, picker.messageID, chosen)
 	}
 }
 
@@ -1362,12 +1370,13 @@ func (v *View) buildMessagePickerModal(pane *readerPane) {
 					i := v.messagePicker.selectedIdx
 					return i < 0 || i >= len(v.messagePickerDestinations())
 				})).
-				OnClick(v.act(v.submitMessagePicker))
+				OnClick(v.act(func() { v.submitMessagePicker(pane) }))
 		})
 	})
 }
 
 func (v *View) executeMessageMove(
+	pane *readerPane,
 	source domainmail.FolderReference,
 	msgID domainshared.MessageID,
 	dest folderDestination,
@@ -1408,6 +1417,7 @@ func (v *View) executeMessageMove(
 					allowPerm: errors.Is(err, appshared.ErrAccessDenied),
 					persist:   persistentFailure(err),
 				}
+				keepWriteInWindow(&v.moveFeedback, pane)
 				return
 			}
 			if outcome == appmail.ConfirmedNeedsSync {
@@ -1423,6 +1433,7 @@ func (v *View) executeMessageMove(
 }
 
 func (v *View) executeMessageCopy(
+	pane *readerPane,
 	source domainmail.FolderReference,
 	msgID domainshared.MessageID,
 	dest folderDestination,
@@ -1459,6 +1470,7 @@ func (v *View) executeMessageCopy(
 					allowPerm: errors.Is(err, appshared.ErrAccessDenied),
 					persist:   persistentFailure(err),
 				}
+				keepWriteInWindow(&v.copyFeedback, pane)
 				return
 			}
 			if outcome == appmail.ConfirmedNeedsSync {

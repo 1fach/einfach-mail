@@ -388,6 +388,38 @@ func TestAlwaysMoveReportsAMovedMessageWhenTheRuleFails(t *testing.T) {
 	}
 }
 
+func TestAFailedSenderRuleStaysInTheReaderThatMovedTheMessage(t *testing.T) {
+	for _, mode := range []string{"Mail showing", "Mail hidden"} {
+		t.Run(mode, func(t *testing.T) {
+			h := newClassificationHarness(t, fullCaps())
+			host := &fakePopoutHost{t: t}
+			h.view.commit(func() { h.view.opts.PopoutHost = host })
+			h.provider.SetSenderOverrideFn = func(domainmail.SenderClassificationOverride) (domainmail.InferenceClassification, error) {
+				return 0, appmail.ErrSenderClassificationOutcomeUnknown
+			}
+			h.open(t, focusedRow, "message-f1")
+			click(t, h.tt, "Pop out")
+			reader := host.only().tester()
+			h.open(t, unlabeledRow, "message-u1")
+			if mode == "Mail hidden" {
+				h.view.Hide()
+			}
+			clickCommandBarAction(t, reader, "Always move to Other")
+			const want = "Moved to Other, but the rule for future messages may not have been saved."
+			waitMailUntil(t, reader, func() bool { return roleOf(reader, ui.RoleAlert, want) }, "the reader's rule outcome")
+			if mode == "Mail hidden" {
+				h.view.Show("")
+			}
+			waitMailUntil(t, h.tt, func() bool {
+				return h.tt.HasText("Body for message-u1")
+			}, "the main reader's message")
+			if h.tt.HasText(want) {
+				t.Fatal("the rule outcome also appeared in the main window")
+			}
+		})
+	}
+}
+
 func TestAMessageWriteFailureShowsAPermissionReviewOnAccessDenied(t *testing.T) {
 	h := newClassificationHarness(t, fullCaps().WithWritePermissionReview())
 	h.provider.SetClassificationFn = func(domainmail.InferenceClassification) (domainmail.InferenceClassification, error) {

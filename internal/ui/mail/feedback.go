@@ -25,6 +25,41 @@ func (v *View) notify(spec components.StatusToastSpec) {
 	v.pendingToast = &spec
 }
 
+// failedIn reports an action that failed in pane. A window of its own shows the
+// failure in its own inline notice, whether Mail is hidden or not, because the
+// toast host is the main window's. The main window keeps its toast. A window
+// that has closed has nobody to tell.
+func (v *View) failedIn(pane *readerPane, message string) {
+	if pane.closed {
+		return
+	}
+	if pane.isPopout {
+		pane.detail.failure = readerFailure{message: message}
+		return
+	}
+	v.notify(components.StatusToastSpec{Kind: components.StatusError, Message: message})
+}
+
+// keepWriteInWindow keeps a pop-out reader window's failed write in that
+// window's inline notice, and drops a late failure whose window has closed.
+func keepWriteInWindow(dst *messageWriteStatus, pane *readerPane) {
+	if pane == nil {
+		return
+	}
+	if pane.closed {
+		*dst = messageWriteStatus{}
+	} else if pane.isPopout {
+		dst.reader = pane
+	}
+}
+
+func (v *View) writeStatuses() []*messageWriteStatus {
+	return []*messageWriteStatus{
+		&v.readStateFeedback, &v.flagFeedback, &v.classificationFeedback, &v.categoryFeedback,
+		&v.junkFeedback, &v.moveFeedback, &v.copyFeedback, &v.wellKnownFeedback, &v.permanentFeedback,
+	}
+}
+
 func (v *View) notifyMoved(label string, dest domainmail.FolderReference) {
 	v.notify(components.StatusToastSpec{
 		Kind:        components.StatusSuccess,
@@ -62,10 +97,7 @@ func (v *View) announceFeedback() {
 	if v.hidden {
 		return
 	}
-	for _, st := range []*messageWriteStatus{
-		&v.readStateFeedback, &v.flagFeedback, &v.classificationFeedback, &v.categoryFeedback,
-		&v.junkFeedback, &v.moveFeedback, &v.copyFeedback, &v.wellKnownFeedback, &v.permanentFeedback,
-	} {
+	for _, st := range v.writeStatuses() {
 		v.announceWrite(st)
 	}
 	v.announceFolderFeedback()
@@ -74,7 +106,7 @@ func (v *View) announceFeedback() {
 }
 
 func (v *View) announceWrite(st *messageWriteStatus) {
-	if st.announced || st.message == "" {
+	if st.announced || st.message == "" || st.reader != nil {
 		return
 	}
 	kind := components.StatusSuccess

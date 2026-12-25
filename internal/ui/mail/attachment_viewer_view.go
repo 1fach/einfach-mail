@@ -97,7 +97,7 @@ func (v *View) buildAttachmentViewer(pane *readerPane, titleBar func(), windowSh
 			TitleBar:  titleBar,
 			Shortcuts: append(v.viewerShortcuts(pane), windowShortcuts...),
 			Content: func(panel components.ModalPanel) {
-				v.buildViewerContent(pane, panel.DragFrom, func() { v.buildOverlayButtons(pane) })
+				v.buildViewerContent(pane, false, panel.DragFrom, func() { v.buildOverlayButtons(pane) })
 			},
 		})
 	})
@@ -116,7 +116,7 @@ func (v *View) buildViewerWindow(controls PopoutWindowControls, pane *readerPane
 	ui.Column().Key("attachment-viewer-window").Style(paneStyle, s.Background(theme.Of().Card)).Children(func() {
 		components.TitleBar(popoutTitleBar("attachment-viewer-title-bar", controls))
 		v.show(pane.viewer.open, func() {
-			v.buildViewerContent(pane, nil, func() {
+			v.buildViewerContent(pane, true, nil, func() {
 				viewerWindowAction("attachment-viewer-dock", dockBackLabel, icons.DockIn, v.actIn(pane, v.dockViewer(pane)), live(v, func() bool { return v.dockHidden(pane) }))
 			})
 		})
@@ -130,12 +130,17 @@ type viewerBodyKey struct {
 
 // buildViewerContent's windowButtons end the header: what moves or closes the
 // viewer where it shows.
-func (v *View) buildViewerContent(pane *readerPane, drag func(ui.Element), windowButtons func()) {
+func (v *View) buildViewerContent(pane *readerPane, standalone bool, drag func(ui.Element), windowButtons func()) {
 	ui.Column().Key("attachment-viewer-content").
 		Style(s.Grow(1), s.Basis(0), s.MinHeight(0), s.Width(s.Fill)).
 		Children(func() {
 			v.buildViewerHeader(pane, drag, windowButtons)
-			v.signInNotice(pane, "attachment-viewer-signin", func() bool { return true })
+			v.failureNotice(pane, "attachment-viewer-failure", func(failure readerFailure) bool {
+				if !standalone {
+					return failure.viewer == nil
+				}
+				return failure.viewer != nil && pane.viewer.window == failure.viewer
+			})
 			ui.Column().Key("attachment-viewer-body").
 				Style(s.Grow(1), s.Basis(0), s.MinHeight(0), s.Width(s.Fill), s.Background(theme.Of().Muted)).
 				Children(func() {
