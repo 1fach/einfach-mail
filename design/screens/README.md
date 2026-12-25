@@ -16,6 +16,13 @@ a screen of its own.
   right-click menu) and `mailComposerEmpty` (an empty new message, so no
   draft note and Save draft enabled). `mailComposerInline` is the writing
   state.
+  `mailComposerReply` and `mailComposerReplyAll` are the same composer for a
+  reply: who it goes to, the original subject, and one quiet line above the
+  footer where the original will go. The original itself is not shown.
+  `mailComposerReplyLong` says only its start is added, and
+  `mailComposerReplyUnreadable` is a send stopped because the original could
+  not be read. `mailCloseConfirm` is the question before the window closes
+  over a message that is not saved.
   `mailLinkHover` (a body link's destination previewed in a frosted pill at
   the pane's bottom-left) and `mailLinksOpen` (the `Links` popover open after
   a click, with a long URL's row hovered and no status pill) and
@@ -64,7 +71,9 @@ a screen of its own.
   typed), `settingsPermissionReview` (Review pressed), the Permissions card
   while waiting (`permissionStepWaiting`) and after a failed review
   (`permissionStepFailed`), the signature near the limit, saved and too
-  long, and `settingsSignOutConfirm` (Sign out asks first).
+  long, and `settingsSignOutConfirm` (Sign out asks first), with
+  `settingsSignOutConfirmUnsaved` adding that the message being written is
+  closed.
 - `settings-account-problems.elyx`: `settingsSignInExpired`,
   `settingsSignInUnverified` (no Remove), `settingsRemovingSignIn`,
   `settingsConnecting` (with Cancel), `settingsConnectionFailed`,

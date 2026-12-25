@@ -1,7 +1,10 @@
 import "design/tokens/colors.elyx" as palette
 import "design/blocks/window-shell.elyx" as shell
+import "design/tokens/lengths.elyx" as metrics
 import "design/components/titlebar.elyx" as chrome
+import "design/tokens/typography.elyx" as typo
 import "design/blocks/sidebar.elyx" as sidebars
+import "design/components/controls.elyx" as controls
 import "design/blocks/message-list.elyx" as lists
 import "design/components/message-row.elyx" as rows
 import "design/blocks/reading-pane.elyx" as readers
@@ -10,6 +13,8 @@ import "design/components/context-menu.elyx" as menus
 import "design/components/link-preview.elyx" as links
 import "design/assets/icons/sidebar-expand.svg" as expandGlyph
 import "design/assets/icons/dock-in.svg" as dockGlyph
+import "design/blocks/account-settings.elyx" as accountCards
+import "internal/ui/icons/assets/x-circle.svg" as errorGlyph
 
 export mailWorkspace = frame : shell.windowShell {
   doc: "Mail with Inbox selected and a message open in its text-only default.",
@@ -706,4 +711,264 @@ export mailComposerEmpty = frame : mailComposerInline {
   }
 
   toCaret = frame : composers.textCaret {}
+}
+
+export mailComposerReply = frame : mailComposerInline {
+  doc: "Reply to one message, written in the reading pane's slot like a new one.",
+  left: 3680px,
+  top: 7700px,
+
+  body {
+    composer {
+      overrides: [insert(quoteNote, after = composers.composerPane.editor)],
+
+      composerHeader {
+        composerTitle {
+          contents: "Reply"
+        }
+
+        windowAction {
+          doc: .nil
+        }
+      }
+
+      recipientsField {
+        overrides: [
+          insert(
+            replyTarget,
+            after = composers.composerPane.recipientsField.toLabel
+          )
+        ],
+
+        marcusRecipient {
+          display: .none
+        }
+
+        elenaRecipient {
+          display: .none
+        }
+      }
+
+      subjectField {
+        subjectValue {
+          doc: "The original subject. It cannot be changed, and Re: is added when the reply is sent.",
+          font-style: "Regular"
+        }
+      }
+
+      editor {
+        height: 573px,
+
+        asksLead {
+          display: .none
+        }
+
+        asks {
+          display: .none
+        }
+
+        quoted {
+          display: .none
+        }
+      }
+
+      ccField {
+        display: .none
+      }
+
+      attachments {
+        display: .none
+      }
+
+      composerFooter {
+        footerLead {
+          draftStatus {
+            display: .none
+          }
+
+          formatToggle {
+            doc: .nil
+          }
+        }
+
+        footerActions {
+          saveDraftButton {
+            display: .none,
+            doc: .nil
+          }
+        }
+      }
+    }
+  }
+
+  replyTarget = text {
+    fill: palette.colors.text-subtle,
+    contents: "The sender, or the Reply-To address if one is set.",
+    font-size: 13
+  }
+
+  quoteNote = frame {
+    doc: "Only Reply and Reply all have this line. It sits where the original will go.",
+    width: 100%,
+    layout: {stack: {align-items: .center}},
+    padding: [metrics.lengths.space-2, metrics.lengths.space-6],
+    children: quoteNoteText,
+
+    quoteNoteText = text {
+      fill: palette.colors.text-subtle,
+      contents: "The original is added below your text.",
+      font-size: 13
+    }
+  }
+}
+
+export mailComposerReplyAll = frame : mailComposerReply {
+  doc: "Reply all. It goes to the sender and to everyone else on the original except you. The rows cannot be changed.",
+  left: 0px,
+  top: 9000px,
+
+  body {
+    composer {
+      composerHeader {
+        composerTitle {
+          contents: "Reply all"
+        }
+      }
+
+      ccField {
+        display: .visible,
+
+        ccLead {
+          overrides: [
+            insert(
+              replyAllCc,
+              after = composers.composerPane.ccField.ccLead.ccLabel
+            )
+          ],
+
+          samiraRecipient {
+            display: .none
+          }
+        }
+
+        bccButton {
+          display: .none,
+          doc: .nil
+        }
+      }
+
+      recipientsField {
+        replyTarget {
+          fill[0].color: palette.colors.text-primary,
+          contents: "Marcus Chen, Elena Rostova",
+          font-size: typo.typeScale.body,
+          doc: .nil
+        }
+      }
+
+      editor {
+        height: 529px
+      }
+    }
+  }
+
+  replyAllCc = text {
+    fill: palette.colors.text-primary,
+    contents: "Samira Patel",
+    font-size: typo.typeScale.body
+  }
+}
+
+export mailComposerReplyLong = frame : mailComposerReply {
+  doc: "The original is too long to add in full. Its start is added and marked as cut.",
+  left: 1840px,
+  top: 9000px,
+
+  body {
+    composer {
+      quoteNote {
+        quoteNoteText {
+          contents: "The original is long. Only its start is added."
+        }
+
+        doc: .nil
+      }
+    }
+  }
+}
+
+export mailComposerReplyUnreadable = frame : mailComposerReply {
+  doc: "Send pressed, but the original could not be read, for example offline. Nothing was sent and the text stays. Send tries again only when pressed.",
+  left: 3680px,
+  top: 9000px,
+
+  body {
+    composer {
+      overrides: [insert(sendNotice, after = mailComposerReply.quoteNote)],
+
+      quoteNote {
+        display: .none
+      }
+    }
+  }
+
+  sendNotice = frame {
+    width: 100%,
+    layout: {stack: {direction: .column}},
+    padding: [metrics.lengths.space-2, metrics.lengths.space-6, 0px],
+    children: sendError,
+
+    sendError = frame : controls.infoBar {
+      doc: "The composer's error notice, in place of the line about the original.",
+      width: 100%,
+      border[0].color: palette.colors.hairline,
+      fill[0].color: palette.colors.danger-soft,
+
+      lead {
+        toneIcon {
+          fill[0].color: palette.colors.danger,
+          contents: errorGlyph
+        }
+
+        message {
+          contents: "The original could not be read. Nothing was sent."
+        }
+      }
+
+      actions {
+        display: .none
+      }
+    }
+  }
+}
+
+export mailCloseConfirm = frame : mailComposerInline {
+  doc: "Closing the window while a message is not saved. Asked only then, and never for a quit at logout or shutdown.",
+  left: 0px,
+  top: 10300px,
+  overrides: [insert(closeOverlay, after = shell.windowShell.body)],
+
+  closeOverlay = frame : accountCards.removeConfirmOverlay {
+    left: 0px,
+    top: 0px,
+    ignore-stack: .true,
+
+    confirm {
+      confirmHeading {
+        contents: "Close Einfach Mail?"
+      }
+
+      confirmBody {
+        contents: "The message you are writing is closed and not saved."
+      }
+
+      confirmButtons {
+        acceptButton {
+          label {
+            contents: "Close"
+          }
+        }
+      }
+    }
+  }
 }
