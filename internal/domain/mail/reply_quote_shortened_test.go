@@ -25,6 +25,9 @@ func TestReplyQuoteShortenedFollowsTheCutOfTheSentBody(t *testing.T) {
 		{"cut by the application", syntheticQuote(t, "short", "").WithCutOriginal(), true},
 		{"text over the budget", syntheticQuote(t, longLines, ""), true},
 		{"text that only the html part cuts", syntheticQuote(t, denseText, ""), true},
+		// The HTML part is the tighter one: its blockquote takes 25 bytes of the budget.
+		{"text that just fits the html part", syntheticQuote(t, strings.Repeat("a", mail.MaxReplyQuoteBytes-25), ""), false},
+		{"text one byte over the html part", syntheticQuote(t, strings.Repeat("a", mail.MaxReplyQuoteBytes-24), ""), true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

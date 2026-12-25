@@ -75,8 +75,10 @@ func TestReplyQuoteStatusIsUnreadableWhenTheCacheCannotGiveTheMessage(t *testing
 		t.Parallel()
 		f := newMailFixture(t).synced(t)
 		f.cacheOriginal(t, domainmail.NewMessageBody(domainmail.BodyTypeText, "text"), domainmail.MessageRecipients{})
-		foreign := domainmail.NewReplySource(applicationtest.FolderRef(applicationtest.AccountID("other"), "inbox"), f.message)
-		if got := f.workflow.LoadReplyQuoteStatus(context.Background(), foreign); got != appmail.ReplyQuoteUnreadable {
+		// A workflow of another account does not read this account's cache.
+		other := appmail.NewMailWorkflow(applicationtest.AccountID("other"), f.provider, f.cache, f.reservations, f.recovery)
+		source := domainmail.NewReplySource(f.inbox, f.message)
+		if got := other.LoadReplyQuoteStatus(context.Background(), source); got != appmail.ReplyQuoteUnreadable {
 			t.Errorf("status = %v, want unreadable", got)
 		}
 	})
