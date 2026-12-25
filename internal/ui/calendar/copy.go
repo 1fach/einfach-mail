@@ -35,7 +35,7 @@ func creationButtonLabel(pending domaincalendar.PendingEventCreation, hasPending
 func creationAction(pending domaincalendar.PendingEventCreation, hasPending bool) (button, title string) {
 	switch {
 	case !hasPending:
-		return newEventLabel, "New calendar event"
+		return newEventLabel, "New event"
 	case pending.IsRejected():
 		return "Clear rejected draft…", "Clear rejected event draft"
 	default:
@@ -136,6 +136,15 @@ func monthDayLabel(date components.Date, isToday bool, events int, inMonth bool)
 
 func fullDateLabel(date components.Date) string {
 	return noonUTC(date).Format("Monday, January 2, 2006")
+}
+
+// agendaHeaderLabel is the name of an agenda day's heading, which spells out the
+// "Today" beside the date.
+func agendaHeaderLabel(date components.Date, isToday bool) string {
+	if isToday {
+		return dateLabel(date) + ", Today"
+	}
+	return dateLabel(date)
 }
 
 // dayHeaderLabel names today so that it does not rely on its highlight.
@@ -385,13 +394,6 @@ func meetingProviderLabel(provider domaincalendar.OnlineMeetingProvider) string 
 	}
 }
 
-func onlineMeetingDetail(event domaincalendar.Occurrence) string {
-	if provider, ok := event.OnlineMeetingProvider().Get(); ok {
-		return "Online meeting: " + meetingProviderLabel(provider)
-	}
-	return "Online meeting"
-}
-
 const (
 	remindersUnavailableNote = "Reminders cannot be set for this account."
 	meetingsUnavailableNote  = "Online meetings cannot be added for this account."
@@ -478,6 +480,11 @@ func (r *responder) outcomeText() (string, theme.Tone) {
 			"Sync your calendar, then answer again.", theme.ToneWarning
 	case responseLoadFailed, responseRefused:
 		return responseErrorText(r.err), theme.ToneError
+	case responseInvalid:
+		if r.commentInvalid() {
+			return "", theme.ToneInfo
+		}
+		return responseValidationText(r.err), theme.ToneError
 	default:
 		return "", theme.ToneInfo
 	}

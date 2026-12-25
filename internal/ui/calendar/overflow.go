@@ -13,8 +13,12 @@ import (
 )
 
 const (
-	allDayListWidth     float32 = 280
+	allDayListWidth     float32 = 260
 	allDayListMaxHeight float32 = 240
+	// menuRowGap, menuRowPadStart and menuRowPadEnd are the design's menu row.
+	menuRowGap      float32 = 10
+	menuRowPadStart float32 = 8
+	menuRowPadEnd   float32 = 10
 )
 
 func (a periodAgenda) hiddenAllDayCount(day dayColumn) int {
@@ -56,6 +60,11 @@ type moreControl struct {
 	// tabStop is nil for a control that is always a tab stop. A month grid's is one
 	// only on the anchor's day.
 	tabStop func() bool
+	// place styles the control where it sits, after the look the all-day row gives.
+	place s.Attr
+	// times adds each event's start to the list, which a day of the month holds
+	// in one list with all-day and timed events.
+	times bool
 }
 
 func (v *View) selectsAmong(events []displayEvent) bool {
@@ -102,6 +111,7 @@ func (v *View) buildMoreControl(more moreControl, p theme.Palette) {
 				s.When(func() bool { return !more.selected() }, s.Hover(s.Background(p.ListHover))),
 			).
 			OnClick(func() { open.Set(!open.Peek()) })
+		control.Style(more.place)
 		if more.tabStop != nil {
 			followTabStop(control, more.tabStop)
 		}
@@ -120,30 +130,35 @@ func (v *View) buildMoreControl(more moreControl, p theme.Palette) {
 			// The panel has its own width, with no minimum from the menu panel.
 			panel.Style(components.GlassPanel(), s.Margin(theme.SpaceXXS, 0, 0, 0), s.MinWidth(0), s.Width(theme.Length(allDayListWidth))).
 				Label(more.listLabel)
-			v.buildAllDayList(more.events, open, p)
+			v.buildAllDayList(more.events, open, more.times, p)
 		})
 	})
 }
 
-func (v *View) buildAllDayList(events func() []displayEvent, open *ui.Signal[bool], p theme.Palette) {
+func (v *View) buildAllDayList(events func() []displayEvent, open *ui.Signal[bool], times bool, p theme.Palette) {
 	ui.ScrollView().Key("all-day-list").Style(s.MaxHeight(theme.Length(allDayListMaxHeight))).Children(func() {
-		ui.Column().Style(s.Gap(theme.SpaceXXS)).Children(func() {
+		ui.Column().Style(s.Gap(1)).Children(func() {
 			ui.ForStore(events, displayEvent.drawn, func(item *ui.Store[displayEvent]) {
-				v.buildAllDayListRow(item, open, p)
+				v.buildAllDayListRow(item, open, times, p)
 			})
 		})
 	})
 }
 
-func (v *View) buildAllDayListRow(item *ui.Store[displayEvent], open *ui.Signal[bool], p theme.Palette) {
+// buildAllDayListRow is a row of a menu: the calendar's dot, the title and, for
+// a list of days with timed events, the start. The wash of the menu's highlight
+// marks the row under the pointer or the keys. The selected one keeps its
+// calendar's outline.
+func (v *View) buildAllDayListRow(item *ui.Store[displayEvent], open *ui.Signal[bool], times bool, p theme.Palette) {
 	key := item.Peek().key
 	look := v.lookOf(key, item.Get, p)
+	look.flat = true
 	ui.ButtonBase().Key("all-day-list-card-"+eventKey(key)).
 		Label(func() string { return eventAccessibleLabel(item.Get()) }).
 		AccessSelected(look.selected).
 		Style(
-			s.Radius(theme.RadiusControl), s.Padding(theme.SpaceXS, theme.SpaceS),
-			s.When(func() bool { return !look.selected() }, s.Hover(s.Background(p.ListHover))),
+			s.MinHeight(theme.Length(theme.MenuRowHeight)), s.Radius(theme.RadiusXS), s.Padding(0, menuRowPadEnd, 0, menuRowPadStart), s.Align(s.Center),
+			s.Hover(s.Background(p.ListActive)), s.Focused(s.Background(p.ListActive)),
 			s.Dynamic(func() s.Attr {
 				if look.selected() {
 					return look.surface()
@@ -156,9 +171,14 @@ func (v *View) buildAllDayListRow(item *ui.Store[displayEvent], open *ui.Signal[
 			v.chooseAllDayEvent(key)
 		}).
 		Children(func() {
-			ui.Row().Style(s.Gap(theme.SpaceS), s.Align(s.Center)).Children(func() {
+			ui.Row().Style(s.Width(s.Fill), s.Gap(menuRowGap), s.Align(s.Center)).Children(func() {
 				buildCalendarDot(look.dotColor)
-				buildChipTitle(look)
+				ui.Text(func() string { return eventSubject(item.Get().event) }).
+					Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.FontSize(theme.Label), s.FontWeight(s.Medium), s.SingleLine(true))
+				if times {
+					ui.Text(func() string { return item.Get().startLabel }).
+						Style(s.NoShrink(true), s.FontSize(theme.Label), s.TextColor(p.TextMuted), s.SingleLine(true))
+				}
 			})
 		})
 }

@@ -95,7 +95,7 @@ func TestComposerSendsTheReminderAndOnlineMeetingTheFormSpecifies(t *testing.T) 
 		"online meeting": {
 			prepare: func(h *harness) {
 				h.waitMeetingSupport(meetingSupportAllowed)
-				h.clickCheckbox("Online meeting")
+				h.clickSwitch("Online meeting")
 			},
 			wantMeeting: domaincalendar.OnlineMeetingOn,
 		},
@@ -155,7 +155,7 @@ func TestComposerSaysWhyOnlineMeetingsAreUnavailable(t *testing.T) {
 			h.click("New event")
 			h.waitMeetingSupport(tc.want)
 			h.waitFor("note", func() bool { return h.tt.HasText(tc.note) })
-			if info := h.mustHave(ui.RoleCheckBox, "Online meeting"); !info.Disabled {
+			if info := h.mustHave(ui.RoleSwitch, "Online meeting"); !info.Disabled {
 				t.Error("the Online meeting box can be changed while meetings are unavailable")
 			}
 			h.cal.composer.subject = "Synthetic planning"
@@ -183,7 +183,7 @@ func TestComposerOffersRemindersAndOnlineMeetingsOnlyWithTheirCapabilities(t *te
 			h.waitSynced()
 			h.click("New event")
 			h.mustHave(ui.RoleDialog, "")
-			if _, found := h.tt.AccessByRole(ui.RoleCheckBox, "Online meeting"); found != tc.wantMeeting {
+			if _, found := h.tt.AccessByRole(ui.RoleSwitch, "Online meeting"); found != tc.wantMeeting {
 				t.Errorf("Online meeting box present = %v, want %v", found, tc.wantMeeting)
 			}
 			if got := h.tt.HasText(reminderDefaultLabel); got != tc.wantPicker {
@@ -219,7 +219,7 @@ func TestPolicyRefusalOfAnOnlineMeetingIsExplainedAndLeavesNothingPending(t *tes
 	h.waitSynced()
 	h.click("New event")
 	h.waitMeetingSupport(meetingSupportAllowed)
-	h.clickCheckbox("Online meeting")
+	h.clickSwitch("Online meeting")
 	h.cal.composer.subject = "Synthetic planning"
 	h.click("Create event")
 	h.waitFor("explained", func() bool { return h.tt.HasText(meetingRefusedCreation) })
@@ -245,7 +245,7 @@ func TestServerThatDeclinesTheOnlineMeetingStillCreatesTheEventAndSaysSo(t *test
 	h.waitSynced()
 	h.click("New event")
 	h.waitMeetingSupport(meetingSupportAllowed)
-	h.clickCheckbox("Online meeting")
+	h.clickSwitch("Online meeting")
 	h.cal.composer.subject = "Synthetic planning"
 	h.click("Create event")
 	h.waitFor("created without the meeting", func() bool { return h.tt.HasText(meetingNotEnabledNote) })
@@ -271,7 +271,7 @@ func TestEditingAReminderAndOnlineMeetingSendsOnlyWhatChanged(t *testing.T) {
 			wantReminder: domaincalendar.ClearReminder(),
 		},
 		"turn the meeting off": {
-			prepare:     func(h *harness) { h.clickCheckbox("Online meeting") },
+			prepare:     func(h *harness) { h.clickSwitch("Online meeting") },
 			wantMeeting: domaincalendar.OnlineMeetingOff,
 		},
 		"rename leaves both alone": {
@@ -339,7 +339,7 @@ func TestEditPolicyRefusalIsExplainedAndTheEventStaysEditable(t *testing.T) {
 	})
 	h.openEditor("Synthetic review")
 	h.waitMeetingSupport(meetingSupportAllowed)
-	h.clickCheckbox("Online meeting")
+	h.clickSwitch("Online meeting")
 	h.click("Save changes")
 	h.waitFor("explained", func() bool { return h.tt.HasText(meetingRefusedUpdate) })
 	if !h.cal.composer.editReady() {
@@ -348,7 +348,7 @@ func TestEditPolicyRefusalIsExplainedAndTheEventStaysEditable(t *testing.T) {
 	if h.cal.writeReadiness != appshared.CalendarWriteReady {
 		t.Fatalf("writeReadiness = %v; a clear refusal needs no account sync", h.cal.writeReadiness)
 	}
-	h.clickCheckbox("Online meeting")
+	h.clickSwitch("Online meeting")
 	h.cal.composer.subject = "Synthetic review (moved)"
 	h.provider.UpdateFn = nil
 	h.click("Save changes")
@@ -363,9 +363,9 @@ func TestEventDetailsShowTheReminderAndOnlineMeeting(t *testing.T) {
 		absent   []string
 	}{
 		"both": {minutes: 15, provider: domaincalendar.OnlineMeetingProviderTeamsForBusiness,
-			want: []string{"Reminder: 15 minutes before", "Online meeting: Microsoft Teams"}},
-		"reminder only": {minutes: 1440, want: []string{"Reminder: 1 day before"}, absent: []string{"Online meeting"}},
-		"neither":       {minutes: noReminder, absent: []string{"Reminder:", "Online meeting"}},
+			want: []string{"15 minutes before", "Online meeting", "Microsoft Teams"}},
+		"reminder only": {minutes: 1440, want: []string{"1 day before"}, absent: []string{"Online meeting"}},
+		"neither":       {minutes: noReminder, absent: []string{"before", "Online meeting"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := newHarness(t, domainaccount.FullCalendarCapabilities(), func(h *harness) {
@@ -429,7 +429,7 @@ func TestComposerFitsTheWindowAtLargeTextSizes(t *testing.T) {
 			h.waitMeetingSupport(meetingSupportAllowed)
 			h.waitFor("hosted note", func() bool { return h.tt.HasText("Hosted on Microsoft Teams.") })
 			for _, name := range []string{"Online meeting", "All day"} {
-				b := h.mustHave(ui.RoleCheckBox, name).Bounds
+				b := h.mustHave(ui.RoleSwitch, name).Bounds
 				// The form scrolls, so at the largest text size the Repeat
 				// controls push a field below the window. It stays reachable.
 				fitsVertically := scale >= 2 || (b.Y >= 0 && b.Y+b.H <= height)
@@ -456,15 +456,15 @@ func TestAllDayCreationOffersAndSendsTheReminderAndOnlineMeeting(t *testing.T) {
 	h.waitSynced()
 	h.click("New event")
 	h.waitMeetingSupport(meetingSupportAllowed)
-	h.clickCheckbox("All day")
+	h.clickSwitch("All day")
 	if !h.cal.composer.allDay {
 		t.Fatal("the All day box did not turn all-day on")
 	}
-	h.mustHave(ui.RoleCheckBox, "Online meeting")
+	h.mustHave(ui.RoleSwitch, "Online meeting")
 	if !h.tt.HasText(reminderDefaultLabel) {
 		t.Fatal("an all-day event does not offer the reminder picker")
 	}
-	h.clickCheckbox("Online meeting")
+	h.clickSwitch("Online meeting")
 	h.cal.composer.reminderChoice = reminderLeadLabel(1440)
 	h.cal.composer.subject = "Synthetic offsite"
 	h.click("Create event")
@@ -502,11 +502,11 @@ func TestAllDayEditOffersAndSendsTheReminderAndOnlineMeeting(t *testing.T) {
 	if !h.cal.composer.allDay {
 		t.Fatal("an all-day event opened with the All day box off")
 	}
-	h.mustHave(ui.RoleCheckBox, "Online meeting")
+	h.mustHave(ui.RoleSwitch, "Online meeting")
 	if !h.tt.HasText(reminderNoneLabel) {
 		t.Fatal("an all-day event does not offer the reminder picker")
 	}
-	h.clickCheckbox("Online meeting")
+	h.clickSwitch("Online meeting")
 	h.cal.composer.reminderChoice = reminderLeadLabel(60)
 	h.click("Save changes")
 	h.waitFor("updated", func() bool { return h.tt.HasText("Event changes were saved to the calendar.") })

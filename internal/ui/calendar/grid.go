@@ -269,6 +269,8 @@ type eventLook struct {
 	selected func() bool
 	colors   func() theme.CalendarColors
 	shadow   s.Color
+	// flat is a month chip, whose selection is the outline alone.
+	flat bool
 }
 
 func (v *View) lookOf(key agendaKey, event func() displayEvent, p theme.Palette) eventLook {
@@ -288,6 +290,14 @@ func (k eventLook) dotColor() s.Color { return k.colors().Dot }
 // and a shadow, so the selection does not rest on color alone.
 func (k eventLook) surface() s.Attr {
 	colors := k.colors()
+	if k.flat {
+		// The outline's width is always there, so the title keeps its place.
+		outline := s.Transparent
+		if k.selected() {
+			outline = colors.Accent
+		}
+		return s.Of(s.Background(colors.Fill), s.BorderWidth(selectedOutline), s.BorderColor(outline))
+	}
 	if k.selected() {
 		return s.Of(
 			s.Background(colors.Fill), s.BorderWidth(selectedOutline), s.BorderColor(colors.Accent),
@@ -315,7 +325,7 @@ func (v *View) eventButton(drawn drawnKey, look eventLook) ui.Element {
 func (v *View) buildEventCard(drawn drawnKey, event func() displayEvent, p theme.Palette) ui.Element {
 	look := v.lookOf(drawn.agendaKey, event, p)
 	return v.eventButton(drawn, look).Children(func() {
-		buildEventStripe(look)
+		buildEventStripe(look, theme.RadiusControl)
 		if drawn.allDay {
 			buildChipTitle(look)
 			return
@@ -376,8 +386,8 @@ func buildEventTitle(look eventLook, size func() float32) ui.Element {
 	return ui.Text(func() string { return eventSubject(look.event().event) }).Style(s.FontSize(size), s.FontWeight(s.Semibold), s.SingleLine(true), s.TextColor(look.textColor))
 }
 
-func buildEventStripe(look eventLook) {
-	ui.Box().Key("event-stripe").Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(0), s.Width(eventStripeWidth), s.Radius(theme.RadiusControl-1, 0, 0, theme.RadiusControl-1), s.Background(func() s.Color { return look.colors().Accent }))
+func buildEventStripe(look eventLook, radius float32) {
+	ui.Box().Key("event-stripe").Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(0), s.Width(eventStripeWidth), s.Radius(radius-1, 0, 0, radius-1), s.Background(func() s.Color { return look.colors().Accent }))
 }
 
 func timeUntilNextMinute(second, nanosecond int) time.Duration {

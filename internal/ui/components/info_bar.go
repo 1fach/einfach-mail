@@ -31,6 +31,9 @@ const (
 	infoBarBorderOpacity float32 = 0.4
 	infoBarActionHeight  float32 = 28
 	infoBarActionPad     float32 = 10
+	// infoBarFlushInset is the room a flush bar keeps at its sides, as a
+	// dialog's rows do.
+	infoBarFlushInset float32 = 24
 )
 
 type InfoBarSpec struct {
@@ -41,6 +44,9 @@ type InfoBarSpec struct {
 	// notice.
 	Icon    *ui.SVG
 	Message string
+	// Flush runs the bar edge to edge as a strip inside a dialog, with no
+	// border and no corners.
+	Flush bool
 	// Alert makes screen readers read the bar at once. Otherwise it is a polite
 	// status.
 	Alert           bool
@@ -77,6 +83,12 @@ func InfoBar(spec func() InfoBarSpec) ui.Element {
 			s.BorderWidth(1), s.Radius(theme.RadiusBanner),
 			s.Background(func() s.Color { return infoBarFill(tone()) }),
 			s.BorderColor(func() s.Color { return theme.Of().StatusColors(tone()).Border.Alpha(infoBarBorderOpacity) }),
+			s.Dynamic(func() s.Attr {
+				if spec().Flush {
+					return s.Of(s.BorderWidth(0), s.Radius(0), s.Padding(theme.SpaceS+2, infoBarFlushInset))
+				}
+				return s.Of()
+			}),
 		)
 	follow(func() ui.AccessRole { return spec().role() }, func(role ui.AccessRole) { bar.Role(role) })
 	return bar.Children(func() {

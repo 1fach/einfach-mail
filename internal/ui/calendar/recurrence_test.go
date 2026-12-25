@@ -392,7 +392,7 @@ func TestSeriesInAnUnmappedZoneKeepsItsScheduleAndSavesOnlyTheTemplate(t *testin
 	if !h.cal.composer.scheduleLocked || !h.tt.HasText(seriesScheduleLockedNote) {
 		t.Fatalf("a series in %q is not locked; note shown %v", customZone, h.tt.HasText(seriesScheduleLockedNote))
 	}
-	for _, hidden := range []string{"Starts", "Ends", "Repeat", "Repeat every", "Repeat on"} {
+	for _, hidden := range []string{"Starts", "Ends", "Repeat", "Every", "On", "Until"} {
 		if slices.Contains(h.tt.Texts(), hidden) {
 			t.Errorf("%q is shown for a series whose schedule is locked", hidden)
 		}
@@ -431,12 +431,12 @@ func TestSeriesInAWindowsZoneEditsItsScheduleInTheMappedZone(t *testing.T) {
 	if composer.scheduleLocked || h.tt.HasText(seriesScheduleLockedNote) {
 		t.Fatalf("a series in %q is locked", windowsZone)
 	}
-	for _, shown := range []string{"Starts", "Ends", "Repeat every"} {
+	for _, shown := range []string{"Starts", "Ends", "Every"} {
 		if !slices.Contains(h.tt.Texts(), shown) {
 			t.Errorf("%q is not shown for an editable series", shown)
 		}
 	}
-	if !h.tt.HasText("Times use Europe/Berlin (" + windowsZone + ").") {
+	if !h.tt.HasText("Europe/Berlin (" + windowsZone + ")") {
 		t.Errorf("the form does not name the series' zone; texts = %v", h.tt.Texts())
 	}
 

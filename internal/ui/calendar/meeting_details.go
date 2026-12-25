@@ -26,9 +26,12 @@ const attendeeAvatarSize = theme.AvatarSmall
 func (v *View) buildMeetingDetails(event domaincalendar.Occurrence) {
 	p := theme.Of()
 	if event.IsCancelled() {
-		ui.Text("Cancelled by the organizer").Key("event-cancelled").Style(s.FontSize(theme.Label), s.FontWeight(s.Semibold), s.TextColor(p.Danger.Base))
+		buildFactRow("event-cancelled", icons.XCircle, p.Danger.Base, p, func() {
+			ui.Text("Cancelled by the organizer").Style(s.FontWeight(s.Medium), s.TextColor(p.Danger.Base))
+		})
 	}
 	v.buildOrganizerFact(event, p)
+	buildResponseFact(event, p)
 	attendees := withoutOrganizer(event)
 	if len(attendees) == 0 {
 		return
@@ -70,24 +73,51 @@ func (v *View) buildOrganizerFact(event domaincalendar.Occurrence, p theme.Palet
 		// the organizer from the attendees, so the fact is their only place.
 		buildNamedOrganizerFact(event, organizer, "Organized by ", p)
 	case event.IsOrganizer() == domainshared.Some(true) && event.HasAttendees():
-		buildFactRow("event-organizer", icons.User, p, func() {
+		buildFactRow("event-organizer", icons.User, p.TextMuted, p, func() {
 			ui.Text("You are the organizer").Style(s.FontWeight(s.Medium))
 		})
 	}
 }
 
 func buildNamedOrganizerFact(event domaincalendar.Occurrence, organizer domaincalendar.Participant, lead string, p theme.Palette) {
-	response, hasResponse := event.MyResponse().Get()
 	name, address := participantName(organizer), organizer.Address().Value()
-	buildFactRow("event-organizer", icons.User, p, func() {
+	buildFactRow("event-organizer", icons.User, p.TextMuted, p, func() {
 		ui.Text(lead + name).Style(s.FontWeight(s.Medium))
 		if name != address {
 			ui.Text(address).Style(s.FontSize(theme.Label), s.TextColor(p.TextSubtle))
 		}
-		if hasResponse {
-			ui.Text("Your response: "+responseLabel(response)).Key("event-my-response").Style(s.FontSize(theme.Label), s.TextColor(p.TextSubtle))
-		}
 	})
+}
+
+// buildResponseFact is the user's own answer. Before one the row is left out.
+func buildResponseFact(event domaincalendar.Occurrence, p theme.Palette) {
+	text := answerLabel(myResponse(event))
+	if text == "" {
+		return
+	}
+	buildFactRow("event-my-response", icons.CheckCircle, p.Success.Base, p, func() {
+		ui.Text(text).Style(s.FontWeight(s.Medium))
+	})
+}
+
+// myResponse is the user's answer, or no response before one.
+func myResponse(event domaincalendar.Occurrence) domaincalendar.ResponseStatus {
+	response, _ := event.MyResponse().Get()
+	return response
+}
+
+// answerLabel says what the user answered, or nothing before an answer.
+func answerLabel(status domaincalendar.ResponseStatus) string {
+	switch status {
+	case domaincalendar.ResponseAccepted:
+		return "You accepted"
+	case domaincalendar.ResponseTentativelyAccepted:
+		return "You answered Tentative"
+	case domaincalendar.ResponseDeclined:
+		return "You declined"
+	default:
+		return ""
+	}
 }
 
 // buildAttendeeRow shows the name, and the address in the row's accessible name.
@@ -121,9 +151,9 @@ func attendeeStatus(attendee domaincalendar.Attendee) string {
 	return strings.Join(parts, " · ")
 }
 
-func (v *View) buildResponseActions(cancelled bool, current func() (displayEvent, bool)) {
+func (v *View) buildResponseActions(actions detailActions, current func() (displayEvent, bool)) {
 	switch {
-	case cancelled:
+	case actions.cancelled:
 		return
 	case !v.supports(domainaccount.CalendarActionWriteMeetingInvites):
 		buildDetailNote("event-invitation-unsupported", invitationUnsupportedNote)
@@ -135,12 +165,13 @@ func (v *View) buildResponseActions(cancelled bool, current func() (displayEvent
 	}
 	for i, action := range responseActions {
 		var button ui.Element
-		if i == 0 {
+		primary := i == 0 && !actions.answered
+		if primary {
 			button = ui.PrimaryButton(responseLabels[i])
 		} else {
 			button = ui.Button(responseLabels[i])
 		}
-		button.Style(components.CommandButton(i == 0)...).Key("event-respond-" + strconv.Itoa(i)).Disabled(disabled).
+		button.Style(components.CommandButton(primary)...).Key("event-respond-" + strconv.Itoa(i)).Disabled(disabled).
 			OnClick(func() {
 				if shown, ok := v.selectedEvent(v.periodAgenda()); ok {
 					v.OpenResponder(shown.event, action)
@@ -199,7 +230,7 @@ func responseLabel(status domaincalendar.ResponseStatus) string {
 	case domaincalendar.ResponseDeclined:
 		return "Declined"
 	case domaincalendar.ResponseNotResponded:
-		return "Not answered yet"
+		return "Not answered"
 	default:
 		return "No response"
 	}
