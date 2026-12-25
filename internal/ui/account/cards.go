@@ -20,11 +20,21 @@ const (
 	inputHeight       float32 = 38
 	inputRadius       float32 = 10
 	fieldGap          float32 = 6
-	authSegmentWidth  float32 = 96
-	tileOpacity       float32 = 0.14
+	// formGap is the space between the fields of the Exchange form.
+	formGap          float32 = 14
+	authSegmentWidth float32 = 96
+	tileOpacity      float32 = 0.14
 	// advancedIndent is the left padding MyGo gives the panel of a disclosure,
 	// which the Exchange form takes back so its fields line up.
 	advancedIndent float32 = 22
+	// The design's Advanced row is 36 tall and the Server URL field starts 14
+	// below it, as every field does. MyGo's disclosure is advancedRowRest short
+	// of the row, and its panel pads 4 px above and below. The closed row takes
+	// the rest, and the open panel takes back the padding.
+	advancedRowRest   float32 = 2
+	advancedPanelPad  float32 = 4
+	advancedPanelLead float32 = formGap + advancedRowRest - advancedPanelPad
+	advancedPanelTail float32 = advancedPanelPad
 )
 
 // buildCardRow is one row of an account card: a leading mark, text that wraps
@@ -294,7 +304,7 @@ func (v *View) buildEwsFormCard(f *EwsFormState) {
 }
 
 func (v *View) buildEwsFields(f *EwsFormState, disabled func() bool) {
-	ui.Column().Key("field").Style(s.Padding(theme.SpaceL), s.Gap(theme.Space5), s.NoShrink(true)).Children(func() {
+	ui.Column().Key("field").Style(s.Padding(theme.SpaceL), s.Gap(formGap), s.NoShrink(true)).Children(func() {
 		v.buildEwsMailboxField(f, disabled)
 		v.buildEwsAuthScheme(f, disabled)
 		ui.Row().Style(s.Width(s.Fill), s.Gap(theme.SpaceM), s.NoShrink(true)).Children(func() {
@@ -346,15 +356,16 @@ func (v *View) buildEwsFormActions(f *EwsFormState, disabled func() bool) {
 		}
 		return "Connect"
 	})
-	ui.Row().Style(s.Gap(theme.SpaceS), s.Justify(s.End)).Children(func() {
-		ui.Button("Cancel").Key("cancel-ews-form").
-			Style(components.CommandButton(false)...).
+	ui.Row().Style(s.Gap(theme.SpaceS), s.Justify(s.End), s.Align(s.Center)).Children(func() {
+		components.DialogCancelButton("Cancel").Key("cancel-ews-form").
 			OnClick(v.CancelEwsForm)
+		// The design pads Connect by 20 inside its border, MyGo draws it outside.
 		components.PaneAction(components.PaneActionSpec{
 			ID:       "submit-ews-connection",
 			Label:    label,
+			Compact:  true,
 			Disabled: disabled,
 			OnClick:  v.ConnectEws,
-		})
+		}).Style(s.Padding(0, theme.Space5-1))
 	})
 }

@@ -420,7 +420,7 @@ func (v *View) buildEwsMailServerField(f *EwsFormState, disabled func() bool) {
 func (v *View) buildEwsAdvanced(f *EwsFormState, disabled func() bool) {
 	muted := s.Of(s.FontSize(theme.Caption), s.TextColor(theme.Of().TextSubtle))
 	ui.Collapsible("Advanced", f.inputs.advancedOpen, func() {
-		ui.Column().Style(s.Gap(theme.SpaceS), s.Margin(0, 0, 0, -advancedIndent)).Children(func() {
+		ui.Column().Style(s.Gap(fieldGap), s.Margin(advancedPanelLead, 0, -advancedPanelTail, -advancedIndent)).Children(func() {
 			ui.Show(live(v, func() bool { return f.DiscoveredEndpoint != "" }), func() {
 				ui.Text(live(v, func() string { return "Server found: " + f.DiscoveredEndpoint })).
 					Key("ews-discovered-endpoint").
@@ -440,7 +440,13 @@ func (v *View) buildEwsAdvanced(f *EwsFormState, disabled func() bool) {
 				Style(muted)
 		})
 	}).Key("ews-advanced").
-		Style(s.BorderWidth(1, 0, 0, 0), s.BorderColor(theme.Of().Divider), s.Padding(theme.SpaceS, 0, 6, 0)).
+		Style(
+			s.BorderWidth(1, 0, 0, 0), s.BorderColor(theme.Of().Divider),
+			s.Padding(theme.SpaceS, 0, advancedRowRest, 0),
+			// An open panel brings its own space below, so the row's rest stays
+			// for the closed row only.
+			s.When(f.inputs.advancedOpen.Get, s.PaddingBottom(0)),
+		).
 		OnChange(func() {
 			v.commit(func() { f.AdvancedOpen = f.inputs.advancedOpen.Peek() })
 		})
