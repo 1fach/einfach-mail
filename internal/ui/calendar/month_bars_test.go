@@ -197,15 +197,20 @@ func TestMonthHidesTheBarsOfAHiddenCalendar(t *testing.T) {
 
 func TestMonthSelectionStaysOnTheCalendarOfTheClickedEventWhenIDsAreShared(t *testing.T) {
 	h := newHarness(t, domainaccount.FullCalendarCapabilities(), func(h *harness) {
+		day := 24 * time.Hour
+		start := h.view.Range().Start()
+		bar := func(subject string) domaincalendar.Occurrence {
+			return applicationtest.Occurrence(h.view, "same", subject, start.Add(2*day+9*time.Hour), start.Add(4*day+17*time.Hour))
+		}
 		h.seedCalendars(nil, map[string][]domaincalendar.Occurrence{
-			"":             {h.event("same", "Synthetic alpha", 9*time.Hour)},
-			teamCalendarID: {h.event("same", "Synthetic beta", 10*time.Hour)},
+			"":             {bar("Synthetic alpha")},
+			teamCalendarID: {bar("Synthetic beta")},
 		})
 	})
 	h.waitSynced()
 	h.waitFor("both events", func() bool { return len(h.cal.events) == 2 })
 	h.switchTo("Month", PeriodMonth)
-	h.waitFor("month events", func() bool {
+	h.waitFor("month bars", func() bool {
 		return len(h.buttonsNamed("Synthetic alpha")) == 1 && len(h.buttonsNamed("Synthetic beta")) == 1
 	})
 
