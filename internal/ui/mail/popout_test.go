@@ -145,7 +145,7 @@ func newPopoutHarness(t *testing.T, aliases ...string) *popoutHarness {
 // newPopoutHarnessWith lets a test choose the first message, "r1", and its body.
 func newPopoutHarnessWith(t *testing.T, firstMessage func(h *mailTestHarness) (domainmail.Message, domainmail.MessageBody), aliases ...string) *popoutHarness {
 	t.Helper()
-	h := newMailTestHarness(t, popoutCapabilities(), aliases...)
+	h := newMailTestHarness(t, popoutCapabilitiesWith(domainaccount.MailActionSendFromAlias), aliases...)
 	h.restartView(h.workflow)
 	first, firstBody := firstMessage(h)
 	h.cache.SeedMessage(first, domainshared.Some(firstBody))

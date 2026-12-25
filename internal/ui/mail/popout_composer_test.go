@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/richtext"
 
+	"einfach-mail/internal/application/applicationtest"
 	domainmail "einfach-mail/internal/domain/mail"
 	"einfach-mail/internal/ui/components"
 )
@@ -238,9 +239,11 @@ func TestComposeCommandsFocusThePoppedComposerWithoutLosingTheDraft(t *testing.T
 	}
 }
 
-func TestClosingTheComposerWindowClosesTheComposerWhenIdle(t *testing.T) {
+func TestClosingAnEmptyComposerWindowClosesTheComposer(t *testing.T) {
 	h := newPopoutHarness(t)
-	_, w := poppedComposer(t, h)
+	openInline(t, h)
+	click(t, h.tt, "Pop out")
+	w := h.host.only()
 	click(t, w.tester(), "Close")
 	if !w.closed || h.view.composer != nil || h.view.composerWindow != nil {
 		t.Fatalf("closing the idle window left window=%v composer=%v", !w.closed, h.view.composer != nil)
@@ -248,6 +251,106 @@ func TestClosingTheComposerWindowClosesTheComposerWhenIdle(t *testing.T) {
 	h.tt.Frame()
 	if h.tt.HasText(composerPoppedPlaceholder) || h.tt.HasText("New message") {
 		t.Errorf("the main window still shows the composer or its placeholder; texts=%q", h.tt.Texts())
+	}
+}
+
+func TestCaptionCloseDocksTheEditedMessageOverAnotherReader(t *testing.T) {
+	h := newPopoutHarness(t, "alias@example.test")
+	cs, w := poppedComposer(t, h)
+	wt := w.tester()
+	click(t, wt, "Message")
+	beforeFormat := cs.doc.Text()
+	cs.doc.SetSelection(0, 9)
+	cs.doc.ToggleBold()
+	cs.doc.SetSelection(2, 4)
+	text, fields := cs.doc.Text(), composerTextsOf(cs)
+	attachments := slices.Clone(cs.attachments)
+	h.read(t, secondRow, "r2")
+
+	click(t, wt, "Close")
+	h.tt.Frame()
+	if !w.closed || !roleOf(h.tt, ui.RoleButton, "Send") {
+		t.Fatal("caption Close did not return the composer to the main window")
+	}
+	docked := h.view.composer
+	if composerTextsOf(docked) != fields || !slices.Equal(docked.attachments, attachments) || !docked.doc.Text().Equal(text) {
+		t.Fatal("the docked message lost fields, attachments or formatting")
+	}
+	if anchor, caret := docked.doc.Selection(); anchor != 2 || caret != 4 {
+		t.Errorf("selection = (%d, %d), want (2, 4)", anchor, caret)
+	}
+	docked.doc.Undo()
+	if !docked.doc.Text().Equal(beforeFormat) {
+		t.Error("undo did not undo formatting after docking")
+	}
+	click(t, h.tt, "Discard")
+	if !h.tt.HasText("Hello second") {
+		t.Error("Discard did not reveal the original reading slot")
+	}
+}
+
+func TestCaptionCloseKeepsAChangedFromOnItsOwn(t *testing.T) {
+	h := newPopoutHarness(t, "alias@example.test")
+	openInline(t, h)
+	click(t, h.tt, "Pop out")
+	win := h.host.only()
+	cs := h.view.composer
+	if !fromPickerShown(win.tester()) {
+		t.Fatal("the test account has no From picker")
+	}
+	cs.fromChoice.Set("alias@example.test")
+	win.userClose()
+	h.tt.Frame()
+	if !win.closed || !roleOf(h.tt, ui.RoleButton, "Send") || h.view.composer.fromChoice.Peek() != "alias@example.test" {
+		t.Fatal("caption Close lost the changed From")
+	}
+}
+
+func TestLateComposerCloseCannotCloseAReplacement(t *testing.T) {
+	h := newPopoutHarness(t)
+	_, old := poppedComposer(t, h)
+	old.userClose()
+	h.tt.Frame()
+	click(t, h.tt, "Discard")
+	_, current := poppedComposer(t, h)
+
+	old.opts.OnCloseRequest()
+	old.opts.OnClosed()
+	current.tester().Frame()
+	if current.closed || !current.tester().HasText("Send") {
+		t.Fatal("an old callback closed the replacement")
+	}
+	h.tt.Frame()
+	if h.tt.HasText("Send") {
+		t.Error("an old callback docked the replacement")
+	}
+}
+
+func TestClosingAnUnchangedSavedDraftWindowRefreshesOnceWhileHidden(t *testing.T) {
+	h := newHideHarness(t, 0)
+	h.provider.CreateServerDraftFn = func(_ domainmail.DraftOperationID, content domainmail.DraftContent) (domainmail.VersionedServerDraft, error) {
+		return domainmail.NewVersionedServerDraft(h.accountID, applicationtest.MessageID("saved-draft"),
+			applicationtest.Must(domainmail.NewDraftVersion("v1")), content)
+	}
+	openComposer(t, h.mailTestHarness, h.tt, "New mail", composerNewMessage)
+	h.view.composer.subject.Set("Synthetic plan")
+	click(t, h.tt, "Pop out")
+	win := h.host.only()
+	click(t, win.tester(), "Save draft")
+	waitMailUntil(t, h.tt, func() bool {
+		return h.view.composer.bound && h.view.CanNavigateAway()
+	}, "the draft to be saved")
+	h.hide()
+	before := h.syncs()
+
+	win.userClose()
+	win.opts.OnCloseRequest()
+	win.opts.OnClosed()
+	waitMailUntil(t, h.tt, func() bool {
+		return h.syncs() > before && !h.view.syncStatus.isActive()
+	}, "the close-triggered sync")
+	if !win.closed || h.view.inlineComposerOpen() || h.syncs() != before+1 {
+		t.Fatal("caption Close did not close the saved draft and refresh exactly once")
 	}
 }
 

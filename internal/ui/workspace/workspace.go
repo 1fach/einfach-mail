@@ -483,7 +483,11 @@ func (w *Workspace) mountAccountPane(
 	case DestinationMail:
 		args.InitialComposeTo = initialComposeTo
 		if w.mailFactory != nil {
-			w.setActivePane(w.mailFactory(args))
+			pane := w.mailFactory(args)
+			if mail, ok := pane.(*uimail.View); ok {
+				mail.SetComposerDockedHandler(func() { w.showDockedComposerNotice(mail) })
+			}
+			w.setActivePane(pane)
 			return
 		}
 	case DestinationCalendar:
@@ -498,6 +502,35 @@ func (w *Workspace) mountAccountPane(
 		}
 	}
 	w.setActivePane(&placeholderPane{kind: target, account: acc})
+}
+
+func (w *Workspace) showDockedComposerNotice(mail *uimail.View) {
+	if w.destination == DestinationMail {
+		return
+	}
+	w.mu.Lock()
+	window := w.window
+	w.mu.Unlock()
+	if window == nil {
+		return
+	}
+	stillAway := func() bool {
+		return !w.isClosed() && w.destination != DestinationMail &&
+			(w.activePane == mail || w.kept != nil && w.kept.pane == mail) && mail.HasUnsavedComposer()
+	}
+	window.Post(func() {
+		if stillAway() {
+			components.ShowStatusToast(components.StatusToastSpec{
+				Kind: components.StatusSuccess, Message: "Your message is back in Mail.",
+				ActionLabel: "Open Mail",
+				OnAction: func() {
+					if stillAway() {
+						w.NavigateTo(DestinationMail)
+					}
+				},
+			})
+		}
+	})
 }
 
 func (w *Workspace) reviewPermission(req appaccount.PermissionRequest) {

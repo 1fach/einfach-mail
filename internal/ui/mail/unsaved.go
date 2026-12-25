@@ -11,8 +11,8 @@ import (
 
 // HasUnsavedComposer reports whether the message being written, inline or in
 // its own window, holds input that closing it would lose. Recipients, a
-// subject, body text, formatting and picked files count. An untouched
-// signature, an empty reply and a draft that matches the server's do not.
+// subject, body text, formatting, a changed From and picked files count. An
+// untouched signature, an empty reply and a draft that matches the server's do not.
 //
 // Read it in a binding, with [View.Follow], and it follows typing.
 func (v *View) HasUnsavedComposer() bool {
@@ -33,7 +33,11 @@ func (cs *composerState) holdsUnsavedInput(htmlOK bool) bool {
 		return cs.differsFromDraft(htmlOK)
 	}
 	return hasRecipientText(cs.to.Peek()) || hasRecipientText(cs.cc.Peek()) || hasRecipientText(cs.bcc.Peek()) ||
-		strings.TrimSpace(cs.subject.Peek()) != "" || cs.bodyEdited()
+		strings.TrimSpace(cs.subject.Peek()) != "" || cs.bodyEdited() || cs.senderChanged()
+}
+
+func (cs *composerState) senderChanged() bool {
+	return len(cs.verifiedSenders) > 0 && cs.fromChoice.Peek() != cs.verifiedSenders[0].Value()
 }
 
 // followInput makes a binding that calls holdsUnsavedInput rerun at each edit.
@@ -44,6 +48,7 @@ func (cs *composerState) followInput() {
 	cs.cc.Get()
 	cs.bcc.Get()
 	cs.subject.Get()
+	cs.fromChoice.Get()
 	cs.doc.Text()
 }
 

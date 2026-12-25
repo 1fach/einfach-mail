@@ -103,7 +103,7 @@ func (v *View) popOutComposer() {
 	opts.Build = v.buildComposerWindow
 	opts.OnCloseRequest = func() bool {
 		allowed := false
-		v.commit(func() { allowed = v.requestComposerWindowClose() })
+		v.commit(func() { allowed = v.requestComposerWindowClose(win) })
 		return allowed
 	}
 	opts.OnClosed = func() { v.commit(func() { v.composerWindowClosed(win) }) }
@@ -143,15 +143,31 @@ func (v *View) dropComposer() {
 	v.closeComposerWindow()
 }
 
-// requestComposerWindowClose is vetoed by a send or a draft write in flight, as
-// closing the inline composer is.
-func (v *View) requestComposerWindowClose() bool {
+// SetComposerDockedHandler lets the workspace tell the user where the message
+// went when Mail is out of sight. Set it before mounting the pane.
+func (v *View) SetComposerDockedHandler(handler func()) {
+	v.commit(func() { v.onComposerDocked = handler })
+}
+
+func (v *View) requestComposerWindowClose(win PopoutWindow) bool {
+	if win == nil || v.composerWindow != win {
+		return true
+	}
 	cs := v.composer
 	if cs != nil && cs.inFlight {
 		return false
 	}
 	// The window is going away, so it is not closed again from closeComposer.
 	v.composerWindow = nil
+	if v.HasUnsavedComposer() {
+		if v.hidden {
+			cs.hiddenFocus = cs.lastFocus
+		}
+		if v.onComposerDocked != nil {
+			v.onComposerDocked()
+		}
+		return true
+	}
 	v.closeComposer()
 	return true
 }

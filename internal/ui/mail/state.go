@@ -294,8 +294,9 @@ type View struct {
 	// composerWindow is nil while the composer sits in the reading pane.
 	// composerPopGen is the open message generation at pop-out: the pane shows
 	// its placeholder until another message is opened.
-	composerWindow PopoutWindow
-	composerPopGen uint64
+	composerWindow   PopoutWindow
+	onComposerDocked func()
+	composerPopGen   uint64
 	// dockRestore is the message a reader window docks back to once the folder
 	// it belongs to has loaded, when the main window had moved to another.
 	dockRestore *messageDetailState
