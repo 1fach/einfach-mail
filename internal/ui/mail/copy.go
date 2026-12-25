@@ -444,3 +444,15 @@ func syncGatedActions(caps domainaccount.MailCapabilities) string {
 		return strings.Join(phrases[:last], ", ") + ", or " + phrases[last] + " messages"
 	}
 }
+
+const (
+	recipientsToLabel        = "To"
+	recipientsCcLabel        = "Cc"
+	recipientsBccLabel       = "Bcc"
+	recipientsShowLessLabel  = "Show less"
+	recipientNoAddressTip    = "No email address"
+	recipientNewMailLabel    = "New mail"
+	recipientCopyLabel       = "Copy email address"
+	recipientCopiedToast     = "Email address copied"
+	recipientCopyFailedToast = "Couldn't copy the email address"
+)
