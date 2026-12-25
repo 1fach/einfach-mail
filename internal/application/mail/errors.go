@@ -37,6 +37,16 @@ var (
 	ErrSendPermissionRequired = errors.New("the mail service denied permission to send mail")
 	// ErrSendRejected is a definitive rejection.
 	ErrSendRejected = errors.New("the mail service rejected the message")
+	// ErrSendBlocked is a definitive refusal because the service blocks this account from
+	// sending, for example a suspended account or an exhausted sending quota. Nothing was
+	// sent. It is not ErrSendPermissionRequired: reviewing the permission does not help.
+	ErrSendBlocked = errors.New("the mail service blocked this account from sending")
+	// ErrMailboxFull is a definitive refusal because the mailbox has no room left, for a send
+	// or a draft save. Nothing was sent or written. The user can fix it by making room.
+	ErrMailboxFull = errors.New("the mailbox is full")
+	// ErrSendRefused is a definitive refusal for a reason the app does not know. Nothing
+	// was sent. It claims neither a missing permission nor a bad message.
+	ErrSendRefused = errors.New("the mail service refused to send the message")
 	// ErrSenderNotAllowed reports a From address that is not a verified sender.
 	// Nothing was staged or sent.
 	ErrSenderNotAllowed = errors.New("sending from that address is not allowed for this account")

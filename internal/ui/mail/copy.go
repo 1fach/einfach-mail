@@ -333,7 +333,7 @@ func folderReadErrorFeedback(provider appaccount.ProviderKind, folderName string
 	return mailErrorMessage(err)
 }
 
-func sendErrorMessage(err error) string {
+func sendErrorMessage(provider appaccount.ProviderKind, err error) string {
 	switch {
 	case errors.Is(err, appshared.ErrSignInRequired):
 		return "Your sign-in needs attention. Open Accounts in Settings and reconnect."
@@ -341,6 +341,12 @@ func sendErrorMessage(err error) string {
 		return "The active account changed. Open Accounts in Settings before sending."
 	case errors.Is(err, appmail.ErrReplyQuoteUnavailable):
 		return "The original could not be read. Nothing was sent."
+	case errors.Is(err, appmail.ErrSendBlocked):
+		return sendBlockedMessage(provider)
+	case errors.Is(err, appmail.ErrSendRefused):
+		return sendRefusedMessage(provider)
+	case errors.Is(err, appmail.ErrMailboxFull):
+		return mailboxFullSendMessage
 	case errors.Is(err, appmail.ErrSendPermissionRequired), errors.Is(err, appshared.ErrAccessDenied):
 		return "The mail service denied send permission."
 	case errors.Is(err, appshared.ErrUnsupportedOperation):
@@ -367,6 +373,28 @@ func sendErrorMessage(err error) string {
 	default:
 		return "The mail send failed. Your message remains in this composer."
 	}
+}
+
+const (
+	mailboxFullSendMessage  = "The mailbox is full. Nothing was sent. Make room, then send again."
+	mailboxFullDraftMessage = "The mailbox is full. Your edits remain in this composer."
+)
+
+// sendBlockedMessage says where to look only where the place exists. An Exchange server has
+// no web page of the service, so its owner is the one to ask.
+func sendBlockedMessage(provider appaccount.ProviderKind) string {
+	if provider == appaccount.ProviderMicrosoftGraph {
+		return "Microsoft is not letting this account send right now. Nothing was sent. Sign in to Outlook on the web to check."
+	}
+	return "The mail server is not letting this account send right now. Nothing was sent. Ask whoever runs your mail."
+}
+
+// sendRefusedMessage claims no reason, because the code the server gave is not one the app knows.
+func sendRefusedMessage(provider appaccount.ProviderKind) string {
+	if provider == appaccount.ProviderMicrosoftGraph {
+		return "Microsoft refused to send this message for a reason Einfach Mail does not know. Nothing was sent."
+	}
+	return "The mail server refused to send this message for a reason Einfach Mail does not know. Nothing was sent."
 }
 
 func sendCacheErrorMessage(err error) string {

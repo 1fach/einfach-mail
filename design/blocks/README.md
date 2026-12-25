@@ -72,5 +72,5 @@ shadow, a 1 px hairline on the edge they share with the next pane.
   (a saved sign-in that could not be restored), `cardNotice` with
   `warningNotice` and `progressNotice`, `cardNote`, `cardActions`,
   `quietPill` / `dangerPill`, a drawn `spinner`, and `confirmDialog` on its
-  own `confirmOverlay`, with `removeConfirmOverlay` for Sign out and Remove
-  saved sign-in.
+  own `confirmOverlay`, with `removeConfirmOverlay` for Sign out, Remove
+  saved sign-in and closing the window over an unsaved message.
