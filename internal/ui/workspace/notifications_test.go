@@ -45,6 +45,7 @@ func TestSignOutRestoreAndCloseClearNotifications(t *testing.T) {
 
 	waitLaunchSession(t, tt)
 	confirmSignOut(t, tt)
+	waitWorkspaceUntil(t, tt, func() bool { return cleared.Load() > 0 }, "the sign-out to clear notifications")
 	if got := cleared.Load(); got != 1 {
 		t.Fatalf("sign-out cleared notifications %d times, want 1", got)
 	}
