@@ -1,6 +1,8 @@
 package calendar
 
 import (
+	"math"
+
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
@@ -86,10 +88,13 @@ func (v *View) followQuestion(open *ui.Signal[bool], asking func(*composer) *boo
 }
 
 func (v *View) buildDeleteQuestion() {
+	window := ui.Current()
 	v.followQuestion(v.confirmDelete, func(c *composer) *bool { return &c.confirmDelete }, func(c *composer) {
 		// Nothing was edited in a dialog opened only to delete, so it goes.
 		if c.confirmOnLoad && !c.writeInFlight() {
 			v.composer = nil
+			// After the question's dialogs have gone, which take the focus with them.
+			window.Post(func() { v.deleteButton.Focus() })
 		}
 	})
 	v.buildConfirm(v.confirmDelete, func() confirmSpec {
@@ -158,8 +163,9 @@ func (v *View) buildComposerBody(comp *composer) {
 	ui.Column().Key("composer-body").Style(s.Width(width), s.MaxHeight(maxHeight)).Children(func() {
 		v.buildComposerHeader(comp)
 		v.buildScopeNote(comp)
-		ui.ScrollView().Key("composer-scroll").Style(s.Grow(1), s.MinHeight(0)).Children(func() {
-			v.buildComposerForm(comp)
+		scroll := ui.NewScrollState()
+		ui.ScrollView().Key("composer-scroll").TrackScroll(scroll).Style(s.Grow(1), s.MinHeight(0)).Children(func() {
+			v.buildComposerForm(comp, scroll)
 		})
 		v.buildComposerButtons(comp)
 	})
@@ -267,7 +273,8 @@ func composerNotice(key string, content func()) {
 	ui.Column().Key(key).Style(s.NoShrink(true), s.Gap(theme.SpaceM), s.Padding(theme.SpaceL, composerPadX)).Children(content)
 }
 
-func (v *View) buildComposerForm(comp *composer) {
+// buildComposerForm fills scroll, the state of the dialog's scroll container.
+func (v *View) buildComposerForm(comp *composer, scroll *ui.ScrollState) {
 	p := theme.Of()
 	ui.Column().Key("composer-form").Style(s.NoShrink(true)).Children(func() {
 		ui.Show(v.when(func() bool { return comp.phase == phaseChooseScope }), func() { questionNotice("composer-scope", func() { v.buildScopeChoice(comp) }) })
@@ -296,6 +303,15 @@ func (v *View) buildComposerForm(comp *composer) {
 					Alert: comp.statusTone() == theme.ToneError, Flush: true,
 				}
 			}))
+			// The strip is the outcome of a write and ends the form, so a short
+			// window scrolls to the end, as a refused draft shows its row. The
+			// end moves while the strip lays out, so the scroll follows it.
+			status := live(v, comp.statusText)
+			ui.Effect(func() {
+				status()
+				scroll.MaxY()
+				scroll.ScrollTo(0, math.MaxFloat32)
+			})
 		})
 		ui.Show(v.when(comp.needsPermissionReview), func() { components.InfoBar(live(v, v.permissionNotice)) })
 	})

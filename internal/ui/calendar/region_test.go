@@ -260,3 +260,18 @@ func TestRegionChangeRealignsTheShownWeekAndClock(t *testing.T) {
 		t.Fatalf("Next week start = %v, want %v", got, want)
 	}
 }
+
+// Only the hour cycle changes here, so the week keeps its start and the month
+// is not shown again. Its event labels must still take the new clock.
+func TestHourCycleChangeAloneRedrawsTheMonthsEventLabels(t *testing.T) {
+	h := monthHarness(t, regionDE)
+	const old, now = "Monday, January 7, 09:00 UTC–10:00 UTC, Monday review", "Monday, January 7, 9:00 AM UTC–10:00 AM UTC, Monday review"
+	h.mustHave(ui.RoleButton, old)
+
+	h.tt.SetRegion(i18n.Region{Locale: "en-GB", FirstWeekday: time.Monday, HourCycle: 12})
+	h.tt.Frame()
+	if _, stale := h.tt.AccessByRole(ui.RoleButton, old); stale {
+		t.Errorf("the event label keeps the 24-hour clock after the region moved to 12 hours")
+	}
+	h.mustHave(ui.RoleButton, now)
+}

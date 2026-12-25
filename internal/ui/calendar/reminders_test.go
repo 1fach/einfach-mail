@@ -236,6 +236,28 @@ func TestPolicyRefusalOfAnOnlineMeetingIsExplainedAndLeavesNothingPending(t *tes
 	}
 }
 
+func TestTheServersRefusalStripIsInViewInAShortWindow(t *testing.T) {
+	account := domainaccount.NewCapabilities(domainaccount.FullMailCapabilities(), domainaccount.FullCalendarCapabilities())
+	h := newHarnessSized(t, regionDE, account, 1400, 400, ui.TesterOptions{}, func(h *harness) {
+		h.provider.CreateFn = func(domaincalendar.EventCreation) (domaincalendar.Occurrence, error) {
+			return domaincalendar.Occurrence{}, fmt.Errorf("%w: %w", appcalendar.ErrEventCreationRejected, appcalendar.ErrOnlineMeetingRejected)
+		}
+	})
+	h.waitSynced()
+	h.click("New event")
+	h.waitMeetingSupport(meetingSupportAllowed)
+	h.clickSwitch("Online meeting")
+	h.cal.composer.subject = "Synthetic planning"
+	h.click("Create event")
+	h.waitFor("explained", func() bool { return h.tt.HasText(meetingRefusedCreation) })
+	h.tt.Advance(time.Second)
+	h.tt.Frame()
+	strip := h.mustHave(ui.RoleText, meetingRefusedCreation).Bounds
+	if strip.H == 0 || strip.Y < 0 || strip.Y+strip.H > 400 {
+		t.Errorf("the refusal strip %+v is outside the 400 px window", strip)
+	}
+}
+
 func TestServerThatDeclinesTheOnlineMeetingStillCreatesTheEventAndSaysSo(t *testing.T) {
 	h := newHarness(t, domainaccount.FullCalendarCapabilities(), func(h *harness) {
 		h.provider.CreateFn = func(creation domaincalendar.EventCreation) (domaincalendar.Occurrence, error) {

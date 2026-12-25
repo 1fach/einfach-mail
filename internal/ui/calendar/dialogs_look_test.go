@@ -95,6 +95,26 @@ func TestDeleteFromTheDetailsShowsTheQuestionAloneWithTheFocusOnCancel(t *testin
 	if h.cal.composer != nil || h.tt.HasText("Delete “Synthetic meeting”?") || h.provider.Count("DeleteEvent") != 0 {
 		t.Fatalf("Escape left the dialog open or deleted; deletes = %d", h.provider.Count("DeleteEvent"))
 	}
+	if !h.mustHave(ui.RoleButton, "Delete…").Focused {
+		t.Error("after Escape the focus is not back on the Delete… that asked")
+	}
+}
+
+func TestCancellingTheDeleteQuestionFromTheDetailsReturnsTheFocusToDelete(t *testing.T) {
+	h := newHarness(t, domainaccount.FullCalendarCapabilities(), func(h *harness) { h.seedInvitationAndMeeting(t) })
+	h.waitSynced()
+	h.waitFor("events", func() bool { return h.tt.HasText("Synthetic meeting") })
+	h.click(meetingRow)
+	h.click("Delete…")
+	h.waitFor("question", func() bool { return h.tt.HasText("Delete “Synthetic meeting”?") })
+	h.clickButton("Cancel")
+	h.tt.Frame()
+	if h.cal.composer != nil || h.tt.HasText("Delete “Synthetic meeting”?") {
+		t.Fatalf("Cancel left the dialog open; texts=%q", h.tt.Texts())
+	}
+	if !h.mustHave(ui.RoleButton, "Delete…").Focused {
+		t.Error("after Cancel the focus is not back on the Delete… that asked")
+	}
 }
 
 func TestDeleteFromTheDetailsDeletesOnceOnConfirm(t *testing.T) {

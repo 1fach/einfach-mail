@@ -397,7 +397,7 @@ func (v *View) buildDetailActions(actions detailActions, current func() (display
 	}
 	if v.supports(domainaccount.CalendarActionDeleteEvent) {
 		ui.Button("Delete…").Style(append(components.CommandButton(false), s.TextColor(theme.Of().Danger.Base))...).Key("event-delete").Disabled(disabled).
-			OnClick(withSelected(v.openEventForDeletion))
+			OnClick(withSelected(v.openEventForDeletion)).Ref(&v.deleteButton)
 	}
 }
 
