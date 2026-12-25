@@ -155,7 +155,7 @@ func TestComposersExplainDeniedContactsWithoutBlockingASend(t *testing.T) {
 	if !tt.HasText("Contacts.Read") || !tt.HasText("Review permissions in Accounts") {
 		t.Fatalf("a denied contacts read must be explained; texts=%q", tt.Texts())
 	}
-	for label, text := range map[string]string{"To": "to@example.test", "Subject": "Hello", "Plain-text message": "Body"} {
+	for label, text := range map[string]string{"To": "to@example.test", "Subject": "Hello", "Message": "Body"} {
 		if err := tt.Click(label); err != nil {
 			t.Fatalf("focus %s: %v", label, err)
 		}
@@ -275,7 +275,7 @@ func TestRecipientFieldIsDisabledWhileAMessageIsSending(t *testing.T) {
 	if err := tt.Click("New mail"); err != nil {
 		t.Fatal(err)
 	}
-	for label, text := range map[string]string{"To": "to@example.test", "Subject": "Hello", "Plain-text message": "Body"} {
+	for label, text := range map[string]string{"To": "to@example.test", "Subject": "Hello", "Message": "Body"} {
 		if err := tt.Click(label); err != nil {
 			t.Fatalf("focus %s: %v", label, err)
 		}

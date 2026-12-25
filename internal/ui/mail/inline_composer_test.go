@@ -4,7 +4,6 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/richtext"
 )
 
 func openInline(t *testing.T, h *popoutHarness) *composerState {
@@ -91,89 +90,26 @@ func TestInlineComposerFillsTheCompactPaneWithTheSidebarToggle(t *testing.T) {
 	}
 }
 
-func TestFormatSwitcherIsAPillSegmentedControl(t *testing.T) {
-	h := newPopoutHarness(t)
-	openInline(t, h)
-	if _, ok := h.tt.AccessByRole(ui.RoleRadioGroup, "Message format"); !ok {
-		t.Fatalf("the format switcher is not a radio group named Message format; texts=%q", h.tt.Texts())
-	}
-	for _, name := range []string{"Plain text", "Rich text"} {
-		if !roleOf(h.tt, ui.RoleRadio, name) {
-			t.Errorf("the format switcher lacks the %q radio", name)
-		}
-	}
-	switchToRich(t, h.mailTestHarness, h.tt)
-	click(t, h.tt, "Plain text")
-	if h.view.composer.richMode {
-		t.Fatal("choosing Plain text did not leave rich mode")
-	}
-}
-
-func TestRichFormattingBarIsAGlassPillToolbarOfToggles(t *testing.T) {
-	h := newPopoutHarness(t)
-	openInline(t, h)
-	switchToRich(t, h.mailTestHarness, h.tt)
-	for _, name := range []string{"Bold", "Italic", "Underline", "Strikethrough", "Code", "Bulleted list", "Numbered list", "Quote", "Link"} {
-		info, ok := h.tt.AccessByRole(ui.RoleToggleButton, name)
-		if !ok {
-			t.Errorf("the formatting bar lacks the toggle %q", name)
-			continue
-		}
-		if info.Bounds.W <= 0 || info.Bounds.W > 80 {
-			t.Errorf("%q is %v px wide, want an icon pill", name, info.Bounds.W)
-		}
-	}
-}
-
-func TestFormattingPillKeepsTheEditorSelectionAndFocus(t *testing.T) {
-	h := newPopoutHarness(t)
-	openInline(t, h)
-	cs := switchToRich(t, h.mailTestHarness, h.tt)
-	cs.richDoc.SetText(richtext.NewText("Hello world"))
-	cs.richDoc.SetSelection(0, 5)
-	h.tt.Frame()
-	editor, ok := h.tt.AccessByRole(ui.RoleTextField, "Rich text message")
-	if !ok {
-		t.Fatal("the rich editor is missing")
-	}
-	h.tt.ClickAt(ui.Point{X: editor.Bounds.X + editor.Bounds.W/2, Y: editor.Bounds.Y + editor.Bounds.H/2})
-	h.tt.Frame()
-	cs.richDoc.SetSelection(0, 5)
-	h.tt.Frame()
-	if editor, _ = h.tt.AccessByRole(ui.RoleTextField, "Rich text message"); !editor.Focused {
-		t.Fatal("the editor did not take the focus from a click")
-	}
-
-	click(t, h.tt, "Bold")
-	if !cs.richDoc.Text().AttributesAt(0).Bold() {
-		t.Fatal("the Bold pill did not format the selection")
-	}
-	if editor, _ = h.tt.AccessByRole(ui.RoleTextField, "Rich text message"); !editor.Focused {
-		t.Error("the editor lost the keyboard focus to the pill")
-	}
-}
-
 func TestFooterNoteSaysWhatToChangeToSaveADraft(t *testing.T) {
 	h := newPopoutHarness(t)
 	cs := openInline(t, h)
-	note := func(attachments, rich bool) bool { return h.tt.HasText(draftNote(attachments, rich)) }
-	noNote := func() bool { return !note(true, false) && !note(false, true) && !note(true, true) }
+	noNote := func() bool { return !h.tt.HasText(draftAttachmentsNote) }
 	if !noNote() {
 		t.Fatal("a draft note shows although Save draft is available")
 	}
-	switchToRich(t, h.mailTestHarness, h.tt)
+	openedComposer(t, h.mailTestHarness, h.tt)
 	if !noNote() {
-		t.Fatalf("a draft note shows in Rich text, which drafts keep; texts=%q", h.tt.Texts())
+		t.Fatalf("a draft note shows with no file attached; texts=%q", h.tt.Texts())
 	}
 	if save, ok := h.tt.AccessByRole(ui.RoleButton, "Save draft"); !ok || save.Disabled {
-		t.Errorf("Save draft in Rich text: found=%v disabled=%v", ok, save.Disabled)
+		t.Errorf("Save draft: found=%v disabled=%v", ok, save.Disabled)
 	}
 	h.view.commit(func() {
 		cs.attachments = []SelectedLocalFile{{Path: "/synthetic/a.txt", Name: "a.txt", ContentType: "text/plain", Size: 1}}
 	})
 	h.tt.Frame()
-	if !note(true, false) || note(true, true) {
-		t.Fatalf("a file in Rich text lacks the attachments note; texts=%q", h.tt.Texts())
+	if noNote() {
+		t.Fatalf("a file lacks the attachments note; texts=%q", h.tt.Texts())
 	}
 	h.view.commit(func() { cs.attachments = nil })
 	h.tt.Frame()
@@ -210,14 +146,14 @@ func TestClickingAListRowDoesNotReplaceTheInlineComposer(t *testing.T) {
 	h := newPopoutHarness(t)
 	cs := openInline(t, h)
 	cs.subject.Set("Synthetic plan")
-	cs.body.Set("Synthetic body")
+	cs.setBodyText("Synthetic body")
 	h.tt.Frame()
 
 	click(t, h.tt, secondRow)
 	if !h.tt.Focused(secondRow) {
 		t.Error("the clicked row does not have the focus")
 	}
-	if h.view.composer != cs || cs.subject.Peek() != "Synthetic plan" || cs.body.Peek() != "Synthetic body" {
+	if h.view.composer != cs || cs.subject.Peek() != "Synthetic plan" || cs.bodyText() != "Synthetic body" {
 		t.Fatal("clicking a row destroyed or replaced the inline composer")
 	}
 	if !h.tt.HasText("New message") {

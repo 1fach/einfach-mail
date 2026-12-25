@@ -82,7 +82,7 @@ func openNewComposerWith(t *testing.T, tt *ui.Tester, to, subject, body string) 
 		t.Fatalf("focus Subject: %v", err)
 	}
 	tt.Type(subject)
-	if err := tt.Click("Plain-text message"); err != nil {
+	if err := tt.Click("Message"); err != nil {
 		t.Fatalf("focus body: %v", err)
 	}
 	tt.Type(body)
@@ -326,7 +326,7 @@ func TestEditDraftLoadsFromServerAndRefusesNonEditable(t *testing.T) {
 	}
 	waitMailUntil(t, tt, func() bool { return h.view.composer != nil }, "composer opened")
 	cs := h.view.composer
-	if !cs.bound || cs.to.Peek() != "bob@example.test" || cs.subject.Peek() != "Plan" || cs.body.Peek() != "Server body" {
+	if !cs.bound || cs.to.Peek() != "bob@example.test" || cs.subject.Peek() != "Plan" || cs.bodyText() != "Server body" {
 		t.Fatal("composer must hold the server draft's content")
 	}
 	if err := tt.Click("Close"); err != nil {
@@ -373,7 +373,7 @@ func TestDraftConflictOffersReload(t *testing.T) {
 	}
 	waitMailUntil(t, tt, func() bool { return h.view.composer != nil }, "composer opened")
 
-	h.view.composer.body.Set("Mine edited")
+	h.view.composer.setBodyText("Mine edited")
 	if err := tt.Click("Save draft"); err != nil {
 		t.Fatalf("save: %v", err)
 	}
@@ -387,10 +387,10 @@ func TestDraftConflictOffersReload(t *testing.T) {
 		t.Fatalf("reload: %v", err)
 	}
 	waitMailUntil(t, tt, func() bool { return h.view.composer.status == composerDraftReloaded }, "reloaded")
-	if h.view.composer.body.Peek() != "Theirs" || h.view.composer.draft.Version().Value() != "v3" {
+	if h.view.composer.bodyText() != "Theirs" || h.view.composer.draft.Version().Value() != "v3" {
 		t.Fatal("reload must take the server's content and version")
 	}
-	h.view.composer.body.Set("Merged")
+	h.view.composer.setBodyText("Merged")
 	if err := tt.Click("Save draft"); err != nil {
 		t.Fatalf("save after reload: %v", err)
 	}
@@ -480,7 +480,7 @@ func TestSendSavedDraftSavesEditsFirstAndStopsOnFailure(t *testing.T) {
 	h.provider.UpdateServerDraftFn = func(domainmail.DraftUpdate) (domainmail.VersionedServerDraft, error) {
 		return domainmail.VersionedServerDraft{}, appmail.ErrDraftSaveRejected
 	}
-	h.view.composer.body.Set("Edited")
+	h.view.composer.setBodyText("Edited")
 	if err := tt.Click("Send"); err != nil {
 		t.Fatalf("send: %v", err)
 	}
@@ -615,7 +615,7 @@ func TestDraftComposerActionsStayReachableAtLargeText(t *testing.T) {
 		tt.Frame()
 		h.view.composer.to.Set("bob@example.test")
 		h.view.composer.subject.Set("Plan")
-		h.view.composer.body.Set("Body")
+		h.view.composer.setBodyText("Body")
 		tt.Frame()
 		if err := tt.Click("Save draft"); err != nil {
 			t.Fatalf("scale %v: save draft: %v", scale, err)
@@ -724,7 +724,7 @@ func TestLoadedDraftKeepsItsEmptyBodyWhenASignatureExists(t *testing.T) {
 		t.Fatalf("edit draft: %v", err)
 	}
 	waitMailUntil(t, tt, func() bool { return h.view.composer != nil }, "composer opened")
-	if h.view.composer.body.Peek() != "" {
+	if h.view.composer.bodyText() != "" {
 		t.Fatal("a signature must not be added to a draft loaded from the server")
 	}
 }
@@ -746,7 +746,7 @@ func TestSessionCreatedDraftCanReloadOnConflictWithoutPriorSync(t *testing.T) {
 	h.provider.UpdateServerDraftFn = func(domainmail.DraftUpdate) (domainmail.VersionedServerDraft, error) {
 		return domainmail.VersionedServerDraft{}, appmail.ErrDraftChanged
 	}
-	h.view.composer.body.Set("Mine edited")
+	h.view.composer.setBodyText("Mine edited")
 	if err := tt.Click("Save draft"); err != nil {
 		t.Fatalf("save conflict: %v", err)
 	}
@@ -763,8 +763,8 @@ func TestSessionCreatedDraftCanReloadOnConflictWithoutPriorSync(t *testing.T) {
 		t.Fatalf("reload draft: %v", err)
 	}
 	waitMailUntil(t, tt, func() bool { return h.view.composer.status == composerDraftReloaded }, "draft reloaded")
-	if h.view.composer.body.Peek() != "Server updated" || h.view.composer.draft.Version().Value() != "v3" {
-		t.Fatalf("composer = (%q, %q), want reloaded content and version v3", h.view.composer.body.Peek(), h.view.composer.draft.Version().Value())
+	if h.view.composer.bodyText() != "Server updated" || h.view.composer.draft.Version().Value() != "v3" {
+		t.Fatalf("composer = (%q, %q), want reloaded content and version v3", h.view.composer.bodyText(), h.view.composer.draft.Version().Value())
 	}
 }
 

@@ -139,7 +139,7 @@ func TestCheckDraftsBindsTheMessageThatMadeTheSaveAfterItMoved(t *testing.T) {
 
 	h.view.commit(h.view.popOutComposer)
 	waitMailUntil(t, h.tt, func() bool { return h.view.composerWindow != nil }, "composer popped out")
-	cs.body.Set("Body edited")
+	cs.setBodyText("Body edited")
 	h.view.commit(h.view.recoverPendingDraft)
 	waitMailUntil(t, h.tt, func() bool { return h.view.pendingDraft == nil && !h.view.draftBusy }, "marker resolved")
 	if !cs.bound || cs.draft.MessageID() != applicationtest.MessageID("found") {
