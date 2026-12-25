@@ -156,17 +156,22 @@ func (v *View) buildRecipientLine(pane *readerPane, line recipientLine) {
 	kind := line.kind
 	open := live(v, func() bool { return pane.recipientsOpen[kind] })
 	shown := derive(v, func() int { return line.shown(pane.recipientsOpen[kind]) })
-	built := ui.NewSignal(min(recipientsPerFrame, len(line.people)))
-	// An opened line grows by a batch a frame until it holds every name. A
-	// closed line starts over, so opening it again is as quick.
-	ui.AfterFrame(func() {
-		switch want := shown.Peek(); {
-		case want <= collapsedRecipients:
-			built.Set(min(recipientsPerFrame, len(line.people)))
-		case built.Peek() < want:
-			built.Set(min(built.Peek()+recipientsPerFrame, want))
+	built := ui.NewSignal(min(collapsedRecipients, len(line.people)))
+	// An opened line grows by a batch before each frame until it holds every
+	// name, so no frame builds more than a batch, the one that opens the line
+	// included. A line of a batch or less opens at once. A closed line starts
+	// over, and the loop stops while nothing grows.
+	grow := ui.OnFrame(func(ui.Frame) bool {
+		want := shown.Peek()
+		if want <= collapsedRecipients {
+			built.Set(min(collapsedRecipients, len(line.people)))
+			return false
 		}
+		next := min(built.Peek()+recipientsPerFrame, want)
+		built.Set(next)
+		return next < want
 	})
+	ui.Watch(shown.Get, func(int, int) { grow.Start() })
 	ui.Row().Key("mail-recipients-"+kind.label()).
 		Role(ui.RoleGroup).Label(kind.label()).
 		FocusGroup(ui.Horizontal|ui.Vertical).
