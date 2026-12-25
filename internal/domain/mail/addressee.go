@@ -137,6 +137,22 @@ func (a Addressee) Address() shared.Option[Recipient] {
 	return shared.Some(a.address)
 }
 
+// Label is the text that stands for the addressee on a line. The name is
+// untrusted, so a name that holds an at sign and is not the address is a
+// look-alike of one, and the address replaces it. Without a name the address
+// stands for the addressee. An addressee with no address shows its name as it
+// is.
+func (a Addressee) Label() string {
+	address := a.address.address
+	if address == "" {
+		return a.name
+	}
+	if a.name == "" || (HasAtSign(a.name) && !strings.EqualFold(a.name, address)) {
+		return address
+	}
+	return a.name
+}
+
 func (Addressee) String() string { return redactedAddressee }
 
 func (a Addressee) Format(state fmt.State, _ rune) { shared.WriteFormatted(state, a.String()) }

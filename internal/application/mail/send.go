@@ -74,6 +74,9 @@ func (w *MailWorkflow) SendMessage(ctx context.Context, draft domainmail.Draft, 
 	return w.finishSingleRequest(ctx, pending, w.provider.SendMail(ctx, w.accountID, draft))
 }
 
+// ReplyToMessage quotes the original below the typed text before it reserves
+// anything. An original that cannot be read is ErrReplyQuoteUnavailable and
+// leaves no reservation, marker or request.
 func (w *MailWorkflow) ReplyToMessage(
 	ctx context.Context,
 	draft domainmail.ReplyDraft,
@@ -82,7 +85,7 @@ func (w *MailWorkflow) ReplyToMessage(
 	if draft.Source().AccountID() != w.accountID {
 		return SendOutcome{}, appshared.ErrAccountMismatch
 	}
-	body, err := w.prepareOutgoingBody(ctx, draft.OutgoingBody())
+	body, err := w.quotedReplyBody(ctx, draft.Source(), draft.OutgoingBody())
 	if err != nil {
 		return SendOutcome{}, err
 	}
@@ -115,9 +118,10 @@ func (w *MailWorkflow) LoadReplyContext(ctx context.Context, source domainmail.R
 	return replyContext, nil
 }
 
-// ReplyAllToMessage advances the durable marker as it creates the draft, sets
-// and confirms the shown recipients, and sends. A draft whose recipients are not
-// confirmed stays in Drafts unsent.
+// ReplyAllToMessage quotes the original like ReplyToMessage. It then advances the
+// durable marker as it creates the draft, sets and confirms the shown
+// recipients, and sends. A draft whose recipients are not confirmed stays in
+// Drafts unsent.
 func (w *MailWorkflow) ReplyAllToMessage(
 	ctx context.Context,
 	draft domainmail.ReplyAllDraft,
@@ -126,7 +130,7 @@ func (w *MailWorkflow) ReplyAllToMessage(
 	if draft.Source().AccountID() != w.accountID {
 		return SendOutcome{}, appshared.ErrAccountMismatch
 	}
-	body, err := w.prepareOutgoingBody(ctx, draft.OutgoingBody())
+	body, err := w.quotedReplyBody(ctx, draft.Source(), draft.OutgoingBody())
 	if err != nil {
 		return SendOutcome{}, err
 	}

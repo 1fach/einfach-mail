@@ -4,7 +4,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd -P)"
 
-SYNC_COMMIT="a27c8d1"
+SYNC_COMMIT="b21fc21"
 EVERYSTATE_VERSION="0.4.13"
 RELEASE_URL="https://github.com/mattzcarey/everystate/releases/download/v${EVERYSTATE_VERSION}"
 CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/einfach-mail-formal/everystate-${EVERYSTATE_VERSION}"

@@ -339,6 +339,13 @@ func sendErrorMessage(provider appaccount.ProviderKind, err error) string {
 		return "Your sign-in needs attention. Open Accounts in Settings and reconnect."
 	case errors.Is(err, appshared.ErrAccountMismatch):
 		return "The active account changed. Open Accounts in Settings before sending."
+	// A busy folder is checked before the quote, which wraps it.
+	case errors.Is(err, appshared.ErrOperationInProgress):
+		return "Another mail operation is active. Nothing was sent. Try again shortly."
+	case errors.Is(err, appmail.ErrReplyQuoteUnavailable):
+		return "The original could not be read. Nothing was sent."
+	case errors.Is(err, domainmail.ErrOutgoingBodyTooLarge):
+		return "The message is too long. Nothing was sent."
 	case errors.Is(err, appmail.ErrSendBlocked):
 		return sendBlockedMessage(provider)
 	case errors.Is(err, appmail.ErrSendRefused):
