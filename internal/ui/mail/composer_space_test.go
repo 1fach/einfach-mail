@@ -2,6 +2,7 @@ package mail
 
 import (
 	"math"
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -80,5 +81,56 @@ func TestListMarkersAndQuoteBarTakeTheColorsOfTheDesign(t *testing.T) {
 	}
 	if got.QuoteBar != want.HairlineStrong {
 		t.Error("the bar along a quote is not the firm hairline")
+	}
+}
+
+func TestClickBesideOrBelowTheTextPutsTheCaretInTheMessage(t *testing.T) {
+	t.Parallel()
+	ui.TakeTurn(t)
+	r := newPopupRig(t, 3)
+	r.tt.Resize(1400, 900)
+	r.tt.Frame()
+	r.tt.Frame()
+	text := r.cs.doc.Text()
+	_, end := text.ParagraphRange(0)
+	n := text.Len()
+	line := r.at(2)
+	r.cs.doc.SetSelection(n, n)
+	r.tt.Frame()
+	// Beside the first line, far right of its text: the caret goes to that line.
+	r.tt.ClickAt(ui.Point{X: 1380, Y: line.Y})
+	r.tt.Frame()
+	if a, z := r.sel()[0], r.sel()[1]; a != z || a > end {
+		t.Errorf("a click beside the first line put the caret at %d..%d, want it in the first paragraph, up to %d", a, z, end)
+	}
+	r.cs.doc.SetSelection(0, 0)
+	r.tt.Frame()
+	// Below the text: the caret goes to its end.
+	box := r.editor()
+	r.tt.ClickAt(ui.Point{X: 1380, Y: box.Y + box.H - 10})
+	r.tt.Frame()
+	if a, z := r.sel()[0], r.sel()[1]; a != z || a != n {
+		t.Errorf("a click below the text put the caret at %d..%d, want %d", a, z, n)
+	}
+}
+
+func TestTextColumnStaysLeftAndNarrow(t *testing.T) {
+	t.Parallel()
+	ui.TakeTurn(t)
+	r := newPopupRig(t, 3)
+	r.tt.Resize(1400, 900)
+	r.cs.doc.SetText(richtext.NewText(strings.Repeat("word ", 400)))
+	r.cs.doc.SetSelection(0, 0)
+	r.tt.Frame()
+	r.tt.Frame()
+	left, _ := r.cs.doc.CaretRect()
+	r.cs.doc.SetSelection(1990, 1990)
+	r.tt.Frame()
+	for i := 5; i < 2000; i += 5 {
+		r.cs.doc.SetSelection(i, i)
+		r.tt.Frame()
+		if c, ok := r.cs.doc.CaretRect(); ok && c.X+c.W > left.X+composerColumnWidth+1 {
+			t.Fatalf("the text runs past the column of %v px: caret at %v from %v", composerColumnWidth, c.X, left.X)
+		}
 	}
 }

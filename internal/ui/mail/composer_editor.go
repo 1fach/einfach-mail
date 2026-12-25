@@ -135,7 +135,7 @@ const (
 
 func (v *View) buildComposerBody(cs *composerState) {
 	disabled := live(v, v.composerFieldsDisabled)
-	b := &composerBody{v: v, cs: cs, c: ui.Current(), disabled: disabled}
+	b := &composerBody{v: v, cs: cs, c: ui.Current(), disabled: disabled, areaWidth: ui.NewSignal[float32](0)}
 	b.area = ui.Column().Key(fmt.Sprintf("mail-composer-editor-%d", cs.session)).
 		Style(
 			s.Grow(1), s.Basis(0), s.MinHeight(theme.Length(composerEditorMinHeight)), s.Background(theme.Of().Card),
@@ -146,6 +146,8 @@ func (v *View) buildComposerBody(cs *composerState) {
 			b.buildToolbar()
 			b.buildLinkField()
 		})
+	size := b.area.Size()
+	ui.Watch(size.Get, func(now, _ ui.Size) { b.areaWidth.Set(now.Width) })
 	b.followFocus()
 }
 
@@ -157,6 +159,8 @@ type composerBody struct {
 	c        *ui.Context
 	disabled func() bool
 	area     ui.Element
+	// areaWidth is the width of the page, as laid out.
+	areaWidth *ui.Signal[float32]
 	// editor is the editor as last built, made anew as its look changes.
 	editor ui.Element
 
@@ -216,8 +220,9 @@ func (b *composerBody) buildEditor() {
 			TrackScroll(cs.scroll).
 			Key(fmt.Sprintf("mail-body-input-%d", cs.session)).
 			Style(
-				s.Grow(1), s.Basis(0), s.MinHeight(0), s.MaxWidth(composerColumnWidth+2*theme.SpaceXL),
-				s.Padding(theme.Space5, theme.SpaceXL, composerBottomRoom, theme.SpaceXL),
+				s.Grow(1), s.Basis(0), s.MinHeight(0),
+				s.PaddingTop(theme.Space5), s.PaddingBottom(composerBottomRoom), s.PaddingLeft(theme.SpaceXL),
+				s.PaddingRight(b.columnRoomRight),
 			).
 			OnPointer(cs.gate.pointer).
 			OnKeyUp(func(ui.KeyEvent) bool { cs.gate.keyUp(); return false })
@@ -238,6 +243,14 @@ func composerEditorTheme() *richtext.Theme {
 		Marker:           colors.TextSubtle,
 		QuoteBar:         colors.HairlineStrong,
 	}
+}
+
+// columnRoomRight is the room right of the text. The editor spans the page, so
+// that a click beside or below the text lands in it, and the text keeps its
+// column of composerColumnWidth at the left.
+func (b *composerBody) columnRoomRight() float32 {
+	width := b.areaWidth.Get()
+	return max(theme.SpaceXL, width-theme.SpaceXL-composerColumnWidth)
 }
 
 // key is asked about each key the editor gets, before the editor acts on it.
