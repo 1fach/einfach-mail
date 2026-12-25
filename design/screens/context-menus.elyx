@@ -5,31 +5,32 @@ import "design/components/context-menu.elyx" as menu
 import "internal/ui/icons/assets/arrow-bend-up-left.svg" as replyGlyph
 import "internal/ui/icons/assets/note-pencil.svg" as renameGlyph
 import "internal/ui/icons/assets/trash.svg" as trashGlyph
-import "design/components/nav-item.elyx" as nav
-import "internal/ui/icons/assets/tray.svg" as trayGlyph
-import "internal/ui/icons/assets/envelope-simple.svg" as unreadGlyph
-import "design/components/message-row.elyx" as rows
+import "design/blocks/reading-pane.elyx" as readers
+import "internal/ui/icons/assets/plus.svg" as plusGlyph
 import "design/components/controls.elyx" as controls
 import "internal/ui/icons/assets/info.svg" as detailsGlyph
 import "internal/ui/icons/assets/shield-warning.svg" as junkGlyph
+import "internal/ui/icons/assets/arrow-bend-double-up-left.svg" as replyAllGlyph
+import "internal/ui/icons/assets/arrow-bend-up-right.svg" as forwardGlyph
+import "internal/ui/icons/assets/archive.svg" as archiveGlyph
 import "internal/ui/icons/assets/flag.svg" as flagGlyph
+import "internal/ui/icons/assets/envelope-simple.svg" as unreadGlyph
+import "design/assets/icons/open-external.svg" as openGlyph
+import "design/components/nav-item.elyx" as nav
+import "internal/ui/icons/assets/tray.svg" as trayGlyph
+import "design/components/message-row.elyx" as rows
 import "design/components/event-chip.elyx" as events
 import "internal/ui/icons/assets/arrow-right.svg" as moveGlyph
 import "design/assets/icons/folder-minus.svg" as emptyGlyph
-import "internal/ui/icons/assets/arrow-bend-double-up-left.svg" as replyAllGlyph
-import "internal/ui/icons/assets/arrow-bend-up-right.svg" as forwardGlyph
 import "internal/ui/icons/assets/tag.svg" as tagGlyph
-import "internal/ui/icons/assets/archive.svg" as archiveGlyph
 import "internal/ui/icons/assets/folder.svg" as folderGlyph
 import "internal/ui/icons/assets/copy.svg" as copyGlyph
 import "design/assets/icons/download.svg" as saveGlyph
-import "design/assets/icons/open-external.svg" as openGlyph
 import "design/assets/icons/eye.svg" as previewGlyph
 import "design/assets/icons/image.svg" as imageGlyph
 import "internal/ui/icons/assets/check-circle.svg" as acceptGlyph
 import "design/assets/icons/question.svg" as tentativeGlyph
 import "internal/ui/icons/assets/x-circle.svg" as declineGlyph
-import "internal/ui/icons/assets/plus.svg" as plusGlyph
 import "internal/ui/icons/assets/calendar-blank.svg" as calendarGlyph
 import "internal/ui/icons/assets/arrows-clockwise.svg" as syncGlyph
 import "internal/ui/icons/assets/paper-plane-tilt.svg" as sentGlyph
@@ -1419,6 +1420,240 @@ contactMenu = frame {
         itemLabel {
           contents: "Copy email address"
         }
+      }
+    }
+  }
+}
+
+recipientMenu = frame {
+  doc: "A name on the reader's To, Cc or Bcc line, with the Address Book's person menu.",
+  left: 0px,
+  top: 2200px,
+  width: 620px,
+  height: 180px,
+  fill: {
+    linear-gradient: {
+      angle: 160deg,
+      stops: [
+        stop(0%, palette.colors.backdrop-top),
+        stop(100%, palette.colors.backdrop-bottom)
+      ]
+    }
+  },
+  border: palette.colors.hairline,
+  corner-radius: metrics.lengths.radius-m,
+  corner-smoothing: 0.6,
+  overflow: .clip,
+  children: [recipientCard, recipientRowMenu],
+
+  recipientCard = frame {
+    left: 16px,
+    top: 16px,
+    width: 392px,
+    height: 64px,
+    fill: palette.colors.surface-card,
+    border: palette.colors.hairline,
+    corner-radius: metrics.lengths.radius-m,
+    corner-smoothing: 0.6,
+    children: menuToLine,
+
+    menuToLine = frame : readers.recipientLine {
+      left: 24px,
+      top: 24px,
+
+      names {
+        @with-variant(readers.hoveredRecipient)
+        secondRecipient {}
+      }
+    }
+  }
+
+  recipientRowMenu = frame : menu.menuPanel {
+    doc: "Right-click, the Menu key or Shift+F10 on a name. New mail is left out when the account cannot send.",
+    left: 190px,
+    top: 56px,
+    overrides: [
+      insert(recipientNewMailItem, after = .nil),
+      insert(recipientCopyItem, after = recipientNewMailItem)
+    ],
+
+    recipientNewMailItem = frame : menu.hoveredMenuItem {
+      itemLead {
+        itemIcon {
+          contents: renameGlyph
+        }
+
+        itemLabel {
+          contents: "New mail"
+        }
+      }
+    }
+
+    recipientCopyItem = frame : menu.menuItem {
+      itemLead {
+        itemIcon {
+          contents: copyGlyph
+        }
+
+        itemLabel {
+          contents: "Copy email address"
+        }
+      }
+    }
+  }
+}
+
+recipientTooltip = frame {
+  doc: "The tooltip of a name holds only the real address, on hover and on keyboard focus.",
+  left: 1600px,
+  top: 2200px,
+  width: 1012px,
+  height: 152px,
+  fill: {
+    linear-gradient: {
+      angle: 160deg,
+      stops: [
+        stop(0%, palette.colors.backdrop-top),
+        stop(100%, palette.colors.backdrop-bottom)
+      ]
+    }
+  },
+  border: palette.colors.hairline,
+  corner-radius: metrics.lengths.radius-m,
+  corner-smoothing: 0.6,
+  overflow: .clip,
+  children: [
+    hoverCaption,
+    hoverCard,
+    focusCaption,
+    focusCard,
+    noAddressCaption,
+    noAddressCard
+  ],
+
+  hoverCaption = text {
+    left: 16px,
+    top: 16px,
+    fill: palette.colors.text-subtle,
+    contents: "Hover",
+    font-size: typo.typeScale.caption,
+    font-style: "SemiBold"
+  }
+
+  hoverCard = frame {
+    left: 16px,
+    top: 40px,
+    width: 316px,
+    height: 96px,
+    fill: palette.colors.surface-card,
+    border: palette.colors.hairline,
+    corner-radius: metrics.lengths.radius-m,
+    corner-smoothing: 0.6,
+    children: [hoverLine, hoverTip],
+
+    hoverLine = frame : readers.recipientLine {
+      left: 24px,
+      top: 24px,
+
+      names {
+        @with-variant(readers.hoveredRecipient)
+        secondRecipient {}
+      }
+    }
+
+    hoverTip = frame : readers.addressTooltip {
+      left: 100px,
+      top: 48px,
+
+      tooltipText {
+        contents: "elena.rostova@example.test"
+      }
+    }
+  }
+
+  focusCaption = text {
+    left: 348px,
+    top: 16px,
+    fill: palette.colors.text-subtle,
+    contents: "Keyboard focus",
+    font-size: typo.typeScale.caption,
+    font-style: "SemiBold"
+  }
+
+  focusCard = frame {
+    left: 348px,
+    top: 40px,
+    width: 316px,
+    height: 96px,
+    fill: palette.colors.surface-card,
+    border: palette.colors.hairline,
+    corner-radius: metrics.lengths.radius-m,
+    corner-smoothing: 0.6,
+    children: [focusLine, focusTip],
+
+    focusLine = frame : readers.recipientLine {
+      left: 24px,
+      top: 24px,
+
+      names {
+        @with-variant(readers.focusedRecipient)
+        secondRecipient {}
+      }
+    }
+
+    focusTip = frame : readers.addressTooltip {
+      left: 100px,
+      top: 48px,
+
+      tooltipText {
+        contents: "elena.rostova@example.test"
+      }
+    }
+  }
+
+  noAddressCaption = text {
+    left: 680px,
+    top: 16px,
+    fill: palette.colors.text-subtle,
+    contents: "Hover on a name-only person",
+    font-size: typo.typeScale.caption,
+    font-style: "SemiBold"
+  }
+
+  noAddressCard = frame {
+    doc: "The server gave no address, as for a legacy Exchange name. The name has no menu.",
+    left: 680px,
+    top: 40px,
+    width: 316px,
+    height: 96px,
+    fill: palette.colors.surface-card,
+    border: palette.colors.hairline,
+    corner-radius: metrics.lengths.radius-m,
+    corner-smoothing: 0.6,
+    children: [noAddressLine, noAddressTip],
+
+    noAddressLine = frame : readers.recipientLine {
+      left: 24px,
+      top: 24px,
+
+      names {
+        @with-variant(readers.hoveredRecipient)
+        secondRecipient {
+          nameBox {
+            nameLabel {
+              contents: "Jordan Reyes"
+            }
+          }
+        }
+      }
+    }
+
+    noAddressTip = frame : readers.addressTooltip {
+      left: 100px,
+      top: 48px,
+
+      tooltipText {
+        contents: "No email address"
       }
     }
   }

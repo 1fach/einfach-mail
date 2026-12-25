@@ -83,7 +83,10 @@ a screen of its own.
   `settingsExperimental` (the translucent navigation pane switch).
 - `context-menus.elyx`: every right-click menu over the surface it opens
   from. `attachmentMenu` shows both attachment menus: a previewable file
-  (Preview first) and a PDF (no Preview item).
+  (Preview first) and a PDF (no Preview item). `recipientMenu` is a name on
+  the reader's To, Cc or Bcc line with the Address Book's New mail and Copy
+  email address. `recipientTooltip` shows the address tooltip on hover and
+  on keyboard focus, and a person with no address.
 - `attachment-viewer.elyx`: the attachment viewer over the dimmed Mail
   workspace: `attachmentViewerImage` (a PNG in the Quick Look overlay),
   `attachmentViewerPopout` (the same preview in its own 960×740 window),
