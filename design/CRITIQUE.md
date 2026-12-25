@@ -25,7 +25,7 @@ below, this table wins.
 | Header strips | Every first content pane starts with a 52 px strip: `[sidebar toggle] [Search mail] [Sync]` over the message list, `[toggle] [Search contacts]` over the contact list, `[toggle] Today [‹ ›] range … [Grid / Agenda] [Sync]` in Calendar. Settings is a dialog, not a pane, so it has no strip. There is no folder title row: the selected sidebar row names the folder, and the title bar says `Mail · Inbox` only while the sidebar is hidden. |
 | Rail | The selected destination is a solid accent rounded square with a white glyph. Mail's badge is a quiet dot; the unread number lives only on the Inbox row. |
 | Folder hues | Inbox blue, Drafts magenta, Sent Items sky, Archive indigo, Junk Email amber, Deleted Items coral, custom folders neutral (`folder-*` tokens, 3:1 or better on the sidebar in both appearances). Settings sections reuse them: Accounts blue, Appearance amber, Notifications coral, Experimental indigo. |
-| Glass pills | `components/button.elyx#pillGroup` is a translucent, blurred capsule of icon buttons split by hairlines, with a soft drop shadow and a 1 px inner highlight. The reading pane groups `[Reply, Reply all, Forward]`, `[Archive, Flag, Mark unread]`, `[Junk, Delete, Move]`, `[Pop out]` and `[More]`; Calendar groups previous / next; the composer's Pop out / Dock back uses the same capsule. Popovers, menus, the link preview and the composer's format popup and toolbar keep frosted glass. |
+| Glass pills | `components/button.elyx#pillGroup` is a translucent, blurred capsule of icon buttons split by hairlines, with a soft drop shadow and a 1 px inner highlight. The reading pane groups `[Reply, Reply all, Forward]`, `[Archive, Flag, Mark unread]`, `[Junk, Delete, Move]`, `[Pop out]` and `[More]`; Calendar groups previous / next; the composer's Pop out / Dock back uses the same capsule. Popovers, menus and the link preview keep frosted glass. The composer's format popup, link field and toolbar are solid, because the app cannot blur behind them. |
 | Message rows | Unread dot, 32 px avatar, then an optional fourth line of tinted category chips (`Planning`, `Reports`) and compact attachment pills (`Q4-plan.pdf`). A row with a pill drops the paperclip mark, which would say the same thing. |
 | Settings | A modal dialog over the dimmed workspace, not a destination page. It opens centered at a fixed 840×640 on every section, moves by its header strip and resizes from its edges. A 200 px section sidebar (Accounts blue, Appearance amber, Notifications coral, Experimental indigo) sits beside the section pane; × at the top right, Esc, or a click on the scrim closes it. Preferences sit in 12 px glass inset groups with 1 px row dividers and right-aligned native controls. See Settings dialog below. |
 
@@ -204,11 +204,12 @@ until they are wanted. Option C of three was chosen. A (popup only) and B
   ink, quotes have a 3 px rule and muted text. The 64 px bottom padding lets
   the last line scroll above the toolbar.
 - **Popup.** A finished selection, by pointer or Shift+arrows, shows a small
-  frosted popup with Bold, Italic, Underline, Strikethrough, Code and Link.
-  It never shows while dragging. Typing, Esc, a click away or an empty
-  selection hides it. It sits 8 px above the caret end of the selection,
-  flips below near the top and stays inside the editor. The editor reports
-  only the caret's box, so it never centers on the whole selection.
+  popup with Bold, Italic, Underline, Strikethrough, Code and Link. It never
+  shows while dragging. Typing, Esc, a click away or an empty selection
+  hides it. It sits 8 px outside the selection: below its end when selecting
+  forward, above its start when selecting backward. It flips where that side
+  has no room and stays inside the editor. The editor reports only the
+  caret's box, so it never centers on the whole selection.
 - **Aa.** Aa in the footer opens the full toolbar: character formats,
   Heading, lists, Quote, Link. It floats 12 px above the page bottom,
   centered on the text column. It starts closed in every new message. While
@@ -259,14 +260,15 @@ Decisions:
 
 Only the composer's text menu shows shortcut hints, because its commands
 are the editor's own keys. No other menu item has a key binding today.
-A destructive item is red, comes last, and always opens a confirmation.
+A destructive item is red, comes last in its group, and always opens a
+confirmation.
 
 | Surface | Items, in order (`—` is a separator) | Destructive | App rules |
 | --- | --- | --- | --- |
-| Ordinary folder | Rename… · Move… — Empty folder… · Delete folder… | Delete folder… | Delete moves the folder and its subfolders to Deleted Items after confirmation. |
-| Well-known folder other than Deleted Items | Empty folder… | — | Well-known folders cannot be renamed, moved or deleted. |
-| Deleted Items | Empty Deleted Items… | Empty Deleted Items… | Permanent; confirmed by "Empty Deleted Items permanently?". |
-| Folder inside Deleted Items | Rename… · Move… — Empty folder… | — | No Delete folder… there. |
+| Ordinary folder | Rename… · Move… · Mark all as read — Empty folder… · Delete folder… — New folder… | Delete folder… | Delete moves the folder and its subfolders to Deleted Items after confirmation. |
+| Well-known folder other than Deleted Items | Mark all as read — Empty folder… — New folder… | — | Well-known folders cannot be renamed, moved or deleted. |
+| Deleted Items | Mark all as read — Empty Deleted Items… — New folder… | Empty Deleted Items… | Permanent; confirmed by "Empty Deleted Items permanently?". |
+| Folder inside Deleted Items | Rename… · Move… · Mark all as read — Empty folder… — New folder… | — | No Delete folder… there. |
 | Message row | Reply · Reply all · Forward — Mark as unread · Flag · Categories… · Move to Other — Archive · Move to… · Copy to… · Mark as junk — Delete | Delete | Labels follow state: Mark as read, Complete flag, Move to Focused. |
 | Attachment chip | Preview — Save as… · Open… · Show in folder | — | Preview appears only for a type the viewer draws (image, text, Markdown, CSV) and is left out, not disabled, for anything else. Open… appears only when the open policy allows the file's name and saved extension, and it confirms first. Blocked types keep Save as… and Show in folder. |
 | Own event, primary calendar | Open details · Edit event… — Delete event… | Delete event… | Needs write capability; a repeating event asks whether to change this occurrence or the series. |

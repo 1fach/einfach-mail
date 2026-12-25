@@ -248,7 +248,19 @@ export attachmentViewerPopout = frame : shell.windowShell {
 
   popoutStage = frame : viewers.imageStage {
     width: 100%,
-    height: 100%
+    height: 100%,
+
+    bitmap {
+      chartBody {
+        plot {
+          width: 798px
+        }
+
+        height: 367px
+      }
+
+      height: 513px
+    }
   }
 }
 

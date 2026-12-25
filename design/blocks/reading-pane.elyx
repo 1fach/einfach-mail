@@ -206,6 +206,7 @@ export readingPane = frame {
             }
 
             recipientsLine = text {
+              doc: "The app adds this line with issue #771.",
               fill: palette.colors.text-subtle,
               contents: "To Ada Lin, Elena Rostova",
               font-size: 13
@@ -399,5 +400,39 @@ export readingPlaceholder = frame {
     fill: palette.colors.text-subtle,
     contents: "Open in its own window",
     font-size: typo.typeScale.body
+  }
+}
+
+export classifiedReadingPane = frame : readingPane {
+  doc: "Where the tabs do not say the message's view, as in search results, the subject row does: In Focused or In Other.",
+  left: 1944px,
+  top: 0px,
+
+  readingCard {
+    messageHeader {
+      subjectRow {
+        overrides: [
+          insert(
+            classificationBadge,
+            after = readingPane.readingCard.messageHeader.subjectRow.planningChip
+          )
+        ]
+      }
+    }
+  }
+
+  classificationBadge = frame {
+    meta: {code: "internal/ui/mail/classification.go"},
+    layout: {stack: {align-items: .center}},
+    fill: palette.colors.surface-sunken,
+    corner-radius: metrics.lengths.radius-pill,
+    padding: [0px, 6px],
+    children: classificationLabel,
+
+    classificationLabel = text {
+      fill: palette.colors.text-primary,
+      contents: "In Other",
+      font-size: typo.typeScale.caption
+    }
   }
 }

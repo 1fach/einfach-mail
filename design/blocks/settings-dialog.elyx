@@ -252,7 +252,8 @@ export iconTile = frame {
   }
 }
 
-// Pill switch for an on/off preference.
+// Pill switch for an on/off preference. The off knob is text-subtle, because
+// control-border is under 3:1 on the track.
 @variants(onSwitch)
 export toggleSwitch = frame {
   left: 760px,
@@ -269,7 +270,7 @@ export toggleSwitch = frame {
   knob = frame {
     width: 20px,
     height: 20px,
-    fill: palette.colors.control-border,
+    fill: palette.colors.text-subtle,
     shadow: {
       drop-shadow: {
         color: palette.colors.shadow-key,

@@ -551,7 +551,7 @@ export composerPane = frame {
 
     selectionPopup = frame : popup {
       left: 310px,
-      top: 236px,
+      top: 312px,
       display: .none,
       ignore-stack: .true
     }
@@ -738,12 +738,12 @@ export textCaret = frame {
 // headings are paragraph formats, so they live in the toolbar, the right-click
 // menu and typing.
 popup = frame {
-  doc: "Shows once a selection is finished, not while dragging. Typing, Esc or a click away hides it. Sits above the caret end and flips below near the top.",
+  doc: "Shows once a selection is finished, not while dragging. Typing, Esc or a click away hides it. Sits 8 px outside the selection: below its end when selecting forward, above its start when selecting backward. Flips where that side has no room.",
   left: 1400px,
   top: 120px,
   height: 36px,
   layout: {stack: {align-items: .center, item-gap: 2px}},
-  fill: palette.colors.glass-menu,
+  fill: [palette.colors.surface-card, palette.colors.glass-pill],
   border: [
     palette.colors.glass-rim,
     {color: palette.colors.glass-edge, opacity: 0.8, position: .outside}
@@ -765,7 +765,6 @@ popup = frame {
       }
     }
   ],
-  filter: {type: .background-blur, radius: 40px, saturation: 1.8},
   corner-radius: metrics.lengths.radius-pill,
   padding: [0px, 4px],
   children: [
@@ -820,7 +819,7 @@ toolbar = frame {
   top: 320px,
   height: 36px,
   layout: {stack: {align-items: .center, item-gap: 2px}},
-  fill: palette.colors.glass-menu,
+  fill: [palette.colors.surface-card, palette.colors.glass-pill],
   border: [
     palette.colors.glass-rim,
     {color: palette.colors.glass-edge, opacity: 0.6, position: .outside}
@@ -841,7 +840,6 @@ toolbar = frame {
       }
     }
   ],
-  filter: {type: .background-blur, radius: 24px, saturation: 1.6},
   corner-radius: metrics.lengths.radius-pill,
   padding: [0px, 4px],
   children: [
@@ -926,7 +924,7 @@ linkPopover = frame {
   left: 1400px,
   top: 520px,
   layout: {stack: {align-items: .center, item-gap: 6px}},
-  fill: palette.colors.glass-menu,
+  fill: [palette.colors.surface-card, palette.colors.glass-pill],
   border: [
     palette.colors.glass-rim,
     {color: palette.colors.glass-edge, opacity: 0.8, position: .outside}
@@ -948,7 +946,6 @@ linkPopover = frame {
       }
     }
   ],
-  filter: {type: .background-blur, radius: 40px, saturation: 1.8},
   corner-radius: 10px,
   corner-smoothing: 0.6,
   padding: 6px,
