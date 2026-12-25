@@ -39,7 +39,7 @@ func (v *View) buildAttendeeFields(comp *composer) {
 			v.buildAttendeeList(form)
 			ui.Row().Key("composer-attendee-add").Style(s.Align(s.Center), s.Gap(theme.SpaceM), s.MinHeight(theme.Length(composerRowHeight))).Children(func() {
 				input := ui.TextInputBase(inputs.attendee).Placeholder("name@example.com").OnSubmit(add)
-				input.Style(s.Grow(1), s.MinWidth(theme.Length(attendeeInputMinSize)), s.FontSize(theme.Label), s.TextColor(p.Text))
+				input.Style(s.Grow(1), s.MinWidth(theme.Length(attendeeInputMinSize)), s.FontSize(theme.Body), s.TextColor(p.Text))
 				v.rowFocus.Target(rowAttendees).Bind(input.Key("composer-attendee-input").Label("Attendee email address"))
 				input.OnChange(store(v, inputs.attendee, &form.input))
 				components.PillSegmented(components.PillSegmentedSpec{
