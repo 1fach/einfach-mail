@@ -752,6 +752,7 @@ export mailComposerReply = frame : mailComposerInline {
       subjectField {
         subjectValue {
           doc: "The original subject. It cannot be changed, and Re: is added when the reply is sent.",
+          contents: "Q4 planning review",
           font-style: "Regular"
         }
       }
