@@ -74,7 +74,7 @@ func ownListMarkStart(text richtext.Text, caret int) (int, bool) {
 	start, end := text.ParagraphRange(caret)
 	style := text.ParagraphStyleAt(caret)
 	style.ID, style.List, style.Indent = "", richtext.NoList, 0
-	if end != caret || style != (richtext.ParagraphStyle{}) {
+	if style != (richtext.ParagraphStyle{}) {
 		return 0, false
 	}
 	typed := text.Slice(start, end).String()

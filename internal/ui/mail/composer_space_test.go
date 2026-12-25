@@ -145,6 +145,33 @@ func TestRoomIsWorkedOutAgainOnlyWhenParagraphsOrStylesMayHaveChanged(t *testing
 		t.Error("the room was not worked out again for a new paragraph")
 	}
 	r.tt.Key(0, ui.KeyBackspace)
+	// A style change in another paragraph is seen, though the letters are the same.
+	r.cs.doc.Edit(func(e *richtext.Edit) {
+		e.FormatParagraphs(0, 0, func(s *richtext.ParagraphStyle) { s.List = richtext.Bullets })
+	})
+	r.tt.Frame()
+	want = []float32{4, 4, 12}
+	check("after a style change in another paragraph")
+	r.cs.doc.Edit(func(e *richtext.Edit) {
+		e.FormatParagraphs(0, 0, func(s *richtext.ParagraphStyle) { s.List = richtext.NoList })
+	})
+	r.tt.Frame()
+	want = []float32{12, 4, 12}
+	// A letter less and a style change in the paragraph with the caret.
+	last := paragraphStart(r.cs, 3)
+	r.cs.doc.Edit(func(e *richtext.Edit) {
+		e.ReplaceString(last, last+1, "", richtext.Attributes{})
+		e.FormatParagraphs(last, last, func(s *richtext.ParagraphStyle) { s.List = richtext.Bullets })
+		e.Select(last, last)
+	})
+	r.tt.Frame()
+	want = []float32{12, 4, 4}
+	check("after a letter less and a style change under the caret")
+	r.cs.doc.Edit(func(e *richtext.Edit) {
+		e.FormatParagraphs(last, last, func(s *richtext.ParagraphStyle) { s.List = richtext.NoList })
+	})
+	r.tt.Frame()
+	want = []float32{12, 4, 12}
 	// A style change that keeps the length and the count is seen too.
 	r.cs.doc.SetSelection(0, 0)
 	r.cs.doc.ToggleList(richtext.Bullets)

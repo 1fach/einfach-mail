@@ -474,6 +474,29 @@ func TestListItemTakesNoMarkButItsOwnInAnEmptyItem(t *testing.T) {
 			t.Fatalf("text = %q, want the mark kept in an item with text", got)
 		}
 	})
+	t.Run("a space after text that starts like the mark", func(t *testing.T) {
+		_, tt, cs := formattingComposer(t)
+		typeLines(tt, "- one\n")
+		cs.doc.InsertText("- abc")
+		typeLines(tt, " ")
+		if got := cs.bodyText(); got != "one\n- abc " {
+			t.Fatalf("text = %q, want the text kept", got)
+		}
+	})
+	t.Run("a dot and a space in a numbered item", func(t *testing.T) {
+		_, tt, cs := formattingComposer(t)
+		typeLines(tt, "1. a\n. ")
+		if got := cs.bodyText(); got != "a\n. " {
+			t.Fatalf("text = %q, want the dot kept", got)
+		}
+	})
+	t.Run("a number with letters in a numbered item", func(t *testing.T) {
+		_, tt, cs := formattingComposer(t)
+		typeLines(tt, "1. a\n1a. ")
+		if got := cs.bodyText(); got != "a\n1a. " {
+			t.Fatalf("text = %q, want the mark kept", got)
+		}
+	})
 	t.Run("pasted text", func(t *testing.T) {
 		_, tt, cs := formattingComposer(t)
 		typeLines(tt, "- one\n")
