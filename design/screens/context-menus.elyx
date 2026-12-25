@@ -42,7 +42,7 @@ folderMenu = frame {
   left: 0px,
   top: 0px,
   width: 980px,
-  height: 480px,
+  height: 630px,
   fill: {
     linear-gradient: {
       angle: 160deg,
@@ -133,9 +133,12 @@ folderMenu = frame {
     overrides: [
       insert(renameItem, after = .nil),
       insert(moveItem, after = renameItem),
-      insert(folderSeparator, after = moveItem),
+      insert(markReadItem, after = moveItem),
+      insert(folderSeparator, after = markReadItem),
       insert(emptyItem, after = folderSeparator),
-      insert(deleteItem, after = emptyItem)
+      insert(deleteItem, after = emptyItem),
+      insert(createSeparator, after = deleteItem),
+      insert(newFolderItem, after = createSeparator)
     ],
 
     renameItem = frame : menu.hoveredMenuItem {
@@ -158,6 +161,18 @@ folderMenu = frame {
 
         itemLabel {
           contents: "Move…"
+        }
+      }
+    }
+
+    markReadItem = frame : menu.menuItem {
+      itemLead {
+        itemIcon {
+          contents: acceptGlyph
+        }
+
+        itemLabel {
+          contents: "Mark all as read"
         }
       }
     }
@@ -187,6 +202,20 @@ folderMenu = frame {
         }
       }
     }
+
+    createSeparator = frame : menu.menuSeparator {}
+
+    newFolderItem = frame : menu.menuItem {
+      itemLead {
+        itemIcon {
+          contents: plusGlyph
+        }
+
+        itemLabel {
+          contents: "New folder…"
+        }
+      }
+    }
   }
 
   wellKnownCaption = text {
@@ -202,7 +231,27 @@ folderMenu = frame {
     doc: "Well-known folders cannot be renamed, moved or deleted.",
     left: 560px,
     top: 64px,
-    overrides: [insert(wellKnownEmpty, after = .nil)],
+    overrides: [
+      insert(wellKnownMarkRead, after = .nil),
+      insert(wellKnownSeparator, after = wellKnownMarkRead),
+      insert(wellKnownEmpty, after = wellKnownSeparator),
+      insert(wellKnownCreateSeparator, after = wellKnownEmpty),
+      insert(wellKnownNewFolder, after = wellKnownCreateSeparator)
+    ],
+
+    wellKnownMarkRead = frame : menu.menuItem {
+      itemLead {
+        itemIcon {
+          contents: acceptGlyph
+        }
+
+        itemLabel {
+          contents: "Mark all as read"
+        }
+      }
+    }
+
+    wellKnownSeparator = frame : menu.menuSeparator {}
 
     wellKnownEmpty = frame : menu.menuItem {
       itemLead {
@@ -215,11 +264,25 @@ folderMenu = frame {
         }
       }
     }
+
+    wellKnownCreateSeparator = frame : menu.menuSeparator {}
+
+    wellKnownNewFolder = frame : menu.menuItem {
+      itemLead {
+        itemIcon {
+          contents: plusGlyph
+        }
+
+        itemLabel {
+          contents: "New folder…"
+        }
+      }
+    }
   }
 
   deletedCaption = text {
     left: 560px,
-    top: 176px,
+    top: 218px,
     fill: palette.colors.text-subtle,
     contents: "Deleted Items",
     font-size: typo.typeScale.caption,
@@ -229,8 +292,28 @@ folderMenu = frame {
   deletedMenu = frame : menu.menuPanel {
     doc: "Permanent; confirmed by the Empty Deleted Items permanently? dialog.",
     left: 560px,
-    top: 200px,
-    overrides: [insert(emptyDeleted, after = .nil)],
+    top: 242px,
+    overrides: [
+      insert(deletedMarkRead, after = .nil),
+      insert(deletedSeparator, after = deletedMarkRead),
+      insert(emptyDeleted, after = deletedSeparator),
+      insert(deletedCreateSeparator, after = emptyDeleted),
+      insert(deletedNewFolder, after = deletedCreateSeparator)
+    ],
+
+    deletedMarkRead = frame : menu.menuItem {
+      itemLead {
+        itemIcon {
+          contents: acceptGlyph
+        }
+
+        itemLabel {
+          contents: "Mark all as read"
+        }
+      }
+    }
+
+    deletedSeparator = frame : menu.menuSeparator {}
 
     emptyDeleted = frame : menu.destructiveMenuItem {
       itemLead {
@@ -243,11 +326,25 @@ folderMenu = frame {
         }
       }
     }
+
+    deletedCreateSeparator = frame : menu.menuSeparator {}
+
+    deletedNewFolder = frame : menu.menuItem {
+      itemLead {
+        itemIcon {
+          contents: plusGlyph
+        }
+
+        itemLabel {
+          contents: "New folder…"
+        }
+      }
+    }
   }
 
   nestedCaption = text {
     left: 560px,
-    top: 312px,
+    top: 396px,
     fill: palette.colors.text-subtle,
     contents: "A folder inside Deleted Items",
     font-size: typo.typeScale.caption,
@@ -257,12 +354,15 @@ folderMenu = frame {
   nestedMenu = frame : menu.menuPanel {
     doc: "Folders already in Deleted Items have no Delete folder… here.",
     left: 560px,
-    top: 336px,
+    top: 420px,
     overrides: [
       insert(nestedRename, after = .nil),
       insert(nestedMove, after = nestedRename),
-      insert(nestedSeparator, after = nestedMove),
-      insert(nestedEmpty, after = nestedSeparator)
+      insert(nestedMarkRead, after = nestedMove),
+      insert(nestedSeparator, after = nestedMarkRead),
+      insert(nestedEmpty, after = nestedSeparator),
+      insert(nestedCreateSeparator, after = nestedEmpty),
+      insert(nestedNewFolder, after = nestedCreateSeparator)
     ],
 
     nestedRename = frame : menu.menuItem {
@@ -289,6 +389,18 @@ folderMenu = frame {
       }
     }
 
+    nestedMarkRead = frame : menu.menuItem {
+      itemLead {
+        itemIcon {
+          contents: acceptGlyph
+        }
+
+        itemLabel {
+          contents: "Mark all as read"
+        }
+      }
+    }
+
     nestedSeparator = frame : menu.menuSeparator {}
 
     nestedEmpty = frame : menu.menuItem {
@@ -299,6 +411,20 @@ folderMenu = frame {
 
         itemLabel {
           contents: "Empty folder…"
+        }
+      }
+    }
+
+    nestedCreateSeparator = frame : menu.menuSeparator {}
+
+    nestedNewFolder = frame : menu.menuItem {
+      itemLead {
+        itemIcon {
+          contents: plusGlyph
+        }
+
+        itemLabel {
+          contents: "New folder…"
         }
       }
     }

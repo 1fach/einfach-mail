@@ -259,14 +259,15 @@ Decisions:
 
 Only the composer's text menu shows shortcut hints, because its commands
 are the editor's own keys. No other menu item has a key binding today.
-A destructive item is red, comes last, and always opens a confirmation.
+A destructive item is red, comes last in its group, and always opens a
+confirmation.
 
 | Surface | Items, in order (`—` is a separator) | Destructive | App rules |
 | --- | --- | --- | --- |
-| Ordinary folder | Rename… · Move… — Empty folder… · Delete folder… | Delete folder… | Delete moves the folder and its subfolders to Deleted Items after confirmation. |
-| Well-known folder other than Deleted Items | Empty folder… | — | Well-known folders cannot be renamed, moved or deleted. |
-| Deleted Items | Empty Deleted Items… | Empty Deleted Items… | Permanent; confirmed by "Empty Deleted Items permanently?". |
-| Folder inside Deleted Items | Rename… · Move… — Empty folder… | — | No Delete folder… there. |
+| Ordinary folder | Rename… · Move… · Mark all as read — Empty folder… · Delete folder… — New folder… | Delete folder… | Delete moves the folder and its subfolders to Deleted Items after confirmation. |
+| Well-known folder other than Deleted Items | Mark all as read — Empty folder… — New folder… | — | Well-known folders cannot be renamed, moved or deleted. |
+| Deleted Items | Mark all as read — Empty Deleted Items… — New folder… | Empty Deleted Items… | Permanent; confirmed by "Empty Deleted Items permanently?". |
+| Folder inside Deleted Items | Rename… · Move… · Mark all as read — Empty folder… — New folder… | — | No Delete folder… there. |
 | Message row | Reply · Reply all · Forward — Mark as unread · Flag · Categories… · Move to Other — Archive · Move to… · Copy to… · Mark as junk — Delete | Delete | Labels follow state: Mark as read, Complete flag, Move to Focused. |
 | Attachment chip | Preview — Save as… · Open… · Show in folder | — | Preview appears only for a type the viewer draws (image, text, Markdown, CSV) and is left out, not disabled, for anything else. Open… appears only when the open policy allows the file's name and saved extension, and it confirms first. Blocked types keep Save as… and Show in folder. |
 | Own event, primary calendar | Open details · Edit event… — Delete event… | Delete event… | Needs write capability; a repeating event asks whether to change this occurrence or the series. |
