@@ -2,6 +2,7 @@ package provider
 
 import (
 	"context"
+	"time"
 
 	domainmail "einfach-mail/internal/domain/mail"
 )
@@ -45,4 +46,16 @@ func MapSendResponseErrorForTest(err error) error { return mapSendResponseError(
 // lookups of one opened message. It must be set before the provider is used.
 func (p *Provider) EndRecipientLookupsWith(window func(context.Context) (context.Context, context.CancelFunc)) {
 	p.lookupWindow = window
+}
+
+// RecipientLookupWindowLeft reports how long the default window leaves the
+// legacy address lookups of one opened message, or -1 when it has no deadline.
+func (p *Provider) RecipientLookupWindowLeft(ctx context.Context) time.Duration {
+	window, stop := p.recipientLookupContext(ctx)
+	defer stop()
+	deadline, ok := window.Deadline()
+	if !ok {
+		return -1
+	}
+	return time.Until(deadline)
 }

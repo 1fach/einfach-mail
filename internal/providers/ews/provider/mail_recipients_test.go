@@ -10,6 +10,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	appaccount "einfach-mail/internal/application/account"
 	appmail "einfach-mail/internal/application/mail"
@@ -386,5 +387,14 @@ func TestFetchMessageContentDoesNotRememberAFailedLookup(t *testing.T) {
 	second, err := f.open(t)
 	if err != nil || listed(second.Recipients().To()) != "Legacy 0<legacy0@example.test>" {
 		t.Fatalf("second open = %q, %v, want the address once the server answers", listed(second.Recipients().To()), err)
+	}
+}
+
+func TestRecipientLookupsEndOneSecondAfterTheyStartByDefault(t *testing.T) {
+	t.Parallel()
+	f := newContentFixture(t, profile2013SP1, nil, func(*syntheticEWS, string, string) (int, string) { return 0, "" })
+	left := f.prov.RecipientLookupWindowLeft(t.Context())
+	if left <= 500*time.Millisecond || left > time.Second {
+		t.Fatalf("the default window has %v left, want a little under 1s", left)
 	}
 }

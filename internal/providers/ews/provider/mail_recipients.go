@@ -37,12 +37,13 @@ type recipientLookups struct {
 
 // smtpAddress returns the SMTP address of a legacy Exchange address, from the
 // session when it knows it and otherwise from one ResolveNames call. When the
-// budget or the window is spent it returns false without calling the server.
+// budget is spent it returns false without calling the server, and a call that
+// outlives the window fails with the window's context.
 func (l *recipientLookups) smtpAddress(ex string) (string, bool) {
 	if smtp, cached := l.session.cachedEXAddress(ex); cached {
 		return smtp, smtp != ""
 	}
-	if l.remaining == 0 || l.ctx.Err() != nil {
+	if l.remaining == 0 {
 		return "", false
 	}
 	l.remaining--
