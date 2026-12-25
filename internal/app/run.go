@@ -67,6 +67,26 @@ func mainWindowOptions(width, height int, stateKey string, translucent bool, con
 	}
 }
 
+// mainWindowCloseSource is the part of *mygo.Window that main-window close
+// confirmation needs, so tests can drive OnClose without a desktop.
+type mainWindowCloseSource interface {
+	OnClose(fn func(e *mygo.CloseEvent)) (off func())
+	Update(fn func())
+}
+
+// guardMainWindowClose prevents closing the main window while an unsaved
+// message would be lost, and asks the workspace to confirm once. A quit
+// (Ctrl+C, SIGTERM, App.Quit) is never prevented.
+func guardMainWindowClose(win mainWindowCloseSource, ws *workspace.Workspace) {
+	win.OnClose(func(e *mygo.CloseEvent) {
+		if e.Quitting || !ws.ShouldConfirmWindowClose() {
+			return
+		}
+		e.PreventDefault()
+		win.Update(ws.AskWindowClose)
+	})
+}
+
 func openMail(win *mygo.Window, ws *workspace.Workspace) {
 	if win == nil {
 		return
@@ -179,6 +199,7 @@ func Run() error {
 			return mygo.NewWindow(mainWindowOptions(width, height, stateKey, initialTranslucent, ui.View(ws.Build)))
 		})
 		maximized.follow(win)
+		guardMainWindowClose(win, ws)
 		popouts.closeWithMain(win)
 		winMu.Lock()
 		mainWin = win

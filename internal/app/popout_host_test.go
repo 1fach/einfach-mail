@@ -16,7 +16,7 @@ import (
 
 type fakeNative struct {
 	focused, minimized, toggled int
-	closes                      int
+	closes, closed              int
 	maximized                   bool
 	vibrancy                    mygo.Vibrancy
 	onClose                     func(e *mygo.CloseEvent)
@@ -59,15 +59,21 @@ func (n *fakeNative) OnClosed(fn func()) func() {
 
 // Close is the native close: as in the toolkit, the close listener may veto it,
 // and a close that goes through ends in OnClosed.
-func (n *fakeNative) Close() {
+func (n *fakeNative) Close() { n.closeWith(false) }
+
+// closeQuitting simulates a close driven by App.Quit, SIGINT or SIGTERM.
+func (n *fakeNative) closeQuitting() { n.closeWith(true) }
+
+func (n *fakeNative) closeWith(quitting bool) {
 	n.closes++
-	ev := &mygo.CloseEvent{}
+	ev := &mygo.CloseEvent{Quitting: quitting}
 	if n.onClose != nil {
 		n.onClose(ev)
 	}
 	if ev.DefaultPrevented() {
 		return
 	}
+	n.closed++
 	if n.onClosed != nil {
 		n.onClosed()
 	}

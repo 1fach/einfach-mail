@@ -11,6 +11,10 @@ import (
 // confirmWidth is the width of a confirmation at the usual text size.
 const confirmWidth float32 = 440
 
+// UnsavedMessageNotice explains that confirming closes an unsaved composer
+// without saving it. Shared by Sign out and Window close so they cannot drift.
+const UnsavedMessageNotice = "The message you are writing is closed and not saved."
+
 // dialogRise is how far below its place a dialog's panel starts.
 const dialogRise float32 = 6
 
