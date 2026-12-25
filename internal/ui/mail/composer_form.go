@@ -172,18 +172,17 @@ func (v *View) buildComposerFormFields(cs *composerState) {
 		field("mail-subject-input", "Subject", cs.subject, wants(fieldSubject, focusSubject))
 	case composerReply:
 		composerRow("mail-reply-context", "To", labelWidth, func() {
-			ui.Text("The mail service will use the original message's reply recipients, including Reply-To when present.").
-				Style(s.Grow(1), s.MinWidth(0), s.FontSize(theme.Label), s.TextColor(theme.Of().TextMuted))
+			ui.Text("The sender, or the Reply-To address if one is set.").
+				Style(s.Grow(1), s.MinWidth(0), s.FontSize(theme.Label), s.TextColor(theme.Of().TextSubtle))
 		})
 		buildComposerSourceSubject("mail-reply-subject", labelWidth, cs.sourceSubject, cs.hasSourceSubj)
 	case composerReplyAll:
 		composerRow("mail-reply-all-row", "", labelWidth, func() { v.buildReplyAllRecipients(cs) })
-		buildComposerSourceNote("mail-reply-all-context", labelWidth, "Reply all goes to exactly the recipients shown above.")
 		buildComposerSourceSubject("mail-reply-all-subject", labelWidth, cs.sourceSubject, cs.hasSourceSubj)
 	case composerForward:
 		recipients(recipientRow{id: "mail-forward-recipient-input", label: "Forward to", value: cs.to, multi: true, field: fieldTo, focus: wants(fieldTo, true)})
 		contactsNotice()
-		buildComposerSourceSubject("mail-forward-subject", labelWidth, cs.sourceSubject, cs.hasSourceSubj)
+		buildComposerSourceSubject("mail-forward-subject", labelWidth, "Original subject: "+cs.sourceSubject, cs.hasSourceSubj)
 		buildComposerSourceNote("mail-forward-context", labelWidth, "Forward the original message.")
 		ui.Column().Style(s.Padding(0, theme.SpaceXL)).Children(func() { v.buildForwardAttachmentNotice(cs) })
 	}
@@ -301,12 +300,14 @@ func buildComposerSourceNote(id string, labelWidth float32, text string) {
 	})
 }
 
-func buildComposerSourceSubject(id string, labelWidth float32, subject string, hasSubject bool) {
+// buildComposerSourceSubject shows the subject of the original, which a reply
+// cannot change.
+func buildComposerSourceSubject(id string, labelWidth float32, shown string, hasSubject bool) {
 	if !hasSubject {
 		return
 	}
 	composerRow(id, "Subject", labelWidth, func() {
-		ui.Text("Original subject: "+subject).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.FontSize(theme.Body))
+		ui.Text(shown).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.FontSize(theme.Body))
 	})
 }
 

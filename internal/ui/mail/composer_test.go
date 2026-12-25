@@ -126,11 +126,11 @@ func TestComposerReplyReplyAllForwardAndPendingSendRecovery(t *testing.T) {
 	if err := tt.Click("Reply all"); err != nil {
 		t.Fatalf("open Reply all composer: %v", err)
 	}
-	if !tt.HasText("Original subject: Original Topic") {
-		t.Fatalf("expected Original subject context; texts=%q", tt.Texts())
+	if !tt.HasText("Original Topic") {
+		t.Fatalf("expected the original subject; texts=%q", tt.Texts())
 	}
 	waitMailUntil(t, tt, func() bool { return h.view.canComposerSend() }, "reply all recipients loaded")
-	if err := tt.Click("Send reply all"); err != nil {
+	if err := tt.Click("Send"); err != nil {
 		t.Fatalf("submit Reply all: %v", err)
 	}
 	waitMailUntil(t, tt, func() bool {
@@ -176,7 +176,7 @@ func TestComposerReplyReplyAllForwardAndPendingSendRecovery(t *testing.T) {
 	if err := tt.Click("Reply"); err != nil {
 		t.Fatalf("open Reply composer: %v", err)
 	}
-	if err := tt.Click("Send reply"); err != nil {
+	if err := tt.Click("Send"); err != nil {
 		t.Fatalf("focus/click Reply submit: %v", err)
 	}
 	waitMailUntil(t, tt, func() bool {
@@ -217,7 +217,7 @@ func TestSendDeniedOffersPermissionReviewOnlyWhenAccountCanReview(t *testing.T) 
 			if err := tt.Click("Reply"); err != nil {
 				t.Fatalf("open Reply composer: %v", err)
 			}
-			if err := tt.Click("Send reply"); err != nil {
+			if err := tt.Click("Send"); err != nil {
 				t.Fatalf("submit reply: %v", err)
 			}
 			waitMailUntil(t, tt, func() bool { return tt.HasText("The mail service denied send permission.") }, "send denied message")

@@ -343,7 +343,7 @@ func sendErrorMessage(provider appaccount.ProviderKind, err error) string {
 	case errors.Is(err, appshared.ErrOperationInProgress):
 		return "Another mail operation is active. Nothing was sent. Try again shortly."
 	case errors.Is(err, appmail.ErrReplyQuoteUnavailable):
-		return "The original could not be read. Nothing was sent."
+		return replyQuoteUnreadableText
 	case errors.Is(err, domainmail.ErrOutgoingBodyTooLarge):
 		return "The message is too long. Nothing was sent."
 	case errors.Is(err, appmail.ErrSendBlocked):

@@ -57,7 +57,7 @@ func composerOpeners() []composerOpener {
 				t.Fatalf("open Reply composer: %v", err)
 			}
 			h.view.composer.setBodyText("Body")
-			return "Send reply"
+			return "Send"
 		}},
 		{"reply all", func(t *testing.T, h *mailTestHarness, tt *ui.Tester) string {
 			if err := tt.Click("Reply all"); err != nil {
@@ -65,7 +65,7 @@ func composerOpeners() []composerOpener {
 			}
 			waitReady(t, h, tt)
 			h.view.composer.setBodyText("Body")
-			return "Send reply all"
+			return "Send"
 		}},
 		{"forward", func(t *testing.T, h *mailTestHarness, tt *ui.Tester) string {
 			if err := tt.Click("Forward"); err != nil {

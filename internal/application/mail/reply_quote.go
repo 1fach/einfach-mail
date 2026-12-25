@@ -43,13 +43,9 @@ func (w *MailWorkflow) quotedReplyBody(
 	if err != nil {
 		return domainmail.OutgoingBody{}, replyQuoteReadError(err)
 	}
-	text, formatted, cut, err := quotedOriginal(content.Body())
+	quote, err := replyQuoteOf(cached, content)
 	if err != nil {
 		return domainmail.OutgoingBody{}, err
-	}
-	quote := domainmail.NewReplyQuote(cached.Message.Metadata(), content.Recipients(), text, formatted)
-	if cut {
-		quote = quote.WithCutOriginal()
 	}
 	composed, err := quote.Compose(typed)
 	if err != nil {
@@ -57,6 +53,20 @@ func (w *MailWorkflow) quotedReplyBody(
 	}
 	// The second pass is the gate: the quote and its header are part of the body.
 	return w.prepareOutgoingBody(ctx, composed)
+}
+
+// replyQuoteOf is the quote of one cached original. A send and the status the
+// composer shows build it the same way, so the status cannot disagree.
+func replyQuoteOf(cached CachedMessage, content domainmail.MessageContent) (domainmail.ReplyQuote, error) {
+	text, formatted, cut, err := quotedOriginal(content.Body())
+	if err != nil {
+		return domainmail.ReplyQuote{}, err
+	}
+	quote := domainmail.NewReplyQuote(cached.Message.Metadata(), content.Recipients(), text, formatted)
+	if cut {
+		quote = quote.WithCutOriginal()
+	}
+	return quote, nil
 }
 
 // replyQuoteReadError tags a failed read of the original and keeps its cause for
