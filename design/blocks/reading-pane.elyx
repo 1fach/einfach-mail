@@ -206,6 +206,7 @@ export readingPane = frame {
             }
 
             recipientsLine = text {
+              doc: "The app adds this line with issue #771.",
               fill: palette.colors.text-subtle,
               contents: "To Ada Lin, Elena Rostova",
               font-size: 13
