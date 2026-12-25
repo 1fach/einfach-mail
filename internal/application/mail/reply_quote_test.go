@@ -156,29 +156,12 @@ func TestReplyQuoteOfAnHTMLOriginalKeepsFormattingAndDropsActiveContent(t *testi
 			if !sent.IsHTML() || !strings.HasPrefix(sent.HTML(), "<p>typed <b>bold</b></p><hr><p>From: sender@example.test") {
 				t.Fatalf("sent html = %q", sent.HTML())
 			}
-			wantQuote := `<blockquote><p>Hello <b>team</b></p><p><a href="https://docs.example.test/plan">the plan</a> bad link</p></blockquote>`
+			wantQuote := `<blockquote dir="auto"><p>Hello <b>team</b></p><p><a href="https://docs.example.test/plan">the plan</a> bad link</p></blockquote>`
 			if !strings.HasSuffix(sent.HTML(), wantQuote) {
 				t.Errorf("sent html quote =\n%q\nwant suffix\n%q", sent.HTML(), wantQuote)
 			}
 			assertNoActiveContent(t, sent)
 		})
-	}
-}
-
-func TestReplyQuoteIsCheckedByTheOutgoingPolicyToo(t *testing.T) {
-	t.Parallel()
-	f := newMailFixture(t).synced(t)
-	// The display policy keeps tables and spans, which the outgoing one flattens.
-	f.cacheOriginal(t, domainmail.NewMessageBody(domainmail.BodyTypeHTML,
-		"<p>intro</p><table><tr><td>cell</td></tr></table><span>spanned</span>"), domainmail.MessageRecipients{})
-
-	if _, err := reply(f, "reply", formattedTyped(t, "<p>typed</p>", "typed")); err != nil {
-		t.Fatal(err)
-	}
-
-	sent := onlySent(t, f)
-	if strings.Contains(sent.HTML(), "<table") || strings.Contains(sent.HTML(), "<span") || !strings.Contains(sent.HTML(), "cell") {
-		t.Errorf("sent html = %q", sent.HTML())
 	}
 }
 
@@ -192,7 +175,7 @@ func TestReplyQuoteOfAPlainOriginalInAFormattedReplyIsEscapedText(t *testing.T) 
 	}
 
 	sent := onlySent(t, f)
-	if !strings.HasSuffix(sent.HTML(), "<blockquote>a &lt;script&gt;alert(1)&lt;/script&gt; &amp; b</blockquote>") {
+	if !strings.HasSuffix(sent.HTML(), "<blockquote dir=\"auto\">a &lt;script&gt;alert(1)&lt;/script&gt; &amp; b</blockquote>") {
 		t.Errorf("sent html = %q", sent.HTML())
 	}
 }
@@ -486,30 +469,80 @@ func TestReplyQuoteCutsAVeryLongOriginalAndMarksIt(t *testing.T) {
 	}
 }
 
-func TestReplyQuoteOfAVeryDeepOriginalFinishes(t *testing.T) {
+func TestReplyQuoteOfADeepOriginalLeavesRoomForAStrictParser(t *testing.T) {
 	t.Parallel()
-	const depth = 500
-	deep := strings.Repeat("<blockquote>", depth) + "innermost" + strings.Repeat("</blockquote>", depth)
-	for name, typed := range map[string]domainmail.OutgoingBody{
-		"plain":     domainmail.NewPlainOutgoingBody("typed"),
-		"formatted": formattedTyped(t, "<p>typed</p>", "typed"),
+	for name, tc := range map[string]struct {
+		depth      int
+		wantMarkup bool
+	}{
+		"shallow":                   {depth: 20, wantMarkup: true},
+		"at the limit":              {depth: 256, wantMarkup: true},
+		"one over the limit":        {depth: 257},
+		"a parser would still take": {depth: 500},
+		"far too deep":              {depth: 20_000},
+	} {
+		deep := strings.Repeat("<blockquote>", tc.depth) + "ORIG-innermost" + strings.Repeat("</blockquote>", tc.depth)
+		for kind, typed := range map[string]domainmail.OutgoingBody{
+			"plain":     domainmail.NewPlainOutgoingBody("typed"),
+			"formatted": formattedTyped(t, "<p>typed</p>", "typed"),
+		} {
+			t.Run(name+"/"+kind, func(t *testing.T) {
+				t.Parallel()
+				f := newMailFixture(t).synced(t)
+				f.cacheOriginal(t, domainmail.NewMessageBody(domainmail.BodyTypeHTML, deep), domainmail.MessageRecipients{})
+
+				if _, err := reply(f, "reply", typed); err != nil {
+					t.Fatal(err)
+				}
+
+				sent := onlySent(t, f)
+				if !strings.Contains(sent.PlainText(), "> ORIG-innermost") {
+					t.Errorf("sent plain = %q", sent.PlainText())
+				}
+				if !typed.IsHTML() {
+					return
+				}
+				if kept := strings.Count(sent.HTML(), "<blockquote") == tc.depth+1; kept != tc.wantMarkup {
+					t.Errorf("markup kept = %v, want %v", kept, tc.wantMarkup)
+				}
+				parseDocument(t, sent.HTML())
+				assertQuoteHoldsOnlyTheOriginal(t, sent.HTML())
+			})
+		}
+	}
+}
+
+func TestReplyRefusesATypedBodyNestedBeyondTheLimitBeforeAnyTrace(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		depth   int
+		refused bool
+	}{
+		"at the limit":       {depth: 256},
+		"one over the limit": {depth: 257, refused: true},
+		"far too deep":       {depth: 5000, refused: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			f := newMailFixture(t).synced(t)
-			f.cacheOriginal(t, domainmail.NewMessageBody(domainmail.BodyTypeHTML, deep), domainmail.MessageRecipients{})
+			f.cacheOriginal(t, domainmail.NewMessageBody(domainmail.BodyTypeHTML, "<p>original</p>"), domainmail.MessageRecipients{})
+			typed := formattedTyped(t, strings.Repeat("<div>", tc.depth)+"typed"+strings.Repeat("</div>", tc.depth), "typed")
 
-			if _, err := reply(f, "reply", typed); err != nil {
+			_, err := reply(f, "reply", typed)
+
+			if tc.refused {
+				if !errors.Is(err, domainmail.ErrOutgoingBodyTooLarge) {
+					t.Fatalf("error = %v, want ErrOutgoingBodyTooLarge", err)
+				}
+				if _, found := f.cache.Pending(); found || f.writes() != 0 {
+					t.Error("a refused body left a marker or a write")
+				}
+				return
+			}
+			if err != nil {
 				t.Fatal(err)
 			}
-
-			sent := onlySent(t, f)
-			if !strings.Contains(sent.PlainText(), "> innermost") {
-				t.Errorf("sent plain = %q", sent.PlainText())
-			}
-			if typed.IsHTML() && strings.Count(sent.HTML(), "<blockquote>") != depth+1 {
-				t.Errorf("html holds %d blockquotes, want %d", strings.Count(sent.HTML(), "<blockquote>"), depth+1)
-			}
+			parseDocument(t, onlySent(t, f).HTML())
 		})
 	}
 }

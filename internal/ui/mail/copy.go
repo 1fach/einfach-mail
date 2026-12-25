@@ -380,6 +380,10 @@ func sendErrorMessage(provider appaccount.ProviderKind, err error) string {
 	}
 }
 
+// nothingSentSentence ends many send errors. A text that wraps one of them must
+// not say it a second time.
+const nothingSentSentence = "Nothing was sent."
+
 const (
 	mailboxFullSendMessage  = "The mailbox is full. Nothing was sent. Make room, then send again."
 	mailboxFullDraftMessage = "The mailbox is full. Your edits remain in this composer."

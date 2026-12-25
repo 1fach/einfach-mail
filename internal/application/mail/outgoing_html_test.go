@@ -54,8 +54,8 @@ func TestSanitizeOutgoingHTMLStripsActiveAndRemoteContent(t *testing.T) {
 		{"math with its content", `<math>MTH</math><p>a</p>`, []string{"math", "MTH"}, "<p>a</p>"},
 		{"canvas with its content", `<canvas>CNV</canvas><p>a</p>`, []string{"canvas", "CNV"}, "<p>a</p>"},
 		{"form with its content", `<form>FRM</form><p>a</p>`, []string{"form", "FRM"}, "<p>a</p>"},
-		{"table", `<table><tr><td>cell</td></tr></table><p>a</p>`, []string{"table", "<td", "<tr"}, "<p>a</p>"},
-		{"span", `<p><span class="x">a</span></p>`, []string{"span", "class"}, "<p>a</p>"},
+		{"class on a span", `<p><span class="x">a</span></p>`, []string{"class"}, "<p><span>a</span></p>"},
+		{"attributes on a table", `<table border="1" style="width:9px" onclick="x()"><tr><td colspan="2" bgcolor="red">a</td></tr></table>`, []string{"border", "style", "onclick", "colspan", "bgcolor"}, "<table><tr><td>a</td></tr></table>"},
 		{"event handler", `<p onclick="alert(1)">a</p>`, []string{"onclick", "alert"}, "<p>a</p>"},
 		{"class and id", `<p class="c" id="i">a</p>`, []string{"class", "id="}, "<p>a</p>"},
 	}
@@ -191,4 +191,26 @@ func TestSanitizeOutgoingHTMLRejectsInvalidUTF8(t *testing.T) {
 	if _, err := appmail.SanitizeOutgoingHTML("<p>x</p>", "\xff"); !errors.Is(err, domainmail.ErrInvalidOutgoingBody) {
 		t.Fatalf("err = %v, want ErrInvalidOutgoingBody", err)
 	}
+}
+
+func FuzzSanitizeOutgoingHTMLNeverEmitsActiveContent(f *testing.F) {
+	for _, seed := range []string{
+		`<script>x</script>`,
+		`<a href="javascript:x">l</a><a href="https:">l</a>`,
+		`<img src=x onerror=alert(1)>`,
+		`<table dir="rtl" onclick="x"><tr><td dir="auto" style="x">a</td></tr></table>`,
+		`<p dir="javascript:x">a</p><span dir="rtl">b</span><a dir="rtl" href="https://example.test">c</a>`,
+		`<div dir="rtl&#x22; onclick=&#x22;x">a</div>`,
+		`<<script>script>x<</script>/script>`,
+		`<ol start="3" reversed type="a"><li value="9" start="2">a</li></ol><ul start="1"><li>b</li></ul>`,
+	} {
+		f.Add(seed)
+	}
+	f.Fuzz(func(t *testing.T, raw string) {
+		body, err := appmail.SanitizeOutgoingHTML(raw, "plain")
+		if err != nil {
+			return
+		}
+		assertOnlyAllowedMarkup(t, body.HTML())
+	})
 }

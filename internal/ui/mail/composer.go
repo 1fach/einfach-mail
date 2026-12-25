@@ -796,7 +796,12 @@ func (v *View) composerStatusDetails(cs *composerState) (msg string, tone theme.
 			if errors.Is(cs.statusErr, appmail.ErrSendOutcomeUnknown) {
 				detail = "The mail service could not confirm the original message."
 			}
-			text = "Forward could not be prepared. Nothing was sent. " + detail
+			// Many reasons already say it, and once is enough.
+			prefix := "Forward could not be prepared."
+			if !strings.Contains(detail, nothingSentSentence) {
+				prefix += " " + nothingSentSentence
+			}
+			text = prefix + " " + detail
 		}
 		return text, theme.ToneError, true, ""
 	case composerReplySourceUnavailable:
