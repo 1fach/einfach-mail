@@ -88,7 +88,7 @@ func (b *composerBody) popupVisible() bool {
 	if anchor == caret || cs.gate.isDismissed(anchor, caret) {
 		return false
 	}
-	if !v.richTextAvailable() || b.disabled() || cs.linkOpen || cs.toolbarOpen || !b.focusIn.Get() || !cs.gate.settled() || !b.geom.Get().ok {
+	if !v.formattingOn() || b.disabled() || cs.linkOpen || cs.toolbarOpen || !b.focusIn.Get() || !cs.gate.settled() || !b.geom.Get().ok {
 		return false
 	}
 	// A Shift that is held in the text means the next arrow extends the
@@ -166,7 +166,7 @@ const toolbarBottomGap float32 = 12
 func (b *composerBody) buildToolbar() {
 	v, cs := b.v, b.cs
 	ui.Row().Key(fmt.Sprintf("mail-format-toolbar-row-%d", cs.session)).
-		Hidden(live(v, func() bool { return !cs.toolbarOpen || !v.richTextAvailable() })).
+		Hidden(live(v, func() bool { return !cs.toolbarOpen || !v.formattingOn() })).
 		Style(
 			s.Position(s.Absolute), s.Left(0), s.Right(0), s.Bottom(toolbarBottomGap),
 			s.MaxWidth(composerColumnWidth+2*theme.SpaceXL), s.Padding(0, theme.SpaceXL), s.Justify(s.Center),
@@ -231,7 +231,7 @@ func (cs *composerState) toggleToolbar() { cs.toolbarOpen = !cs.toolbarOpen }
 func (v *View) buildFormatToggle(cs *composerState) {
 	p := theme.Of()
 	size := theme.Length(theme.ControlHeight)
-	v.show(v.richTextAvailable, func() {
+	v.show(v.formattingOn, func() {
 		ui.ButtonBase().Key(fmt.Sprintf("mail-format-toggle-%d", cs.session)).
 			// The name holds the text the button shows.
 			Label("Aa formatting").

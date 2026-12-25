@@ -17,7 +17,7 @@ import (
 // Read it in a binding, with [View.Follow], and it follows typing.
 func (v *View) HasUnsavedComposer() bool {
 	cs := v.composer
-	return cs != nil && cs.open && cs.holdsUnsavedInput(v.richTextAvailable())
+	return cs != nil && cs.open && cs.holdsUnsavedInput(v.formattingOn())
 }
 
 func (cs *composerState) holdsUnsavedInput(htmlOK bool) bool {

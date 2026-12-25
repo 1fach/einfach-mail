@@ -353,3 +353,27 @@ func TestPopOutFailureKeepsTheComposerInline(t *testing.T) {
 		t.Errorf("the failure is not announced; texts=%q", h.tt.Texts())
 	}
 }
+
+func TestPlainTextSwitchDialogRendersInsideThePopoutWindow(t *testing.T) {
+	h := newPopoutHarness(t)
+	openInline(t, h)
+	cs := openedComposer(t, h.mailTestHarness, h.tt)
+	cs.doc.SetText(richtext.NewText("Hello world"))
+	cs.doc.SetSelection(0, 5)
+	cs.doc.ToggleBold()
+	click(t, h.tt, "Pop out")
+	w := h.host.only()
+	wt := w.tester()
+	h.view.commit(cs.togglePlainOnly)
+	wt.Frame()
+	if !cs.confirmPlain {
+		t.Fatalf("a formatted message was not asked about; texts=%q", wt.Texts())
+	}
+	if !wt.HasText(plainSwitchBody) {
+		t.Errorf("the confirmation is not in the popped window; texts=%q", wt.Texts())
+	}
+	h.tt.Frame()
+	if h.tt.HasText(plainSwitchBody) {
+		t.Error("the confirmation opened in the main window")
+	}
+}

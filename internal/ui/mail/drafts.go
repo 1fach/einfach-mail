@@ -297,7 +297,7 @@ func (v *View) saveDraft() {
 		return
 	}
 	cs := v.composer
-	content, msg := cs.draftContentFromForm(v.richTextAvailable())
+	content, msg := cs.draftContentFromForm(v.formattingOn())
 	if msg != "" {
 		cs.status, cs.validationErr = composerInvalidDraft, msg
 		return
@@ -365,7 +365,7 @@ func draftFailureStatus(err error) composerStatus {
 // sendBoundDraft saves unsaved edits first, and a failed save stops the send.
 func (v *View) sendBoundDraft() {
 	cs := v.composer
-	content, msg := cs.draftContentFromForm(v.richTextAvailable())
+	content, msg := cs.draftContentFromForm(v.formattingOn())
 	if msg == "" && !content.HasRecipients() {
 		msg = "Enter at least one recipient."
 	}

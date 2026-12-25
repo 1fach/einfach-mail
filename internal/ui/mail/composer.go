@@ -152,6 +152,10 @@ type composerState struct {
 	linkOpen    bool
 	linkURL     *ui.Signal[string]
 	linkErr     string
+	// plainOnly is "Send as plain text" for this message: no formatting is
+	// offered or sent. confirmPlain asks before it removes formatting.
+	plainOnly    bool
+	confirmPlain bool
 }
 
 func newComposerState(mode composerMode, session uint64) *composerState {
@@ -481,6 +485,7 @@ func (v *View) buildComposerHeader(cs *composerState, compact bool) {
 // buildComposerDialogs builds into whichever window hosts the composer.
 func (v *View) buildComposerDialogs() {
 	v.buildDiscardDraftDialog()
+	v.buildPlainTextSwitchDialog()
 }
 
 // buildPendingSendRecoveryBanner's step to clear an unresolved send sends
@@ -880,7 +885,7 @@ func (v *View) submitComposer() {
 		v.sendBoundDraft()
 		return
 	}
-	submission, errMsg := validateComposerDraft(cs, v.richTextAvailable())
+	submission, errMsg := validateComposerDraft(cs, v.formattingOn())
 	if errMsg != "" {
 		cs.status = composerInvalidDraft
 		cs.validationErr = errMsg

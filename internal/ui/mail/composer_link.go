@@ -68,7 +68,7 @@ func (b *composerBody) buildLinkField() {
 	}
 	apply, remove := done(cs.applyLink), done(cs.removeLink)
 	closeField := done(cs.closeLink)
-	b.v.show(func() bool { return cs.linkOpen && v.richTextAvailable() }, func() {
+	b.v.show(func() bool { return cs.linkOpen && v.formattingOn() }, func() {
 		p := theme.Of()
 		ui.Row().Key(fmt.Sprintf("mail-link-field-%d", cs.session)).Role(ui.RoleGroup).Label("Link editor").
 			Style(

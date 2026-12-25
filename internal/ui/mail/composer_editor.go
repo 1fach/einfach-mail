@@ -19,6 +19,12 @@ func (v *View) richTextAvailable() bool {
 	return v.mailCaps().Supports(domainaccount.MailActionSendHTML)
 }
 
+// formattingOn is true where the message may be formatted: the account sends
+// HTML and the message was not set to plain text.
+func (v *View) formattingOn() bool {
+	return v.richTextAvailable() && (v.composer == nil || !v.composer.plainOnly)
+}
+
 // bodyText is the message as plain text, with the placeholders of inline
 // objects dropped.
 func (cs *composerState) bodyText() string {
@@ -155,7 +161,7 @@ func (b *composerBody) buildEditor() {
 	v, cs := b.v, b.cs
 	label, placeholder := composerBodyLabels(cs.mode)
 	look := func() editorLook {
-		return editorLook{readOnly: b.disabled(), formatting: v.richTextAvailable(), size: theme.BodyLarge()}
+		return editorLook{readOnly: b.disabled(), formatting: v.formattingOn(), size: theme.BodyLarge()}
 	}
 	// The document keeps the text, the selection and the undo steps, and
 	// cs.scroll where the editor is scrolled to.
@@ -175,6 +181,9 @@ func (b *composerBody) buildEditor() {
 		}
 		if l.formatting {
 			options.OnLinkCommand = v.act(cs.openLink)
+		}
+		if v.richTextAvailable() {
+			options.Menu = b.menu(l)
 		}
 		b.editor = richtext.EditorBase(cs.doc, options).
 			TrackScroll(cs.scroll).
