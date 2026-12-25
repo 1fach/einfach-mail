@@ -185,6 +185,9 @@ func TestSendAsPlainTextOnAFormattedMessageAsksFirst(t *testing.T) {
 			t.Fatal(err)
 		}
 		r.tt.Frame()
+		if !r.tt.HasText("Send as plain text?") {
+			t.Fatalf("the dialog has no title Send as plain text?; texts=%q", r.tt.Texts())
+		}
 		if !r.cs.confirmPlain || !r.tt.HasText(plainSwitchAsk) || !r.tt.HasText(plainSwitchBody) {
 			t.Fatalf("a formatted message was not asked about; texts=%q", r.tt.Texts())
 		}

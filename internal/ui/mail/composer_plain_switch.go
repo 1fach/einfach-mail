@@ -10,10 +10,10 @@ import (
 
 const (
 	sendAsPlainText  = "Send as plain text"
-	plainSwitchAsk   = "Switch to plain text?"
-	plainSwitchBody  = "Formatting and links will be removed from this message."
+	plainSwitchAsk   = "Send as plain text?"
+	plainSwitchBody  = "The formatting is removed. Lists, quotes and link addresses stay as text."
 	plainSwitchKeep  = "Keep formatting"
-	plainSwitchApply = "Switch to plain text"
+	plainSwitchApply = sendAsPlainText
 )
 
 // menu is the right-click menu of the message of an account that sends HTML:

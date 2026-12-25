@@ -253,7 +253,7 @@ func (cs *composerState) draftBody(htmlOK bool) (domainmail.OutgoingBody, string
 	case errors.Is(err, appmail.ErrRichTextLink):
 		return domainmail.OutgoingBody{}, "Links must start with https:// or mailto:."
 	case errors.Is(err, domainmail.ErrOutgoingBodyTooLarge):
-		return domainmail.OutgoingBody{}, "The draft is too large to save as rich text. Shorten it or switch to plain text."
+		return domainmail.OutgoingBody{}, "This draft is too large to save with formatting. Shorten it or right-click and choose Send as plain text."
 	case err != nil:
 		return domainmail.OutgoingBody{}, "Drafts can't keep some of this text. Remove tabs and special characters to save."
 	}

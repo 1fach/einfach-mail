@@ -420,8 +420,9 @@ func TestRichSendTooLargeIsRefusedBeforeAnyMarker(t *testing.T) {
 	cs.doc.ToggleBold()
 	// No frame is drawn: laying out half a million characters is slow and not under test.
 	h.view.commit(h.view.submitComposer)
-	if cs.status != composerInvalidDraft || !strings.Contains(cs.validationErr, "too large") {
-		t.Fatalf("status = %v, validation = %q, want a too-large refusal", cs.status, cs.validationErr)
+	const want = "This message is too large to send with formatting. Shorten it or right-click and choose Send as plain text."
+	if cs.status != composerInvalidDraft || cs.validationErr != want {
+		t.Fatalf("status = %v, validation = %q, want %q", cs.status, cs.validationErr, want)
 	}
 	if countCalls(h, "SendMail") != 0 || h.cache.Count("StagePendingSend") != 0 {
 		t.Fatal("a too-large rich message reached the provider or staged a marker")

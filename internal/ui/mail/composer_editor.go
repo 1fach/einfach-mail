@@ -109,9 +109,9 @@ func (cs *composerState) outgoingBody(htmlOK bool) (domainmail.OutgoingBody, str
 	body, err := appmail.SanitizeOutgoingHTML(text.HTML(), richPlainText(text))
 	switch {
 	case errors.Is(err, domainmail.ErrOutgoingBodyTooLarge):
-		return domainmail.OutgoingBody{}, "The message is too large to send as rich text. Shorten it or switch to plain text."
+		return domainmail.OutgoingBody{}, "This message is too large to send with formatting. Shorten it or right-click and choose Send as plain text."
 	case err != nil:
-		return domainmail.OutgoingBody{}, "The rich text message could not be prepared. Switch to plain text to send it."
+		return domainmail.OutgoingBody{}, "This message could not be sent with formatting. Right-click and choose Send as plain text."
 	}
 	return body, ""
 }
