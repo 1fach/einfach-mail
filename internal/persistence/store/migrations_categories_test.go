@@ -57,7 +57,7 @@ func TestMigrations_CategoriesKeepPopulatedSchema25CacheReadableAndForceRescan(t
 		if generation.Valid {
 			t.Errorf("%s: full_sync_generation = %d, want NULL so the scan can reconcile it", id, generation.Int64)
 		}
-		if id == "one" && (subject != "Synthetic one" || flag.String != "flagged" || preview.String != "Opening one" || body.String != "Body one") {
+		if id == "one" && (subject != "Synthetic one" || flag.String != "flagged" || preview.String != "Opening one" || body.Valid) {
 			t.Errorf("message one changed by the migration: %q %v %v %v", subject, flag, preview, body)
 		}
 	}

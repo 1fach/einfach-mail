@@ -83,12 +83,17 @@ func (r SyncReport) Format(state fmt.State, _ rune) {
 type OpenedMessage struct {
 	message         domainmail.Message
 	body            MessageBodyForDisplay
+	recipients      domainmail.MessageRecipients
 	loadedFromCache bool
 }
 
 func (m OpenedMessage) Message() domainmail.Message { return m.message }
 
 func (m OpenedMessage) Body() MessageBodyForDisplay { return m.body }
+
+// Recipients are the message's To, Cc and Bcc. They come from the same read as
+// the body.
+func (m OpenedMessage) Recipients() domainmail.MessageRecipients { return m.recipients }
 
 func (m OpenedMessage) LoadedFromCache() bool { return m.loadedFromCache }
 

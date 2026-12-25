@@ -1,6 +1,7 @@
 package mail_test
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -245,5 +246,47 @@ func TestSanitizeDisplayNameStillKeepsInvisibleCharacters(t *testing.T) {
 		if got := mail.SanitizeDisplayName(raw); got != raw {
 			t.Errorf("SanitizeDisplayName(%q) = %q, want it unchanged", raw, got)
 		}
+	}
+}
+
+func TestRestoreMessageRecipients(t *testing.T) {
+	t.Parallel()
+	to := []mail.RecipientEntry{{Name: "Ada Lin", Address: "ada@example.test"}}
+	cc := []mail.RecipientEntry{{Name: "Name Only"}, {Address: "addr@example.test"}}
+
+	restored, err := mail.RestoreMessageRecipients(to, cc, nil, 7)
+	if err != nil {
+		t.Fatalf("RestoreMessageRecipients() error = %v", err)
+	}
+	if got := restored.Unlisted(); got != 7 {
+		t.Errorf("Unlisted() = %d, want 7", got)
+	}
+	if len(restored.To()) != 1 || len(restored.Cc()) != 2 || len(restored.Bcc()) != 0 {
+		t.Errorf("lists = (%d, %d, %d), want (1, 2, 0)", len(restored.To()), len(restored.Cc()), len(restored.Bcc()))
+	}
+
+	invalid := map[string]struct {
+		to       []mail.RecipientEntry
+		unlisted int
+	}{
+		"negative unlisted":      {to, -1},
+		"entry with nothing":     {[]mail.RecipientEntry{{}}, 0},
+		"invisible name only":    {[]mail.RecipientEntry{{Name: "\u200b\u200d"}}, 0},
+		"over the cap":           {entries("cap", mail.MaxListedRecipients+1), 0},
+		"legacy address no name": {[]mail.RecipientEntry{{Address: "/O=EXAMPLE/CN=ADA"}}, 0},
+	}
+	for name, tc := range invalid {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			_, err := mail.RestoreMessageRecipients(tc.to, nil, nil, tc.unlisted)
+			if !errors.Is(err, mail.ErrInvalidMessageRecipients) {
+				t.Fatalf("RestoreMessageRecipients() error = %v, want ErrInvalidMessageRecipients", err)
+			}
+		})
+	}
+
+	full, err := mail.RestoreMessageRecipients(entries("full", mail.MaxListedRecipients), nil, nil, 0)
+	if err != nil || len(full.To()) != mail.MaxListedRecipients {
+		t.Fatalf("a list at the cap = (%d, %v), want it restored", len(full.To()), err)
 	}
 }

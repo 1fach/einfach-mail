@@ -71,7 +71,7 @@ func TestAnUncachedResultOpensItsServerBody(t *testing.T) {
 		t.Errorf("the body was fetched %d times, want once", got)
 	}
 	for _, call := range h.cache.Calls() {
-		if call == "StoreMessageBody" {
+		if call == "StoreMessageContent" {
 			t.Fatal("opening a server result stored its body")
 		}
 	}
@@ -244,7 +244,7 @@ func TestAnUncachedResultCanLoadTheSanitizedHTMLView(t *testing.T) {
 		}
 	}
 	for _, call := range h.cache.Calls() {
-		if call == "StoreMessageBody" {
+		if call == "StoreMessageContent" {
 			t.Fatal("the HTML view stored a body")
 		}
 	}

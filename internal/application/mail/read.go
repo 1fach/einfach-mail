@@ -56,8 +56,9 @@ func (w *MailWorkflow) FolderWriteSyncRequired(ctx context.Context, folder domai
 	return required, nil
 }
 
-// OpenMessage fetches a body missing from the cache once under the folder's
-// reservation, stores it raw, and sanitizes it only for display.
+// OpenMessage fetches a body and recipients missing from the cache once under
+// the folder's reservation, stores both raw, and sanitizes the body only for
+// display. A message whose content is cached opens with no provider call.
 func (w *MailWorkflow) OpenMessage(
 	ctx context.Context,
 	folder domainmail.FolderReference,
@@ -70,46 +71,46 @@ func (w *MailWorkflow) OpenMessage(
 	if err != nil {
 		return OpenedMessage{}, err
 	}
-	body, fromCache := cached.Body.Get()
+	content, fromCache := cached.Content.Get()
 	if !fromCache {
-		cached, body, fromCache, err = w.readOrFetchBody(ctx, folder, messageID)
+		cached, content, fromCache, err = w.readOrFetchContent(ctx, folder, messageID)
 		if err != nil {
 			return OpenedMessage{}, err
 		}
 	}
 	return OpenedMessage{
 		message:         cached.Message,
-		body:            PrepareMessageBodyForDisplay(body),
+		body:            PrepareMessageBodyForDisplay(content.Body()),
+		recipients:      content.Recipients(),
 		loadedFromCache: fromCache,
 	}, nil
 }
 
-func (w *MailWorkflow) readOrFetchBody(
+func (w *MailWorkflow) readOrFetchContent(
 	ctx context.Context,
 	folder domainmail.FolderReference,
 	messageID domainshared.MessageID,
-) (CachedMessage, domainmail.MessageBody, bool, error) {
+) (CachedMessage, domainmail.MessageContent, bool, error) {
 	reservation, err := w.reservations.ReserveFolders(folder)
 	if err != nil {
-		return CachedMessage{}, domainmail.MessageBody{}, false, err
+		return CachedMessage{}, domainmail.MessageContent{}, false, err
 	}
 	defer reservation.Release()
 	cached, err := w.readCachedMessage(ctx, folder, messageID)
 	if err != nil {
-		return CachedMessage{}, domainmail.MessageBody{}, false, err
+		return CachedMessage{}, domainmail.MessageContent{}, false, err
 	}
-	if body, found := cached.Body.Get(); found {
-		return cached, body, true, nil
+	if content, found := cached.Content.Get(); found {
+		return cached, content, true, nil
 	}
 	content, err := w.provider.FetchMessageContent(ctx, folder, messageID)
 	if err != nil {
-		return CachedMessage{}, domainmail.MessageBody{}, false, fmt.Errorf("fetch message content: %w", err)
+		return CachedMessage{}, domainmail.MessageContent{}, false, fmt.Errorf("fetch message content: %w", err)
 	}
-	body := content.Body()
-	if err := w.cache.StoreMessageBody(ctx, folder, messageID, body); err != nil {
-		return CachedMessage{}, domainmail.MessageBody{}, false, fmt.Errorf("store message body: %w", err)
+	if err := w.cache.StoreMessageContent(ctx, folder, messageID, content); err != nil {
+		return CachedMessage{}, domainmail.MessageContent{}, false, fmt.Errorf("store message content: %w", err)
 	}
-	return cached, body, false, nil
+	return cached, content, false, nil
 }
 
 func (w *MailWorkflow) readCachedMessage(
@@ -141,12 +142,12 @@ func (w *MailWorkflow) LoadMessageHTML(
 	if err != nil {
 		return MessageHTMLForDisplay{}, err
 	}
-	body, found := cached.Body.Get()
+	content, found := cached.Content.Get()
 	if !found {
-		_, body, _, err = w.readOrFetchBody(ctx, folder, messageID)
+		_, content, _, err = w.readOrFetchContent(ctx, folder, messageID)
 		if err != nil {
 			return MessageHTMLForDisplay{}, err
 		}
 	}
-	return PrepareMessageHTMLForDisplay(body), nil
+	return PrepareMessageHTMLForDisplay(content.Body()), nil
 }

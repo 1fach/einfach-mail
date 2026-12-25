@@ -44,10 +44,11 @@ func (r DeltaResponse) Format(state fmt.State, _ rune) {
 	domainshared.WriteFormatted(state, "DeltaResponse::Page(<redacted>)")
 }
 
-// CachedMessage holds the raw body, when one is stored.
+// CachedMessage holds the raw body and the recipients, when they are stored.
+// They are stored together or not at all.
 type CachedMessage struct {
 	Message domainmail.Message
-	Body    domainshared.Option[domainmail.MessageBody]
+	Content domainshared.Option[domainmail.MessageContent]
 }
 
 func (m CachedMessage) Format(state fmt.State, _ rune) {
@@ -376,7 +377,8 @@ type MailCache interface {
 		source, destination domainmail.FolderReference,
 		sourceID, destinationID domainshared.MessageID,
 	) error
-	// CopyCachedMessage copies a cached row and body to destination under the
+	// CopyCachedMessage copies a cached row, its body and its recipients to
+	// destination under the
 	// provider-confirmed destinationID and keeps the source. Equal folders or
 	// equal IDs are appshared.ErrCacheInvalidData.
 	CopyCachedMessage(
@@ -384,12 +386,14 @@ type MailCache interface {
 		source, destination domainmail.FolderReference,
 		sourceID, destinationID domainshared.MessageID,
 	) error
-	// StoreMessageBody stores an opened raw body while its message stays cached.
-	StoreMessageBody(
+	// StoreMessageContent stores an opened raw body and its recipients together
+	// while its message stays cached. A server change to the message and a
+	// replacement scan clear both.
+	StoreMessageContent(
 		ctx context.Context,
 		folder domainmail.FolderReference,
 		messageID domainshared.MessageID,
-		body domainmail.MessageBody,
+		content domainmail.MessageContent,
 	) error
 	// LoadPendingSend returns the account's unresolved, body-free send marker.
 	LoadPendingSend(ctx context.Context, accountID domainshared.AccountID) (domainmail.PendingSend, bool, error)

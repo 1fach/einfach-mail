@@ -16,7 +16,7 @@ import (
 
 type cachedEntry struct {
 	message domainmail.Message
-	body    domainshared.Option[domainmail.MessageBody]
+	content domainshared.Option[domainmail.MessageContent]
 }
 
 type MailCache struct {
@@ -92,10 +92,22 @@ func (c *MailCache) SeedFolders(folders ...domainmail.Folder) {
 	c.folders = slices.Clone(folders)
 }
 
+// SeedMessage caches a message. A body is cached with no recipients, as the
+// real cache keeps a body only together with its recipients.
 func (c *MailCache) SeedMessage(message domainmail.Message, body domainshared.Option[domainmail.MessageBody]) {
+	content := domainshared.None[domainmail.MessageContent]()
+	if stored, ok := body.Get(); ok {
+		content = domainshared.Some(domainmail.NewMessageContent(stored, domainmail.MessageRecipients{}))
+	}
+	c.SeedMessageContent(message, content)
+}
+
+// SeedMessageContent caches a message with its body and recipients, or with
+// neither.
+func (c *MailCache) SeedMessageContent(message domainmail.Message, content domainshared.Option[domainmail.MessageContent]) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.messages[message.Folder()] = append(c.messages[message.Folder()], cachedEntry{message: message, body: body})
+	c.messages[message.Folder()] = append(c.messages[message.Folder()], cachedEntry{message: message, content: content})
 }
 
 func (c *MailCache) SeedPendingSend(pending domainmail.PendingSend) {
@@ -149,15 +161,15 @@ func (c *MailCache) Cutoff() (time.Time, bool) {
 func (c *MailCache) Entry(
 	folder domainmail.FolderReference,
 	id domainshared.MessageID,
-) (domainmail.Message, domainshared.Option[domainmail.MessageBody], bool) {
+) (domainmail.Message, domainshared.Option[domainmail.MessageContent], bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	index := c.indexLocked(folder, id)
 	if index < 0 {
-		return domainmail.Message{}, domainshared.None[domainmail.MessageBody](), false
+		return domainmail.Message{}, domainshared.None[domainmail.MessageContent](), false
 	}
 	entry := c.messages[folder][index]
-	return entry.message, entry.body, true
+	return entry.message, entry.content, true
 }
 
 func (c *MailCache) begin(method string, account domainshared.AccountID) error {
@@ -578,7 +590,7 @@ func (c *MailCache) ReadMessage(
 		return appmail.CachedMessage{}, false, nil
 	}
 	entry := c.messages[folder][index]
-	return appmail.CachedMessage{Message: entry.message, Body: entry.body}, true, nil
+	return appmail.CachedMessage{Message: entry.message, Content: entry.content}, true, nil
 }
 
 func (c *MailCache) MessageReadState(
@@ -835,27 +847,27 @@ func (c *MailCache) transfer(
 	}
 	if c.indexLocked(destination, destinationID) < 0 {
 		moved := domainmail.NewMessage(destination, destinationID, entry.message.Metadata())
-		c.messages[destination] = append(c.messages[destination], cachedEntry{message: moved, body: entry.body})
+		c.messages[destination] = append(c.messages[destination], cachedEntry{message: moved, content: entry.content})
 	}
 	return nil
 }
 
-func (c *MailCache) StoreMessageBody(
+func (c *MailCache) StoreMessageContent(
 	_ context.Context,
 	folder domainmail.FolderReference,
 	id domainshared.MessageID,
-	body domainmail.MessageBody,
+	content domainmail.MessageContent,
 ) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if err := c.begin("StoreMessageBody", folder.AccountID()); err != nil {
+	if err := c.begin("StoreMessageContent", folder.AccountID()); err != nil {
 		return err
 	}
 	index := c.indexLocked(folder, id)
 	if index < 0 {
 		return appmail.ErrMessageNotCached
 	}
-	c.messages[folder][index].body = domainshared.Some(body)
+	c.messages[folder][index].content = domainshared.Some(content)
 	return nil
 }
 

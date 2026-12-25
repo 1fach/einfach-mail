@@ -156,7 +156,8 @@ func TestMigrations_ReplacementGenerationPreservesV1Snapshot(t *testing.T) {
 	}
 
 	var msgGen sql.NullInt64
-	var subject, body string
+	var subject string
+	var body sql.NullString
 	err = db.QueryRowContext(
 		ctx,
 		`SELECT full_sync_generation, subject, body_content
@@ -165,8 +166,8 @@ func TestMigrations_ReplacementGenerationPreservesV1Snapshot(t *testing.T) {
 	if err != nil {
 		t.Fatalf("query mail_messages failed: %v", err)
 	}
-	if msgGen.Valid || subject != "Synthetic subject" || body != "Synthetic body" {
-		t.Fatalf("message = (%v, %q, %q), want (NULL, Synthetic subject, Synthetic body)", msgGen, subject, body)
+	if msgGen.Valid || subject != "Synthetic subject" || body.Valid {
+		t.Fatalf("message = (%v, %q, %v), want (NULL, Synthetic subject, no body: migration 33 clears it)", msgGen, subject, body)
 	}
 }
 

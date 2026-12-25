@@ -60,6 +60,7 @@ func newUpgradedRescanFixture(t *testing.T, fromSchema int) *rescanFixture {
 	}
 
 	rewind := []string{
+		`ALTER TABLE mail_messages DROP COLUMN recipients_json`,
 		`DROP TABLE mail_pending_draft_creation`,
 		`ALTER TABLE mail_messages DROP COLUMN is_draft`,
 		`ALTER TABLE calendar_pending_event_creation DROP COLUMN recurrence_json`,
@@ -72,7 +73,7 @@ func newUpgradedRescanFixture(t *testing.T, fromSchema int) *rescanFixture {
 	}
 	if fromSchema == 25 {
 		// Schema 25 already holds the classification column.
-		rewind = rewind[:8]
+		rewind = rewind[:9]
 	}
 	rewind = append(rewind, dropCalendarMeetingColumns...)
 	if fromSchema < 24 {

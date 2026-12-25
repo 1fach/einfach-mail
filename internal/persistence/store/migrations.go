@@ -9,7 +9,7 @@ import (
 const (
 	// MessageQueryVersion versions the mail delta query and projection.
 	MessageQueryVersion = 8
-	LatestSchemaVersion = 32
+	LatestSchemaVersion = 33
 )
 
 type schemaMigration struct {
@@ -1974,6 +1974,19 @@ DROP TABLE calendar_series_template_v31_bak;
 DROP TABLE calendar_series_instance_v31_bak;
 DROP TABLE calendar_series_exception_v31_bak;
 DROP TABLE calendar_pending_event_creation_v31_bak;
+`,
+	}, {
+		version: 33,
+		sql: `
+-- A message's To, Cc and Bcc come with its body when it opens and live exactly
+-- as long as the body does. Cached bodies are cleared once, so no message shows
+-- a body without its recipients. Each message loads again the next time it
+-- opens online. The statement clears only the two body columns and leaves every
+-- other column, sync checkpoint, query version and marker as it is.
+UPDATE mail_messages SET body_type = NULL, body_content = NULL;
+
+ALTER TABLE mail_messages ADD COLUMN recipients_json TEXT
+    CHECK ((recipients_json IS NULL) = (body_content IS NULL));
 `,
 	},
 }

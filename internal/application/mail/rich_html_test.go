@@ -244,8 +244,8 @@ func TestLoadMessageHTMLReadsRawBodyWithoutStoringSanitizedOutput(t *testing.T) 
 	if got := f.provider.Count("FetchMessageContent"); got != 1 {
 		t.Fatalf("FetchMessageContent calls = %d, want 1", got)
 	}
-	_, body, _ := f.cache.Entry(f.inbox, f.message)
-	if cached, ok := body.Get(); !ok || cached.Content() != raw {
+	_, content, _ := f.cache.Entry(f.inbox, f.message)
+	if cached, ok := content.Get(); !ok || cached.Body().Content() != raw {
 		t.Fatal("cache does not hold the raw provider body")
 	}
 }

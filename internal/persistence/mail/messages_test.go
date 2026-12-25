@@ -86,8 +86,8 @@ func TestMessageWriteMarkersReadStateFlagAndBodyPersistence(t *testing.T) {
 	}
 
 	body := domainmail.NewMessageBody(domainmail.BodyTypeHTML, "<p>Body content</p>")
-	if err := env.cache.StoreMessageBody(ctx, inbox, msgID, body); err != nil {
-		t.Fatalf("StoreMessageBody failed: %v", err)
+	if err := env.cache.StoreMessageContent(ctx, inbox, msgID, contentOf(body)); err != nil {
+		t.Fatalf("StoreMessageContent failed: %v", err)
 	}
 
 	reopened := env.reopen(t)
@@ -102,16 +102,16 @@ func TestMessageWriteMarkersReadStateFlagAndBodyPersistence(t *testing.T) {
 	if flag, ok := cached.Message.Metadata().FollowUpFlagStatus().Get(); !ok || flag != domainmail.FollowUpFlagged {
 		t.Fatalf("flag = (%v, %v), want Flagged", flag, ok)
 	}
-	if gotBody, ok := cached.Body.Get(); !ok || gotBody.Content() != "<p>Body content</p>" || gotBody.ContentType() != domainmail.BodyTypeHTML {
-		t.Fatalf("body = (%v, %v), want HTML body", gotBody, ok)
+	if gotContent, ok := cached.Content.Get(); !ok || gotContent.Body().Content() != "<p>Body content</p>" || gotContent.Body().ContentType() != domainmail.BodyTypeHTML {
+		t.Fatalf("content = (%v, %v), want an HTML body", gotContent, ok)
 	}
 
 	missingID := applicationtest.MessageID("absent")
 	if err := reopened.SetMessageReadState(ctx, inbox, missingID, domainmail.ReadStateRead); !errors.Is(err, appmail.ErrMessageNotCached) {
 		t.Fatalf("SetMessageReadState(absent) = %v, want ErrMessageNotCached", err)
 	}
-	if err := reopened.StoreMessageBody(ctx, inbox, missingID, body); !errors.Is(err, appmail.ErrMessageNotCached) {
-		t.Fatalf("StoreMessageBody(absent) = %v, want ErrMessageNotCached", err)
+	if err := reopened.StoreMessageContent(ctx, inbox, missingID, contentOf(body)); !errors.Is(err, appmail.ErrMessageNotCached) {
+		t.Fatalf("StoreMessageContent(absent) = %v, want ErrMessageNotCached", err)
 	}
 }
 
@@ -127,8 +127,8 @@ func TestMoveAndCopyCachedMessageMergeAndValidation(t *testing.T) {
 	missing := applicationtest.FolderRef(env.accountID, "missing")
 
 	body := domainmail.NewMessageBody(domainmail.BodyTypeText, "raw body")
-	if err := env.cache.StoreMessageBody(ctx, inbox, srcID, body); err != nil {
-		t.Fatalf("StoreMessageBody failed: %v", err)
+	if err := env.cache.StoreMessageContent(ctx, inbox, srcID, contentOf(body)); err != nil {
+		t.Fatalf("StoreMessageContent failed: %v", err)
 	}
 
 	if err := env.cache.CopyCachedMessage(ctx, inbox, inbox, srcID, dstID); !errors.Is(err, appshared.ErrCacheInvalidData) {
@@ -148,7 +148,7 @@ func TestMoveAndCopyCachedMessageMergeAndValidation(t *testing.T) {
 		t.Fatalf("source missing after copy: %v, %v", found, err)
 	}
 	copied, found, err := env.cache.ReadMessage(ctx, dest, dstID)
-	if err != nil || !found || !copied.Body.IsSome() {
+	if err != nil || !found || !copied.Content.IsSome() {
 		t.Fatalf("copied message missing or body lost: %v, %v", found, err)
 	}
 
@@ -191,7 +191,7 @@ func TestMoveAndCopyCachedMessageMergeAndValidation(t *testing.T) {
 	if prev, ok := merged.Message.Metadata().Preview().Get(); !ok || prev.Value() != "Source preview" {
 		t.Fatalf("merged preview = (%v, %v), want Source preview", prev, ok)
 	}
-	if gotBody, ok := merged.Body.Get(); !ok || gotBody.Content() != "raw body" {
-		t.Fatalf("merged body = (%v, %v), want raw body", gotBody, ok)
+	if gotContent, ok := merged.Content.Get(); !ok || gotContent.Body().Content() != "raw body" {
+		t.Fatalf("merged content = (%v, %v), want raw body", gotContent, ok)
 	}
 }

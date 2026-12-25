@@ -101,35 +101,39 @@ func (w *MailWorkflow) SearchServer(
 // OpenSearchHit opens a hit the cache does not hold. It calls no cache method
 // and takes no reservation. A hit the cache holds opens through OpenMessage.
 func (w *MailWorkflow) OpenSearchHit(ctx context.Context, hit SearchHit) (OpenedMessage, error) {
-	body, err := w.fetchSearchHitBody(ctx, hit)
+	content, err := w.fetchSearchHitContent(ctx, hit)
 	if err != nil {
 		return OpenedMessage{}, err
 	}
-	return OpenedMessage{message: hit.Message, body: PrepareMessageBodyForDisplay(body)}, nil
+	return OpenedMessage{
+		message:    hit.Message,
+		body:       PrepareMessageBodyForDisplay(content.Body()),
+		recipients: content.Recipients(),
+	}, nil
 }
 
 // LoadSearchHitHTML fetches the body again, because opening the hit kept
 // nothing, and stores nothing.
 func (w *MailWorkflow) LoadSearchHitHTML(ctx context.Context, hit SearchHit) (MessageHTMLForDisplay, error) {
-	body, err := w.fetchSearchHitBody(ctx, hit)
+	content, err := w.fetchSearchHitContent(ctx, hit)
 	if err != nil {
 		return MessageHTMLForDisplay{}, err
 	}
-	return PrepareMessageHTMLForDisplay(body), nil
+	return PrepareMessageHTMLForDisplay(content.Body()), nil
 }
 
-func (w *MailWorkflow) fetchSearchHitBody(ctx context.Context, hit SearchHit) (domainmail.MessageBody, error) {
+func (w *MailWorkflow) fetchSearchHitContent(ctx context.Context, hit SearchHit) (domainmail.MessageContent, error) {
 	if err := w.ensureFolderAccount(hit.Folder); err != nil {
-		return domainmail.MessageBody{}, err
+		return domainmail.MessageContent{}, err
 	}
 	if hit.Message.Folder() != hit.Folder {
-		return domainmail.MessageBody{}, appshared.ErrInvalidResponse
+		return domainmail.MessageContent{}, appshared.ErrInvalidResponse
 	}
 	content, err := w.provider.FetchMessageContent(ctx, hit.Folder, hit.Message.ID())
 	if err != nil {
-		return domainmail.MessageBody{}, fmt.Errorf("fetch search hit body: %w", err)
+		return domainmail.MessageContent{}, fmt.Errorf("fetch search hit content: %w", err)
 	}
-	return content.Body(), nil
+	return content, nil
 }
 
 // MergeSearchHits keeps a message found by both as cached.

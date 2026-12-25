@@ -1,6 +1,7 @@
 package mail
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -12,6 +13,10 @@ import (
 // MaxListedRecipients is the most To, Cc and Bcc entries together that a
 // message keeps. It is the most an Exchange Online mailbox can send.
 const MaxListedRecipients = 1000
+
+// ErrInvalidMessageRecipients means stored recipients are not ones
+// NewMessageRecipients could have produced.
+var ErrInvalidMessageRecipients = errors.New("recipients are not a valid stored list")
 
 const (
 	redactedRecipientEntry    = "RecipientEntry(" + shared.Redacted + ")"
@@ -130,6 +135,19 @@ func NewMessageRecipients(to, cc, bcc []RecipientEntry) MessageRecipients {
 		}
 	}
 	return recipients
+}
+
+// RestoreMessageRecipients rebuilds recipients a cache stored. It succeeds only
+// for the lists NewMessageRecipients itself produces: every entry must be kept
+// as it is, within the cap, and unlisted must not be negative. Anything else is
+// ErrInvalidMessageRecipients.
+func RestoreMessageRecipients(to, cc, bcc []RecipientEntry, unlisted int) (MessageRecipients, error) {
+	recipients := NewMessageRecipients(to, cc, bcc)
+	if unlisted < 0 || recipients.unlisted != 0 {
+		return MessageRecipients{}, ErrInvalidMessageRecipients
+	}
+	recipients.unlisted = unlisted
+	return recipients, nil
 }
 
 func (r MessageRecipients) To() []Addressee { return slices.Clone(r.to) }
