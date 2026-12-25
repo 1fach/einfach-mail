@@ -107,3 +107,27 @@ func TestTheConfirmationHeadingAndBodyFollowTheTextTheyAreGiven(t *testing.T) {
 		t.Fatalf("texts after a change = %q", tt.Texts())
 	}
 }
+
+// The design's Cancel is 71 by 32 and Sign out 88 by 32, level with each other.
+func TestTheConfirmationButtonsAre32TallAndSizedToTheirLabels(t *testing.T) {
+	tt := newTester(t, func() {
+		DialogButtons(func() {
+			DialogCancelButton("Cancel")
+			DialogDangerButton("Sign out")
+		})
+	}, 600, 200)
+	tt.Frame()
+	cancel, _ := tt.AccessByRole(ui.RoleButton, "Cancel")
+	danger, _ := tt.AccessByRole(ui.RoleButton, "Sign out")
+	for name, want := range map[string]struct {
+		got  ui.Rect
+		w, h float32
+	}{"Cancel": {cancel.Bounds, 71, 32}, "Sign out": {danger.Bounds, 88, 32}} {
+		if math.Abs(float64(want.got.W-want.w)) > 1 || math.Abs(float64(want.got.H-want.h)) > 0.5 {
+			t.Errorf("%s is %.1f by %.1f, want %.0f by %.0f", name, want.got.W, want.got.H, want.w, want.h)
+		}
+	}
+	if cancel.Bounds.Y != danger.Bounds.Y {
+		t.Errorf("the buttons are out of line: %.1f and %.1f", cancel.Bounds.Y, danger.Bounds.Y)
+	}
+}

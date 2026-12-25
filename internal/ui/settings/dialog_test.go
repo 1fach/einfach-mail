@@ -301,6 +301,19 @@ func TestDialogLeavesTheTitleBarWithinOneClickEvenWhenItCannotClose(t *testing.T
 	}
 }
 
+func TestDialogIsCenteredOnTheWholeWindowNotOnTheRoomUnderTheTitleBar(t *testing.T) {
+	h := newSettingsHarness(NewMemoryStore(AppearanceSettings{}))
+	h.titleBar = true
+	newTester(t, h.build, 1440, 900)
+	x, y, w, hgt := h.view.Frame()
+	if want := (900 - hgt) / 2; y != want {
+		t.Errorf("dialog top is %v, want %v, as many pixels above as below", y, want)
+	}
+	if want := (1440 - w) / 2; x != want {
+		t.Errorf("dialog left is %v, want %v", x, want)
+	}
+}
+
 func TestDialogNeverCoversTheTitleBarWhenPlacedMovedOrResized(t *testing.T) {
 	for _, scale := range []float32{1, 1.25, 1.5} {
 		for _, size := range [][2]float32{{640, 720}, {1280, 800}} {
