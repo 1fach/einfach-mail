@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"mime"
@@ -365,9 +366,6 @@ func (p *Provider) FetchMessageContent(
 		return domainmail.MessageContent{}, err
 	}
 	read, err := p.readMessage(ctx, session, messageID, true)
-	if recipientsRejected(err) {
-		read, err = p.readMessage(ctx, session, messageID, false)
-	}
 	if err != nil {
 		return domainmail.MessageContent{}, err
 	}
@@ -396,27 +394,61 @@ type messageRead struct {
 	item wire.Item
 }
 
-// readMessage tries IncludeMimeContent first and falls back to
-// GetItem(BodyType=Best), treating an empty <Body/> as "". Recipients asks for
-// the To, Cc and Bcc properties in either request.
+// readMessage reads the body, and with recipients also the To, Cc and Bcc
+// properties. If the server rejected those properties, and the read failed
+// for it, it reads once more without them: a message that opened before must
+// still open. A message that changed or is gone, a denied mailbox, a lost
+// connection and throttling are not retried, because asking for less does not
+// help.
 func (p *Provider) readMessage(
 	ctx context.Context,
 	session *accountSession,
 	messageID domainshared.MessageID,
 	recipients bool,
 ) (messageRead, error) {
+	read, rejected, err := p.readMessageOnce(ctx, session, messageID, recipients)
+	if err != nil && recipients && (recipientsRejected(err) || rejected && failedAtTheServer(err)) {
+		read, _, err = p.readMessageOnce(ctx, session, messageID, false)
+	}
+	return read, err
+}
+
+// readMessageOnce tries IncludeMimeContent first and falls back to
+// GetItem(BodyType=Best), treating an empty <Body/> as "". It reports whether
+// the MIME request was rejected because of the recipient properties.
+func (p *Provider) readMessageOnce(
+	ctx context.Context,
+	session *accountSession,
+	messageID domainshared.MessageID,
+	recipients bool,
+) (read messageRead, rejected bool, err error) {
 	ids := wire.ItemIDs{wire.ItemID{ID: messageID.Value()}}
 	mimeResp, err := ews.Call[wire.ItemResponse](ctx, session.ews, wire.GetMimeContent{IDs: ids, Recipients: recipients})
 	if err == nil {
-		if read, ok, mimeErr := extractMimeBody(session, mimeResp, messageID); mimeErr != nil {
-			return messageRead{}, mimeErr
-		} else if ok {
-			return read, nil
+		mime, mimeErr := extractMimeBody(session, mimeResp)
+		switch {
+		case mimeErr != nil:
+			return messageRead{}, false, mimeErr
+		case mime.outcome == mimeRead:
+			return mime.read, false, nil
 		}
+		rejected = mime.outcome == mimeRejected
 	} else if !shouldFallbackFromMime(err) {
-		return messageRead{}, mapMessageReadError(err)
+		return messageRead{}, false, mapMessageReadError(err)
+	} else {
+		rejected = recipientsRejected(err)
 	}
 
+	read, err = p.readBodyFallback(ctx, session, ids, recipients)
+	return read, rejected, err
+}
+
+func (p *Provider) readBodyFallback(
+	ctx context.Context,
+	session *accountSession,
+	ids wire.ItemIDs,
+	recipients bool,
+) (messageRead, error) {
 	bodyResp, err := ews.Call[wire.ItemResponse](ctx, session.ews, wire.GetItemBody{IDs: ids, Recipients: recipients})
 	if err != nil {
 		return messageRead{}, mapMessageReadError(err)
@@ -447,46 +479,74 @@ func (p *Provider) readMessage(
 }
 
 // recipientsRejected reports whether err is the server refusing a property of
-// the request, so that asking again without the recipient properties can work.
-// Anything else, such as a missing message, a denied mailbox or a lost
-// connection, would fail the same way again.
+// the request.
 func recipientsRejected(err error) bool {
-	return err != nil && shouldFallbackFromMime(err) &&
-		wire.HasCode(err, wire.CodeSchemaValidation, wire.CodeInvalidPropertyRequest, wire.CodeInvalidPropertyForOperation)
+	return wire.HasCode(err, wire.CodeSchemaValidation, wire.CodeInvalidPropertyRequest, wire.CodeInvalidPropertyForOperation)
 }
 
-func extractMimeBody(
-	session *accountSession,
-	resp wire.ItemResponse,
-	_ domainshared.MessageID,
-) (messageRead, bool, error) {
+// failedAtTheServer reports whether a read failed because of what the server
+// answered, and not because the message changed, the mailbox denied it, the
+// connection was lost or the server was busy. Only the first can come from a
+// request the server could not serve with the recipient properties.
+func failedAtTheServer(err error) bool {
+	var limited *appshared.RateLimitedError
+	return !(errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) ||
+		errors.Is(err, appmail.ErrMessageChanged) || errors.Is(err, appmail.ErrFolderNotFound) ||
+		errors.Is(err, appshared.ErrSignInRequired) || errors.Is(err, appshared.ErrAccessDenied) ||
+		errors.Is(err, appshared.ErrServiceUnavailable) || errors.As(err, &limited))
+}
+
+type mimeOutcome int
+
+const (
+	// mimeUnusable means the response held no MIME body, so the fallback runs.
+	mimeUnusable mimeOutcome = iota
+	// mimeRead means the response held the body.
+	mimeRead
+	// mimeRejected means the server refused the recipient properties for this
+	// item, so the fallback runs.
+	mimeRejected
+)
+
+type mimeAttempt struct {
+	read    messageRead
+	outcome mimeOutcome
+}
+
+func extractMimeBody(session *accountSession, resp wire.ItemResponse) (mimeAttempt, error) {
 	msg, err := resp.Messages.Single()
 	if err != nil {
-		return messageRead{}, false, nil
+		return mimeAttempt{}, nil
 	}
 	if msgErr := msg.Err(); msgErr != nil {
 		if wire.HasCode(msgErr, wire.CodeItemNotFound) {
-			return messageRead{}, false, appmail.ErrMessageChanged
+			return mimeAttempt{}, appmail.ErrMessageChanged
 		}
-		return messageRead{}, false, nil
+		if recipientsRejected(msgErr) {
+			return mimeAttempt{outcome: mimeRejected}, nil
+		}
+		return mimeAttempt{}, nil
 	}
 	it, err := msg.Items.Single()
 	if err != nil {
-		return messageRead{}, false, nil
+		return mimeAttempt{}, nil
 	}
 	session.rememberItemID(it.ItemID)
 	if it.MimeContent == nil || strings.TrimSpace(it.MimeContent.Content) == "" {
-		return messageRead{}, false, nil
+		return mimeAttempt{}, nil
 	}
 	rawMIME, err := it.MimeContent.Decode()
 	if err != nil {
-		return messageRead{}, false, nil
+		return mimeAttempt{}, nil
 	}
 	if len(rawMIME) > maxMimeBodyBytes {
-		return messageRead{}, false, appshared.ErrResourceLimitExceeded
+		return mimeAttempt{}, appshared.ErrResourceLimitExceeded
 	}
 	body, ok := parseRFC5322Body(rawMIME)
-	return messageRead{body: body, item: it}, ok, nil
+	if !ok {
+		return mimeAttempt{}, nil
+	}
+	return mimeAttempt{read: messageRead{body: body, item: it}, outcome: mimeRead}, nil
 }
 
 func shouldFallbackFromMime(err error) bool {

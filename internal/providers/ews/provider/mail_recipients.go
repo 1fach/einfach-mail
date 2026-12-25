@@ -36,14 +36,17 @@ type recipientLookups struct {
 }
 
 // smtpAddress returns the SMTP address of a legacy Exchange address, from the
-// session when it knows it and otherwise from one ResolveNames call. When the
-// budget is spent it returns false without calling the server, and a call that
-// outlives the window fails with the window's context.
+// session when it knows it and otherwise from one ResolveNames call. A call
+// spends the budget whether it succeeds or fails. Once the budget is spent or
+// the window has ended it returns false without a call, because a request that
+// starts on an ended context still reaches the transport, where it can close
+// an authenticated connection. A call that outlives the window fails with the
+// window's context.
 func (l *recipientLookups) smtpAddress(ex string) (string, bool) {
 	if smtp, cached := l.session.cachedEXAddress(ex); cached {
 		return smtp, smtp != ""
 	}
-	if l.remaining == 0 {
+	if l.remaining == 0 || l.ctx.Err() != nil {
 		return "", false
 	}
 	l.remaining--
@@ -72,20 +75,33 @@ func (l *recipientLookups) entries(mailboxes []wire.Mailbox) []domainmail.Recipi
 	return entries
 }
 
-// address returns the SMTP address of mailbox, or what the server sent when it
-// is not a legacy Exchange address, for the domain to accept or reject. A
-// legacy address that cannot be resolved gives none, so it is never shown.
+// address returns the address of mailbox for the domain to accept or reject.
+// A raw address counts only for routing type SMTP or none, and not when it
+// starts like a legacy Exchange name. A legacy Exchange address goes through
+// the lookup. Every other routing type gives no address, so the entry keeps its
+// name. An address that cannot be learned is never replaced by what the server
+// sent.
 func (l *recipientLookups) address(mailbox wire.Mailbox) string {
-	if smtp, ok := mailbox.SMTPAddress(); ok {
+	switch strings.ToUpper(strings.TrimSpace(mailbox.RoutingType)) {
+	case "", "SMTP":
+		address := wire.StripSMTPPrefix(mailbox.EmailAddress)
+		if looksLikeLegacyName(address) {
+			return ""
+		}
+		return address
+	case "EX":
+		raw := strings.TrimSpace(mailbox.EmailAddress)
+		if raw == "" {
+			return ""
+		}
+		smtp, _ := l.smtpAddress(raw)
 		return smtp
-	}
-	raw := strings.TrimSpace(mailbox.EmailAddress)
-	if !strings.EqualFold(strings.TrimSpace(mailbox.RoutingType), "EX") {
-		return raw
-	}
-	if raw == "" {
+	default:
 		return ""
 	}
-	smtp, _ := l.smtpAddress(raw)
-	return smtp
+}
+
+// looksLikeLegacyName reports an Exchange distinguished name, "/o=Org/ou=...".
+func looksLikeLegacyName(address string) bool {
+	return len(address) >= 3 && strings.EqualFold(address[:3], "/o=")
 }

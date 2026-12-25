@@ -14,6 +14,7 @@ import (
 
 	appaccount "einfach-mail/internal/application/account"
 	appmail "einfach-mail/internal/application/mail"
+	appshared "einfach-mail/internal/application/shared"
 	domainmail "einfach-mail/internal/domain/mail"
 	domainshared "einfach-mail/internal/domain/shared"
 	"einfach-mail/internal/providers/ews/provider"
@@ -396,5 +397,162 @@ func TestRecipientLookupsEndOneSecondAfterTheyStartByDefault(t *testing.T) {
 	left := f.prov.RecipientLookupWindowLeft(t.Context())
 	if left <= 500*time.Millisecond || left > time.Second {
 		t.Fatalf("the default window has %v left, want a little under 1s", left)
+	}
+}
+
+func perItemError(srv *syntheticEWS, code string) (int, string) {
+	return http.StatusOK, srv.envelope(`<m:GetItemResponse><m:ResponseMessages><m:GetItemResponseMessage ResponseClass="Error"><m:ResponseCode>` + code + `</m:ResponseCode></m:GetItemResponseMessage></m:ResponseMessages></m:GetItemResponse>`)
+}
+
+// The MIME read with recipients is rejected for them. What the fallback then
+// does decides whether a read without recipients follows.
+func TestFetchMessageContentRetriesWithoutRecipientsAfterARejectedMimeRead(t *testing.T) {
+	t.Parallel()
+	cases := map[string]struct {
+		fallback    func(srv *syntheticEWS) (int, string)
+		wantErr     error
+		wantRequest int
+	}{
+		"fallback fails for another reason": {
+			fallback:    func(srv *syntheticEWS) (int, string) { return perItemError(srv, "ErrorCorruptData") },
+			wantRequest: 3,
+		},
+		"fallback rejects them too": {
+			fallback:    func(srv *syntheticEWS) (int, string) { return perItemError(srv, "ErrorInvalidPropertyRequest") },
+			wantRequest: 3,
+		},
+		"message is gone": {
+			fallback:    func(srv *syntheticEWS) (int, string) { return perItemError(srv, "ErrorItemNotFound") },
+			wantErr:     appmail.ErrMessageChanged,
+			wantRequest: 2,
+		},
+		"mailbox is denied": {
+			fallback:    func(srv *syntheticEWS) (int, string) { return perItemError(srv, "ErrorAccessDenied") },
+			wantErr:     appshared.ErrAccessDenied,
+			wantRequest: 2,
+		},
+		"connection is lost": {
+			fallback:    func(srv *syntheticEWS) (int, string) { return http.StatusBadGateway, "<html>bad gateway</html>" },
+			wantErr:     appshared.ErrServiceUnavailable,
+			wantRequest: 2,
+		},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newContentFixture(t, profile2013SP1, nil, func(srv *syntheticEWS, action, body string) (int, string) {
+				if action != "GetItem" {
+					return 0, ""
+				}
+				withRecipients := strings.Contains(body, "message:BccRecipients")
+				switch mime := strings.Contains(body, "IncludeMimeContent"); {
+				case mime && withRecipients:
+					return perItemError(srv, "ErrorInvalidPropertyRequest")
+				case mime:
+					return mimeItem(srv, "Message", "")
+				case withRecipients:
+					return tc.fallback(srv)
+				default:
+					return perItemError(srv, "ErrorCorruptData")
+				}
+			})
+			content, err := f.open(t)
+			if got := len(f.requests("GetItem")); got != tc.wantRequest {
+				t.Errorf("GetItem requests = %d, want %d", got, tc.wantRequest)
+			}
+			if tc.wantErr != nil {
+				if !errors.Is(err, tc.wantErr) {
+					t.Errorf("err = %v, want %v", err, tc.wantErr)
+				}
+				return
+			}
+			if err != nil || content.Body().Content() != "hello" || len(content.Recipients().To()) != 0 {
+				t.Errorf("content = %q, err %v, want the body and no recipients", content.Body().Content(), err)
+			}
+		})
+	}
+}
+
+func TestFetchMessageContentSpendsTheLookupBudgetOnFailedLookupsToo(t *testing.T) {
+	t.Parallel()
+	for name, failure := range map[string]func(srv *syntheticEWS) (int, string){
+		"response error": func(srv *syntheticEWS) (int, string) {
+			return http.StatusOK, srv.envelope(`<m:ResolveNamesResponse><m:ResponseMessages><m:ResolveNamesResponseMessage ResponseClass="Error"><m:ResponseCode>ErrorNameResolutionNoMailbox</m:ResponseCode></m:ResolveNamesResponseMessage></m:ResponseMessages></m:ResolveNamesResponse>`)
+		},
+		"soap fault": func(srv *syntheticEWS) (int, string) {
+			return http.StatusInternalServerError, srv.soapFault("ErrorInternalServerError")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			legacy := make([]string, 12)
+			for i := range legacy {
+				legacy[i] = exMailbox(i)
+			}
+			f := newContentFixture(t, profile2013SP1, nil, func(srv *syntheticEWS, action, _ string) (int, string) {
+				switch action {
+				case "GetItem":
+					return mimeItem(srv, "Message", recipientsXML(legacy, nil, nil))
+				case "ResolveNames":
+					return failure(srv)
+				}
+				return 0, ""
+			})
+			content, err := f.open(t)
+			if err != nil {
+				t.Fatalf("failed lookups must not fail the message: %v", err)
+			}
+			if got := len(f.requests("ResolveNames")); got != 5 {
+				t.Errorf("ResolveNames calls = %d, want 5", got)
+			}
+			if got := len(content.Recipients().To()); got != 12 {
+				t.Errorf("listed %d recipients, want all 12 by name", got)
+			}
+		})
+	}
+}
+
+func TestFetchMessageContentTakesAnAddressOnlyFromSMTPOrNoRoutingType(t *testing.T) {
+	t.Parallel()
+	mailbox := func(name, address, routing string) string {
+		out := `<t:Mailbox><t:Name>` + name + `</t:Name>`
+		if address != "" {
+			out += `<t:EmailAddress>` + address + `</t:EmailAddress>`
+		}
+		if routing != "" {
+			out += `<t:RoutingType>` + routing + `</t:RoutingType>`
+		}
+		return out + `</t:Mailbox>`
+	}
+	f := newContentFixture(t, profile2013SP1, nil, func(srv *syntheticEWS, action, _ string) (int, string) {
+		switch action {
+		case "GetItem":
+			return mimeItem(srv, "Message", recipientsXML([]string{
+				mailbox("Smtp", "smtp@example.test", "SMTP"),
+				mailbox("Bare", "bare@example.test", ""),
+				mailbox("Prefixed", "SMTP:prefixed@example.test", "smtp"),
+				mailbox("System", "system@example.test", "SYSTEM"),
+				mailbox("Pdl", "pdl@example.test", "MAPIPDL"),
+				mailbox("Notes", "User/Org@Domain", "NOTES"),
+				mailbox("Sip", "sip:sip@example.test", "SIP"),
+				mailbox("SmtpLegacy", "/o=Org/cn=a@b.test", "SMTP"),
+				mailbox("SmtpLegacyUpper", "/O=Org/cn=a@b.test", "SMTP"),
+				mailbox("BareLegacy", "/O=Org/ou=Group/cn=Recipients/cn=ab", ""),
+			}, nil, nil))
+		case "ResolveNames":
+			return perItemError(srv, "ErrorNameResolutionNoResults")
+		}
+		return 0, ""
+	})
+	content, err := f.open(t)
+	if err != nil {
+		t.Fatalf("FetchMessageContent: %v", err)
+	}
+	want := "Smtp<smtp@example.test>,Bare<bare@example.test>,Prefixed<prefixed@example.test>,System,Pdl,Notes,Sip,SmtpLegacy,SmtpLegacyUpper,BareLegacy"
+	if got := listed(content.Recipients().To()); got != want {
+		t.Errorf("To = %q, want %q", got, want)
+	}
+	if got := len(f.requests("ResolveNames")); got != 0 {
+		t.Errorf("ResolveNames calls = %d, want none for anything but routing type EX", got)
 	}
 }
