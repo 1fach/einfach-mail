@@ -486,6 +486,7 @@ func TestWindowControlsDoNothingBeforeTheWindowExists(t *testing.T) {
 	controls := windowControls(func() *mygo.Window { return nil }, newMaximizeState(), newWindowButtonsState())
 	controls.Minimize()
 	controls.ToggleMaximize()
+	controls.Focus()
 	controls.Close()
 	if controls.IsMaximized() {
 		t.Fatal("no window is maximized")

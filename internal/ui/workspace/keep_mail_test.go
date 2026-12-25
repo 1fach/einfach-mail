@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	appaccount "einfach-mail/internal/application/account"
+	appmail "einfach-mail/internal/application/mail"
 	domainmail "einfach-mail/internal/domain/mail"
 	domainshared "einfach-mail/internal/domain/shared"
 	uimail "einfach-mail/internal/ui/mail"
@@ -23,6 +24,35 @@ type syncCountingProvider struct {
 	syncs atomic.Int32
 	// gate, when set, holds each sync until it is closed.
 	gate atomic.Pointer[chan struct{}]
+	// denySend makes a send fail for the missing send permission. granted is
+	// the account a review ends with, and reviewErr is the error it ends with
+	// instead.
+	denySend  atomic.Bool
+	granted   atomic.Pointer[appaccount.ConnectedAccount]
+	reviewErr atomic.Pointer[error]
+}
+
+func (p *syncCountingProvider) SendMail(ctx context.Context, id domainshared.AccountID, draft domainmail.Draft) error {
+	if p.denySend.Load() {
+		return appmail.ErrSendPermissionRequired
+	}
+	return p.previewProvider.SendMail(ctx, id, draft)
+}
+
+func (p *syncCountingProvider) ReauthorizeAccount(
+	ctx context.Context,
+	expected domainshared.AccountID,
+	request appaccount.PermissionRequest,
+	cancellation *appaccount.OperationCancellation,
+) (appaccount.ConnectedAccount, error) {
+	if err := p.reviewErr.Load(); err != nil {
+		return appaccount.ConnectedAccount{}, *err
+	}
+	account, err := p.previewProvider.ReauthorizeAccount(ctx, expected, request, cancellation)
+	if granted := p.granted.Load(); err == nil && granted != nil {
+		return *granted, nil
+	}
+	return account, err
 }
 
 func (p *syncCountingProvider) ListFolders(ctx context.Context, id domainshared.AccountID) ([]domainmail.Folder, error) {
@@ -471,10 +501,9 @@ func TestAddressBookNewMailShowsTheOpenMessageAndOtherwiseOpensOne(t *testing.T)
 
 func TestACloseOfAnyKindClosesTheHiddenMailToo(t *testing.T) {
 	cases := map[string]func(f *keepFixture){
-		"workspace close":   func(f *keepFixture) { f.w.Close() },
-		"permission review": func(f *keepFixture) { f.w.reviewPermission(appaccount.PermissionMailReadWrite) },
-		"restore":           func(f *keepFixture) { f.w.onRestoreStarted() },
-		"sign out":          func(f *keepFixture) { f.w.onSignOutRequested() },
+		"workspace close": func(f *keepFixture) { f.w.Close() },
+		"restore":         func(f *keepFixture) { f.w.onRestoreStarted() },
+		"sign out":        func(f *keepFixture) { f.w.onSignOutRequested() },
 	}
 	for name, run := range cases {
 		t.Run(name, func(t *testing.T) {

@@ -43,7 +43,8 @@ type Workspace struct {
 	contactsFactory    ContactsViewFactory
 	clearNotifications func()
 
-	// paneAccount is the account activePane was made for. kept is the pane of
+	// paneAccount is the account activePane shows: the one it was made for, or
+	// the one a permission review handed it since. kept is the pane of
 	// another destination that waits hidden, with the message or form it holds.
 	// It belongs to the same session, and closes before the session does.
 	paneAccount appaccount.ConnectedAccount
@@ -126,6 +127,7 @@ func NewWorkspace(opts Options) *Workspace {
 			OnRestoreStarted:  w.onRestoreStarted,
 			OnSignOutRequest:  w.onSignOutRequested,
 			OnSignOutFinished: w.onSignOutFinished,
+			OnAccountUpdated:  w.onAccountUpdated,
 			SignOutBlock:      w.signOutBlock,
 			UnsavedInput:      live(w, w.hasUnsavedInput),
 			CacheOpenError:    live(w, func() error { return w.sessionOpenErr }),
@@ -333,8 +335,9 @@ func (w *Workspace) leaveActivePane() {
 // restoreKeptPane puts the hidden pane of target back, and is false when there is
 // none that is still current. A pane made for an account that has since changed
 // is closed, so it never shows its old permissions, unless it holds a message
-// that is not saved: that comes back as it is, as Mail on screen does through a
-// review, and a later change hands it the new account.
+// that is not saved: that comes back as it is. A permission review hands the
+// hidden pane its new account at once, in onAccountUpdated, so this covers only a
+// change nothing handed it.
 func (w *Workspace) restoreKeptPane(target Destination, acc appaccount.ConnectedAccount) bool {
 	kept := w.kept
 	if kept == nil || kept.dest != target {
@@ -561,12 +564,40 @@ func (w *Workspace) dismissDockedComposerNotice() {
 	}
 }
 
+// reviewPermission opens the review in Settings over the panes, which stay open
+// with the message they hold. A finished review hands them the account again, in
+// onAccountUpdated. It brings the main window forward, because the request may
+// come from a window of its own, which no longer closes to do it.
 func (w *Workspace) reviewPermission(req appaccount.PermissionRequest) {
 	w.commit(func() {
-		w.closePanes()
 		w.showAccountsSection()
 		w.accountView.SetWorkspaceOpening(false)
 		w.accountView.PreparePermissionReview(req)
+	})
+	if w.controls.Focus != nil {
+		w.controls.Focus()
+	}
+}
+
+// onAccountUpdated hands the open pane and the hidden one the account a
+// permission review changed, so neither closes and a message being written stays.
+// A review keeps the account, so an update for any other one releases the session
+// with its panes, as every change of account does, and nothing shows or holds
+// another account's data.
+func (w *Workspace) onAccountUpdated(acc appaccount.ConnectedAccount) {
+	w.commit(func() {
+		if w.session == nil || w.session.AccountID() != acc.Profile.ID() {
+			w.releaseSession()
+			return
+		}
+		if w.activePane != nil {
+			w.paneAccount = acc
+			w.activePane.SetAccount(acc)
+		}
+		if w.kept != nil {
+			w.kept.account = acc
+			w.kept.pane.SetAccount(acc)
+		}
 	})
 }
 

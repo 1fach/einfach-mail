@@ -248,6 +248,9 @@ type Hooks struct {
 	OnRestoreStarted  func()
 	OnSignOutRequest  func()
 	OnSignOutFinished func(SignOutDisposition)
+	// OnAccountUpdated runs on the main thread when a permission review ends
+	// with the same account and new capabilities.
+	OnAccountUpdated func(appaccount.ConnectedAccount)
 	// SignOutBlock runs on the main thread when a sign-out is asked for. It may
 	// return a check that runs off it and returns the error that already blocks
 	// the removal. It runs before the confirmation opens, and again once the

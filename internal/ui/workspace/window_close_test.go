@@ -321,3 +321,34 @@ func TestWindowCloseDialogDismissesWhenUnsavedInputClears(t *testing.T) {
 	f.w.AskWindowClose()
 	requireWindowCloseDialogOpen(t, f.tt)
 }
+
+// Docking the compose window back builds the message in the main window, which
+// the close question covers, so it must not take the keyboard from Cancel.
+func TestDockingBackUnderTheCloseQuestionKeepsTheFocusOnCancel(t *testing.T) {
+	f := newKeepFixture(t)
+	f.compose()
+	f.click("Pop out")
+	win := f.host.windows[0]
+	f.w.AskWindowClose()
+	requireWindowCloseDialogOpen(t, f.tt)
+	if !f.w.paneCovered() {
+		t.Fatal("the pane is not covered while the close question is open")
+	}
+
+	win.userClose()
+	f.settle()
+
+	if !win.closed.Load() || f.host.open() != 0 {
+		t.Fatalf("the compose window stayed open: %d", f.host.open())
+	}
+	if !f.mail().HasUnsavedComposer() {
+		t.Fatal("docking back lost the message")
+	}
+	requireWindowCloseDialogOpen(t, f.tt)
+
+	f.click("Cancel")
+	settleCloseDialog(f.tt)
+	if f.field("Subject") != "Synthetic plan" || f.field("Message") != "Alpha beta" {
+		t.Errorf("the docked message changed: subject=%q body=%q", f.field("Subject"), f.field("Message"))
+	}
+}

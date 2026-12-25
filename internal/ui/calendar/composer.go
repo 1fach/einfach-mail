@@ -381,6 +381,21 @@ func (c *composer) needsPermissionReview() bool {
 	}
 }
 
+// reviewAnswered returns a form whose write was denied for a missing permission
+// to where the user can write again. A load that failed has nothing to edit, and
+// a saved creation is checked again, so both stay as they are.
+func (c *composer) reviewAnswered() {
+	if !errors.Is(c.err, appshared.ErrAccessDenied) {
+		return
+	}
+	switch c.phase {
+	case phaseDraftFailed:
+		c.phase, c.err = phaseDraft, nil
+	case phaseUpdateFailed, phaseDeleteFailed:
+		c.phase, c.err = phaseEditing, nil
+	}
+}
+
 func (c *composer) setFailure(phase composerPhase, err error) {
 	c.phase, c.err = phase, err
 }

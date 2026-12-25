@@ -2,6 +2,7 @@ package calendar
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"time"
 
@@ -212,6 +213,25 @@ func (v *View) OwnsSidebarToggle() bool { return true }
 // while an event write is in flight, as its outcome must be shown.
 func (v *View) CanNavigateAway() bool {
 	return (v.composer == nil || !v.composer.writeInFlight()) && (v.responder == nil || !v.responder.inFlight())
+}
+
+// SetAccount gives the view the same account with the capabilities a permission
+// review changed, so an open event editor stays, ready to write again after a
+// denied write. A load that was denied runs again. An account with another
+// identifier is not taken.
+func (v *View) SetAccount(account appaccount.ConnectedAccount) {
+	v.commit(func() {
+		if v.closed || account.Profile.ID() != v.account.Profile.ID() {
+			return
+		}
+		v.account = account
+		if v.composer != nil {
+			v.composer.reviewAnswered()
+		}
+		if v.status == statusFailed && errors.Is(v.statusErr, appshared.ErrAccessDenied) {
+			v.Refresh()
+		}
+	})
 }
 
 func (v *View) Close() {

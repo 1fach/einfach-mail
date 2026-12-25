@@ -26,6 +26,7 @@ type featurePaneContract interface {
 	BuildPrimaryAction()
 	BuildNavigation()
 	CanNavigateAway() bool
+	SetAccount(appaccount.ConnectedAccount)
 	Close()
 }
 

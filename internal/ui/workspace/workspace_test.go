@@ -66,6 +66,8 @@ type testFeaturePane struct {
 	closed atomic.Bool
 	folder string
 	extra  func()
+	// handed counts the accounts the workspace gave the pane after a review.
+	handed int
 }
 
 func (p *testFeaturePane) FolderTitle() string { return p.folder }
@@ -98,6 +100,10 @@ func (p *testFeaturePane) BuildContent(_ func() components.NavigationMode) {
 func (p *testFeaturePane) Follow()               {}
 func (p *testFeaturePane) CanNavigateAway() bool { return true }
 func (p *testFeaturePane) Close()                { p.closed.Store(true) }
+func (p *testFeaturePane) SetAccount(account appaccount.ConnectedAccount) {
+	p.args.Account = account
+	p.handed++
+}
 
 type workspaceTestCacheFactory struct {
 	mu              sync.Mutex

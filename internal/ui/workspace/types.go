@@ -65,6 +65,10 @@ type FeaturePane interface {
 	// workspace can read CanNavigateAway and the optional interfaces.
 	Follow()
 	CanNavigateAway() bool
+	// SetAccount hands the pane the same account again, with the capabilities a
+	// permission review changed. The pane stays open and keeps what it holds, a
+	// message being written included, and shows the new capabilities.
+	SetAccount(appaccount.ConnectedAccount)
 	Close()
 }
 
@@ -161,7 +165,9 @@ type WindowControls struct {
 	Minimize       func()
 	ToggleMaximize func()
 	IsMaximized    func() bool
-	Close          func()
+	// Focus brings the main window forward, restored if it was minimized.
+	Focus func()
+	Close func()
 }
 
 type MailViewFactory func(args FeatureViewArgs) FeaturePane
@@ -232,6 +238,7 @@ func (p *placeholderPane) BuildContent(_ func() components.NavigationMode) {
 	})
 }
 
-func (p *placeholderPane) Follow()               {}
-func (p *placeholderPane) CanNavigateAway() bool { return true }
-func (p *placeholderPane) Close()                {}
+func (p *placeholderPane) Follow()                                        {}
+func (p *placeholderPane) CanNavigateAway() bool                          { return true }
+func (p *placeholderPane) SetAccount(account appaccount.ConnectedAccount) { p.account = account }
+func (p *placeholderPane) Close()                                         {}
