@@ -43,7 +43,13 @@ var (
 	// ErrSenderRejected reports that Graph definitively refused the message's
 	// From address. Nothing was sent. It is not ErrAccessDenied: the account may
 	// still send as itself.
-	ErrSenderRejected                                                 = errors.New("graph sender address rejected")
+	ErrSenderRejected = errors.New("graph sender address rejected")
+	// ErrSendBlocked reports that Graph definitively refused the send because it blocks the
+	// account from sending, by a code from a fixed list. Nothing was sent.
+	ErrSendBlocked = errors.New("graph blocked this account from sending")
+	// ErrSendRefused reports a 403 for a send whose error code is not on any fixed list.
+	// Nothing was sent. The reason is not known, so it is not ErrAccessDenied.
+	ErrSendRefused                                                    = errors.New("graph refused the send for an unknown reason")
 	ErrSendOutcomeUnknown                                             = errors.New("mail send outcome unknown")
 	ErrMessageMoveOutcomeUnknown                                      = errors.New("message move outcome unknown")
 	ErrMessageCopyOutcomeUnknown                                      = errors.New("message copy outcome unknown")

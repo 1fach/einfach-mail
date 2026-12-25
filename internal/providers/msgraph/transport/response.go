@@ -102,7 +102,7 @@ func classifySendMail(resp *http.Response, maxBytes int64, now time.Time) error 
 	case resp.StatusCode == http.StatusUnauthorized:
 		return ErrAccessTokenRejected
 	case resp.StatusCode == http.StatusForbidden:
-		return classifySendDenial(resp, maxBytes, ErrAccessDenied)
+		return classifySendDenial(resp, maxBytes, ErrSendRejected)
 	case resp.StatusCode == http.StatusTooManyRequests:
 		return NewRateLimitError(RetryAfterHint(resp.Header, now))
 	case resp.StatusCode == http.StatusRequestTimeout:
@@ -119,7 +119,7 @@ func classifyDraftSend(resp *http.Response, maxBytes int64, now time.Time) error
 	case resp.StatusCode == http.StatusUnauthorized:
 		return ErrAccessTokenRejected
 	case resp.StatusCode == http.StatusForbidden:
-		return classifySendDenial(resp, maxBytes, ErrAccessDenied)
+		return classifySendDenial(resp, maxBytes, ErrSendRejected)
 	case resp.StatusCode == http.StatusTooManyRequests:
 		return RateLimitErrorFromHeaders(resp.Header, now)
 	case resp.StatusCode == http.StatusAccepted:
@@ -144,7 +144,7 @@ func classifyDraftCreate(resp *http.Response, maxBytes int64, now time.Time) ([]
 	case resp.StatusCode == http.StatusUnauthorized:
 		return nil, ErrAccessTokenRejected
 	case resp.StatusCode == http.StatusForbidden:
-		return nil, classifySendDenial(resp, maxBytes, ErrAccessDenied)
+		return nil, classifySendDenial(resp, maxBytes, ErrSendRejected)
 	case resp.StatusCode == http.StatusTooManyRequests:
 		return nil, RateLimitErrorFromHeaders(resp.Header, now)
 	case resp.StatusCode == http.StatusRequestTimeout:
@@ -172,7 +172,7 @@ func classifyServerDraftCreate(resp *http.Response, maxBytes int64, now time.Tim
 	case resp.StatusCode == http.StatusUnauthorized:
 		return nil, ErrAccessTokenRejected
 	case resp.StatusCode == http.StatusForbidden:
-		return nil, classifySendDenial(resp, maxBytes, ErrAccessDenied)
+		return nil, classifySendDenial(resp, maxBytes, ErrDraftSaveRejected)
 	case resp.StatusCode == http.StatusTooManyRequests:
 		return nil, RateLimitErrorFromHeaders(resp.Header, now)
 	case resp.StatusCode == http.StatusCreated:
@@ -197,7 +197,7 @@ func classifyServerDraftUpdate(resp *http.Response, maxBytes int64, now time.Tim
 	case resp.StatusCode == http.StatusUnauthorized:
 		return nil, ErrAccessTokenRejected
 	case resp.StatusCode == http.StatusForbidden:
-		return nil, classifySendDenial(resp, maxBytes, ErrAccessDenied)
+		return nil, classifySendDenial(resp, maxBytes, ErrDraftSaveRejected)
 	case resp.StatusCode == http.StatusTooManyRequests:
 		return nil, RateLimitErrorFromHeaders(resp.Header, now)
 	case resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusPreconditionFailed:
@@ -254,20 +254,52 @@ var senderRejectionCodes = []string{
 	"ErrorCannotUseFromAddress",
 }
 
-// classifySendDenial reports ErrSenderRejected when a client-error response
-// carries a valid Graph error naming a refused sender, and otherwise denial.
-// A body that cannot be read or does not validate never matches, so a missing
-// permission is not mistaken for a refused sender.
-func classifySendDenial(resp *http.Response, maxBytes int64, denial error) error {
-	body, err := readLimitedBody(resp, min(maxBytes, MaxErrorBodyBytes))
-	if err != nil {
-		return denial
+// sendBlockCodes are the error codes that mean the service blocks this account from sending.
+// ErrorAccountDisabled, ErrorQuotaExceeded and ErrorSubmissionQuotaExceeded are in the
+// Exchange Web Services response code reference. ErrorAccountSuspend is only known from
+// reports of Outlook.com refusing a send with 403.
+var sendBlockCodes = []string{
+	"ErrorAccountSuspend",
+	"ErrorAccountDisabled",
+	"ErrorQuotaExceeded",
+	"ErrorSubmissionQuotaExceeded",
+}
+
+// sendPermissionCodes are the error codes that mean the signed-in account lacks the right
+// to send. ErrorAccessDenied is in the Exchange Web Services response code reference.
+// accessDenied is in the Microsoft Graph SDK error code list.
+var sendPermissionCodes = []string{
+	"ErrorAccessDenied",
+	"accessDenied",
+}
+
+func hasCode(codes []string, code string) bool {
+	return slices.ContainsFunc(codes, func(known string) bool { return strings.EqualFold(known, code) })
+}
+
+// classifySendDenial classifies a client-error response to a request that sends or prepares
+// a message by the Graph error code alone. The message text is never read into the result.
+// A refused sender is ErrSenderRejected and a blocked account is ErrSendBlocked, whatever the
+// status. A 403 is ErrAccessDenied only for a known permission code. Any other 403, and one
+// whose body cannot be read or does not validate, is ErrSendRefused, because the reason is
+// not known. A client error with another status is the given rejection.
+func classifySendDenial(resp *http.Response, maxBytes int64, rejection error) error {
+	var code string
+	if body, err := readLimitedBody(resp, min(maxBytes, MaxErrorBodyBytes)); err == nil {
+		code, _ = graphErrorCode(body)
 	}
-	code, _ := graphErrorCode(body)
-	if slices.ContainsFunc(senderRejectionCodes, func(rejection string) bool { return strings.EqualFold(rejection, code) }) {
+	switch {
+	case hasCode(senderRejectionCodes, code):
 		return ErrSenderRejected
+	case hasCode(sendBlockCodes, code):
+		return ErrSendBlocked
+	case resp.StatusCode != http.StatusForbidden:
+		return rejection
+	case hasCode(sendPermissionCodes, code):
+		return ErrAccessDenied
+	default:
+		return ErrSendRefused
 	}
-	return denial
 }
 
 // classifyTranslateExchangeIDs classifies the id translation. It is a read, so
@@ -742,7 +774,7 @@ func classifyAttachmentDraftCreate(resp *http.Response, maxBytes int64, now time
 	case resp.StatusCode == http.StatusUnauthorized:
 		return nil, ErrAccessTokenRejected
 	case resp.StatusCode == http.StatusForbidden:
-		return nil, classifySendDenial(resp, maxBytes, ErrAccessDenied)
+		return nil, classifySendDenial(resp, maxBytes, ErrSendRejected)
 	case resp.StatusCode == http.StatusTooManyRequests:
 		return nil, RateLimitErrorFromHeaders(resp.Header, now)
 	case resp.StatusCode == http.StatusRequestEntityTooLarge:
@@ -768,7 +800,7 @@ func classifyAttachmentPreSendWrite(resp *http.Response, maxBytes int64, now tim
 	case http.StatusUnauthorized:
 		return nil, ErrAccessTokenRejected
 	case http.StatusForbidden:
-		return nil, ErrAccessDenied
+		return nil, classifySendDenial(resp, maxBytes, ErrAttachmentUploadFailed)
 	case http.StatusTooManyRequests:
 		return nil, RateLimitErrorFromHeaders(resp.Header, now)
 	case http.StatusRequestEntityTooLarge:

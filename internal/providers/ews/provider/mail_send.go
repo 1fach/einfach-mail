@@ -742,18 +742,56 @@ func isBlockBreakTag(tag string) bool {
 	}
 }
 
+// sendBlockCodes are the EWS response codes that mean the server blocks this account from
+// sending. All three are in the Exchange Web Services response code reference.
+var sendBlockCodes = []string{
+	"ErrorAccountDisabled",
+	"ErrorQuotaExceeded",
+	"ErrorSubmissionQuotaExceeded",
+}
+
+// sendPermissionCodes are the EWS response codes that mean the account may not send. All
+// three are in the Exchange Web Services response code reference.
+var sendPermissionCodes = []string{
+	"ErrorAccessDenied",
+	"ErrorSendAsDenied",
+	"ErrorInsufficientPrivilege",
+}
+
+// sendRefusalByCode returns the refusal a known response code means, or nil. An HTTP 403 has
+// no code and a code outside both lists is not known, so neither is a permission problem.
+func sendRefusalByCode(err error) error {
+	switch {
+	case wire.HasCode(err, sendBlockCodes...):
+		return fmt.Errorf("%w: %w", appmail.ErrSendBlocked, err)
+	case wire.HasCode(err, sendPermissionCodes...):
+		return fmt.Errorf("%w: %w", appmail.ErrSendPermissionRequired, err)
+	default:
+		return nil
+	}
+}
+
 func mapSendPreflightError(err error) error {
 	if wire.HasCode(err, wire.CodeItemNotFound) {
 		return fmt.Errorf("%w: %w", appmail.ErrSendRejected, err)
 	}
-	if isAccessDeniedCode(err) {
-		return fmt.Errorf("%w: %w", appmail.ErrSendPermissionRequired, err)
+	if refusal := sendRefusalByCode(err); refusal != nil {
+		return refusal
 	}
 	mapped := mapCommonError(err)
 	if errors.Is(mapped, appshared.ErrAccessDenied) {
-		return fmt.Errorf("%w: %w", appmail.ErrSendPermissionRequired, mapped)
+		return refusedSend(err, mapped)
 	}
 	return mapped
+}
+
+// refusedSend is ErrSendRefused for a refusal whose reason is not known. It leaves out
+// appshared.ErrAccessDenied, which the composer reads as a missing permission.
+func refusedSend(err, mapped error) error {
+	if errors.Is(mapped, appshared.ErrAccessDenied) {
+		return fmt.Errorf("%w: %w", appmail.ErrSendRefused, err)
+	}
+	return fmt.Errorf("%w: %w", appmail.ErrSendRefused, mapped)
 }
 
 func mapSendWriteError(err error) error {
@@ -764,8 +802,8 @@ func mapSendWriteError(err error) error {
 }
 
 func mapSendResponseError(err error) error {
-	if isAccessDeniedCode(err) {
-		return fmt.Errorf("%w: %w", appmail.ErrSendPermissionRequired, err)
+	if refusal := sendRefusalByCode(err); refusal != nil {
+		return refusal
 	}
 	if wire.HasCode(err, "ErrorMessageSizeExceeded") {
 		return fmt.Errorf("%w: %w", appmail.ErrAttachmentTooLarge, fmt.Errorf("%w: %w", appmail.ErrSendRejected, err))
@@ -778,5 +816,5 @@ func mapSendResponseError(err error) error {
 	if wire.HasCode(err, "ErrorInvalidRecipients", "ErrorNonExistentMailbox", wire.CodeItemNotFound, "ErrorInvalidOperation") {
 		return fmt.Errorf("%w: %w", appmail.ErrSendRejected, err)
 	}
-	return fmt.Errorf("%w: %w", appmail.ErrSendRejected, mapCommonError(err))
+	return refusedSend(err, mapCommonError(err))
 }

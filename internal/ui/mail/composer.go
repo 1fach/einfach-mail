@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/richtext"
 
+	appaccount "einfach-mail/internal/application/account"
 	appmail "einfach-mail/internal/application/mail"
 	appshared "einfach-mail/internal/application/shared"
 	domainaccount "einfach-mail/internal/domain/account"
@@ -504,7 +505,7 @@ func (v *View) buildPendingSendRecoveryBanner(cs *composerState) {
 		return pending
 	}
 	copyText := func() (msg, button string) {
-		return pendingSendCopy(current(), cs.certainty, cs.rejectedErr)
+		return pendingSendCopy(v.account.ProviderKind, current(), cs.certainty, cs.rejectedErr)
 	}
 	v.show(func() bool { return v.pendingSend != nil }, func() {
 		ui.Column().Key("mail-pending-send").
@@ -743,20 +744,23 @@ func (v *View) composerStatusDetails(cs *composerState) (msg string, tone theme.
 		return "The message was not sent, and its status could not be cleared. " + sendCacheErrorMessage(cs.statusCacheErr), theme.ToneError, true, ""
 	case composerOutcomeUnknown:
 		if v.pendingSend != nil && isDraftSendTarget(v.pendingSend.Target().Kind()) {
-			m, _ := pendingSendCopy(*v.pendingSend, certaintyUnknown, nil)
+			m, _ := pendingSendCopy(v.account.ProviderKind, *v.pendingSend, certaintyUnknown, nil)
 			return m, theme.ToneWarning, true, ""
 		}
 		return "This message may have been sent. Check Sent Items before sending it again.", theme.ToneWarning, true, ""
 	case composerPermissionRequired:
 		if !v.canReviewMailWritePermission() {
-			return sendErrorMessage(appmail.ErrSendPermissionRequired) +
+			return sendErrorMessage(v.account.ProviderKind, appmail.ErrSendPermissionRequired) +
 				" Check that this account is allowed to send mail.", theme.ToneError, true, ""
 		}
-		return sendErrorMessage(appmail.ErrSendPermissionRequired) +
+		return sendErrorMessage(v.account.ProviderKind, appmail.ErrSendPermissionRequired) +
 			" Review the permission, then press Send again.", theme.ToneError, true, "permission"
 	case composerProviderFailed:
-		text := sendErrorMessage(cs.statusErr)
-		if cs.mode == composerForward {
+		text := sendErrorMessage(v.account.ProviderKind, cs.statusErr)
+		// These two already say nothing was sent, and they hold for a send of the prepared
+		// forward as well as for its preparation.
+		refusal := errors.Is(cs.statusErr, appmail.ErrSendBlocked) || errors.Is(cs.statusErr, appmail.ErrSendRefused)
+		if cs.mode == composerForward && !refusal {
 			detail := text
 			if errors.Is(cs.statusErr, appmail.ErrSendOutcomeUnknown) {
 				detail = "The mail service could not confirm the original message."
@@ -1260,12 +1264,12 @@ func pendingOperationLabel(target domainmail.SendTarget) string {
 	}
 }
 
-func pendingSendCopy(pending domainmail.PendingSend, certainty pendingCertainty, rejectedErr error) (string, string) {
+func pendingSendCopy(provider appaccount.ProviderKind, pending domainmail.PendingSend, certainty pendingCertainty, rejectedErr error) (string, string) {
 	switch certainty {
 	case certaintyAccepted:
 		return "Message sent, but its status could not be cleared.", "Clear status"
 	case certaintyRejected:
-		return sendErrorMessage(rejectedErr) + " Its status could not be cleared.", "Clear status"
+		return sendErrorMessage(provider, rejectedErr) + " Its status could not be cleared.", "Clear status"
 	default:
 		if isDraftSendTarget(pending.Target().Kind()) {
 			return draftUnknownSendCopy(pending.Phase()), "I checked Drafts and Sent Items"

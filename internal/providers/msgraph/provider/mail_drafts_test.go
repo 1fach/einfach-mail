@@ -215,7 +215,9 @@ func TestProvider_CreateServerDraftOutcomes(t *testing.T) {
 	}{
 		"rejected":                 {http.StatusBadRequest, `{}`, appmail.ErrDraftSaveRejected},
 		"sender refused":           {http.StatusForbidden, `{"error":{"code":"ErrorSendAsDenied","message":"x"}}`, appmail.ErrSenderRejected},
-		"permission missing":       {http.StatusForbidden, ``, appshared.ErrAccessDenied},
+		"permission missing":       {http.StatusForbidden, `{"error":{"code":"ErrorAccessDenied","message":"x"}}`, appshared.ErrAccessDenied},
+		"account blocked":          {http.StatusForbidden, `{"error":{"code":"ErrorAccountSuspend","message":"x"}}`, appmail.ErrSendBlocked},
+		"unknown refusal":          {http.StatusForbidden, ``, appmail.ErrSendRefused},
 		"timeout":                  {http.StatusRequestTimeout, ``, appmail.ErrDraftSaveOutcomeUnknown},
 		"conflict":                 {http.StatusConflict, ``, appmail.ErrDraftSaveOutcomeUnknown},
 		"server error":             {http.StatusInternalServerError, ``, appmail.ErrDraftSaveOutcomeUnknown},
@@ -531,7 +533,9 @@ func TestProvider_SendSavedDraft(t *testing.T) {
 		"draft gained attachment": {respond(http.StatusOK, draftJSON(map[string]any{"hasAttachments": true})), nil, appmail.ErrDraftNotEditable, 0},
 		"rejected":                {nil, respond(http.StatusBadRequest, ``), appmail.ErrSendRejected, 1},
 		"sender refused":          {nil, respond(http.StatusForbidden, `{"error":{"code":"ErrorSendAsDenied","message":"x"}}`), appmail.ErrSenderRejected, 1},
-		"permission missing":      {nil, respond(http.StatusForbidden, ``), appmail.ErrSendPermissionRequired, 1},
+		"permission missing":      {nil, respond(http.StatusForbidden, `{"error":{"code":"ErrorAccessDenied","message":"x"}}`), appmail.ErrSendPermissionRequired, 1},
+		"account blocked":         {nil, respond(http.StatusForbidden, `{"error":{"code":"ErrorAccountSuspend","message":"x"}}`), appmail.ErrSendBlocked, 1},
+		"unknown refusal":         {nil, respond(http.StatusForbidden, ``), appmail.ErrSendRefused, 1},
 		"server error":            {nil, respond(http.StatusInternalServerError, ``), appmail.ErrSendOutcomeUnknown, 1},
 		"accepted with a body":    {nil, respond(http.StatusAccepted, `{}`), appmail.ErrSendOutcomeUnknown, 1},
 	} {
