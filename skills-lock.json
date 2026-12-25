@@ -7,13 +7,6 @@
       "source": "amElnagdy/guard-skills",
       "sourceType": "github"
     },
-    "docs-guard": {
-      "commit": "95a54f2e366aafa0c2fd5fb7ee7e9c18e6779bee",
-      "computedHash": "39b92673da02b7250947e002f8d00af4cf7a82cb88d0a1ad6fa159442ed88dbf",
-      "skillPath": "skills/docs-guard/SKILL.md",
-      "source": "amElnagdy/guard-skills",
-      "sourceType": "github"
-    },
     "test-guard": {
       "commit": "95a54f2e366aafa0c2fd5fb7ee7e9c18e6779bee",
       "computedHash": "28b689b12d8360773437c29b3d38957e2c3f6fb7164620b34ccc87237391614c",

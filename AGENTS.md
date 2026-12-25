@@ -4,6 +4,8 @@ This repository contains **Einfach Mail**, a native Linux desktop mail and calen
 
 Read `docs/architecture.md`, `docs/ews-design.md` and the Go conventions in `docs/development.md` before changing code.
 
+Documentation changes must verify every referenced symbol, flag and file path against the source.
+
 ## Upstream protocol references (READ-ONLY)
 
 - `/home/frenico/Documents/development/einfach-mail-refs/evolution-ews` (LGPL-2.1, `src/EWS/` — EWS mail/`camel`, calendar, contacts/addressbook, GAL/OAB, Autodiscover, auth)

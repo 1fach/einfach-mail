@@ -1,6 +1,6 @@
 ---
 name: test-guard
-description: "Review generated or changed test code against universal testing rules before it ships. Best used reactively after an agent writes, edits, generates, or refactors tests, before presenting, committing, or merging them. Use for pytest (test_*.py, *_test.py), PHPUnit/Pest (*Test.php), Jest/Vitest (*.test.ts, *.spec.js), Go (*_test.go), files under tests/, __tests__/, or spec/, and review requests like 'write tests for X', 'add tests', 'test this', 'review these tests', or PR diffs containing tests. Can also guide test writing when explicitly invoked before the work. This skill is the quality gate that prevents AI-generated test bloat. DO NOT USE for production or implementation code review (use clean-code-guard), CI or test-runner configuration, running or debugging tests, or general architecture discussion."
+description: "Review generated or changed test code against universal testing rules before it ships. Best used reactively after an agent writes, edits, generates, or refactors tests, before presenting, committing, or merging them. Use for Go test files (*_test.go) and review requests like 'write tests for X', 'add tests', 'test this', 'review these tests', or PR diffs containing tests. Can also guide test writing when explicitly invoked before the work. This skill is the quality gate that prevents AI-generated test bloat. DO NOT USE for production or implementation code review (use clean-code-guard), CI or test-runner configuration, running or debugging tests, or general architecture discussion."
 ---
 
 # Test Guard
@@ -11,7 +11,7 @@ These rules exist because coding agents over-generate tests. The common failure 
 
 ## When this skill activates
 
-- A coding agent has just written new test functions or test files, in any language
+- A coding agent has just written new test functions or test files, in Go
 - You are editing existing tests
 - You are reviewing a diff that contains test changes
 - The user asks you to write, add, or review tests
@@ -21,12 +21,7 @@ These rules exist because coding agents over-generate tests. The common failure 
 These rules are universal, but their application is not. Before reviewing:
 
 1. Check the project's own agent instructions (CLAUDE.md, AGENTS.md) and testing docs. Project-specific testing rules win over this skill when they conflict.
-2. Identify the test stack, then read the matching reference for concrete patterns:
-   - Python / pytest → [references/pytest.md](references/pytest.md)
-   - PHP / PHPUnit / Pest / WordPress → [references/phpunit.md](references/phpunit.md)
-   - JavaScript / TypeScript / Jest / Vitest → [references/jest.md](references/jest.md)
-3. If the project calls LLM APIs, uses agent frameworks, or wires up observability/telemetry, also read [references/llm-app-testing.md](references/llm-app-testing.md) — it adds three rules specific to LLM applications.
-4. Map the project's system boundaries: network calls, databases, filesystem, clock and randomness, third-party SDKs, LLM APIs. Existing fixtures and test helpers usually reveal where the project already draws these lines.
+2. Map the project's system boundaries: network calls, databases, filesystem, clock and randomness, third-party SDKs, LLM APIs. Existing fixtures and test helpers usually reveal where the project already draws these lines.
 
 ## What to do
 
@@ -50,10 +45,10 @@ Mock only at system boundaries: network and HTTP calls, LLM APIs, databases, fil
 
 When you mock a boundary, assert what the caller *does with the response*, not that the mock received specific arguments.
 
-When the outgoing call *is* the behavior (the amount sent to the payment API, the row written to the database), assert it with the real values the test built. Never use a match-anything matcher (`mock.ANY`, `expect.anything()`, `expect.any(Object)`, Mockito `any()`, `$this->anything()`) in a stub or a call assertion: it passes when the code sends the wrong value. A bare "was called" check (`assert_called()`, `toHaveBeenCalled()`) has the same blind spot when it is the only check on that call.
+When the outgoing call *is* the behavior (the amount sent to the payment API, the row written to the database), assert it with the real values the test built. Never use a match-anything matcher (an ignore-all argument in a fake) in a stub or a call assertion: it passes when the code sends the wrong value. A bare "was called" check has the same blind spot when it is the only check on that call.
 
 ### Rule 3: One scenario per test, data-driven for variants
-If two or more tests share identical setup and differ only in input/output values, merge them into one data-driven test (`@pytest.mark.parametrize`, PHPUnit `#[DataProvider]`, Jest `test.each`).
+If two or more tests share identical setup and differ only in input/output values, merge them into one data-driven test (a table-driven test with `t.Run` subtests).
 
 **When separate tests ARE correct:** different setup, different assertions, different mock configurations, or genuinely different scenarios that happen to exercise the same function.
 
@@ -62,15 +57,18 @@ If two or more tests share identical setup and differ only in input/output value
 - **Boundaries:** for a limit, test the limit and its immediate neighbor (`>= 10` → 9 and 10). Swapping `>=` for `>`, or an off-by-one limit, only shows up there.
 - **Compound conditions (MC/DC):** for `a and b` or `a or b`, for each condition include a pair of cases where only that condition changes and the result changes with it. An all-true case plus an all-false case shows neither condition matters on its own; those two tests still pass if `or` becomes `and`.
 
-```python
-# free shipping for members OR orders of 200 and up
-@pytest.mark.parametrize(("member", "total", "free"), [
-    (False, 199, False),  # neither
-    (True, 199, True),    # only member changed → result changed
-    (False, 200, True),   # only total changed → result changed (and 200 is the boundary)
-])
-def test_free_shipping_for_members_or_large_orders(member, total, free):
-    assert free_shipping(member, total) is free
+```go
+// free shipping for members OR orders of 200 and up
+tests := []struct {
+	name   string
+	member bool
+	total  int
+	free   bool
+}{
+	{"neither", false, 199, false},
+	{"only member changed", true, 199, true},
+	{"only total changed, at the boundary", false, 200, true},
+}
 ```
 
 Source: Hayhurst et al., *A Practical Tutorial on Modified Condition/Decision Coverage*, NASA TM-2001-210876.
@@ -123,13 +121,6 @@ Not all violations are equal. Use judgment:
 - **Should fix:** Rules 3, 4, 5, 7 — these cause bloat and maintenance drag
 - **Sacred:** Rule 6 — never delete, always allow
 - **Worth noting:** Rule 9 — test architecture; flag it, but don't block small changes on it
-
-## References
-
-- [references/pytest.md](references/pytest.md) — Python/pytest patterns: parametrize, fixtures, mock boundaries, real Pydantic instances
-- [references/phpunit.md](references/phpunit.md) — PHP/PHPUnit/Pest patterns, including WordPress and WooCommerce test boundaries
-- [references/jest.md](references/jest.md) — Jest/Vitest patterns: test.each, module mocks, msw, snapshot discipline
-- [references/llm-app-testing.md](references/llm-app-testing.md) — three extra rules for LLM applications: prompt contracts, observability wiring, agent-flow transitions
 
 ## What this skill does NOT do
 
