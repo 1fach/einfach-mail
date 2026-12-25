@@ -57,6 +57,11 @@ func (v *View) buildToasts() {
 // announceFeedback turns each finished message result into a toast, once. A
 // pending or doubtful result keeps its inline notice.
 func (v *View) announceFeedback() {
+	// A result stays in the inline notice of the window that raised it while
+	// Mail is hidden, because a toast would wait where nobody sees it.
+	if v.hidden {
+		return
+	}
 	for _, st := range []*messageWriteStatus{
 		&v.readStateFeedback, &v.flagFeedback, &v.classificationFeedback, &v.categoryFeedback,
 		&v.junkFeedback, &v.moveFeedback, &v.copyFeedback, &v.wellKnownFeedback, &v.permanentFeedback,

@@ -96,6 +96,7 @@ func (v *View) openEditDraft(pane *readerPane) {
 	v.draftNotice = draftNotice{}
 	workflow, ctx := v.workflow, v.rootCtx
 	folder, id := msg.Folder(), msg.ID()
+	fromWindow := pane.isPopout
 	go func() {
 		draft, err := workflow.LoadServerDraft(ctx, folder, id)
 		loaded := newLoadedDraft(draft)
@@ -105,7 +106,9 @@ func (v *View) openEditDraft(pane *readerPane) {
 				v.draftNotice = draftNotice{msg: draftLoadMessage(err), tone: theme.ToneError, icon: authIcon(err), alert: true}
 				return
 			}
-			if v.composer == nil {
+			// A draft asked for in the reading pane is not opened once Mail is
+			// hidden: nobody is looking, and it would open a window unasked.
+			if v.composer == nil && (fromWindow || !v.hidden) {
 				v.openBoundComposer(loaded)
 			}
 		})

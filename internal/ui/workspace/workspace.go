@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"context"
+	"slices"
 	"sync"
 
 	s "github.com/egoist/mygo/style"
@@ -41,6 +42,12 @@ type Workspace struct {
 	calendarFactory    CalendarViewFactory
 	contactsFactory    ContactsViewFactory
 	clearNotifications func()
+
+	// paneAccount is the account activePane was made for. kept is the pane of
+	// another destination that waits hidden, with the message or form it holds.
+	// It belongs to the same session, and closes before the session does.
+	paneAccount appaccount.ConnectedAccount
+	kept        *keptPane
 
 	// sessionGen and paneGen change whenever session and activePane do. The
 	// views that follow them key on these counters, because a key is printed by
@@ -126,6 +133,13 @@ func NewWorkspace(opts Options) *Workspace {
 	return w
 }
 
+// keptPane is a hidden pane that outlives its destination's screen.
+type keptPane struct {
+	pane    HideablePane
+	dest    Destination
+	account appaccount.ConnectedAccount
+}
+
 func (w *Workspace) Account() *uiaccount.View { return w.accountView }
 
 func (w *Workspace) Settings() *uisettings.View { return w.settingsView }
@@ -193,7 +207,7 @@ func (w *Workspace) navigateTo(dest Destination) {
 			w.destination = dest
 			return
 		}
-		w.closeActivePane()
+		w.leaveActivePane()
 		w.openAccountContent(dest)
 	}
 }
@@ -278,6 +292,56 @@ func (w *Workspace) closeActivePane() {
 	}
 }
 
+// closePanes closes the mounted pane and the hidden one. Every path that ends
+// the panes of a session, rather than moving between destinations, goes through
+// it.
+func (w *Workspace) closePanes() {
+	w.closeActivePane()
+	if w.kept != nil {
+		w.kept.pane.Close()
+		w.kept = nil
+	}
+}
+
+// leaveActivePane takes the pane off the screen for another destination. A pane
+// that can wait is hidden and kept, unless one is already, and any other closes.
+func (w *Workspace) leaveActivePane() {
+	pane, canWait := w.activePane.(HideablePane)
+	if !canWait || w.kept != nil {
+		w.closeActivePane()
+		return
+	}
+	pane.Hide()
+	w.kept = &keptPane{pane: pane, dest: w.pageDest, account: w.paneAccount}
+	w.setActivePane(nil)
+	w.pageDest = 0
+}
+
+// restoreKeptPane puts the hidden pane of target back, and is false when there is
+// none that is still current. A pane made for an account that has since changed
+// is closed, so it never shows its old permissions, unless it holds a message
+// that is not saved: that comes back as it is, as Mail on screen does through a
+// review, and a later change hands it the new account.
+func (w *Workspace) restoreKeptPane(target Destination, acc appaccount.ConnectedAccount) bool {
+	kept := w.kept
+	if kept == nil || kept.dest != target {
+		return false
+	}
+	w.kept = nil
+	if !sameAccount(kept.account, acc) && !holdsUnsavedInput(kept.pane) {
+		kept.pane.Close()
+		return false
+	}
+	composeTo := w.pendingComposeTo
+	w.pendingComposeTo = ""
+	// The pane keeps the account it was made for, so the first return without
+	// unsaved input builds it again.
+	w.pageDest, w.paneAccount = target, kept.account
+	w.setActivePane(kept.pane)
+	kept.pane.Show(composeTo)
+	return true
+}
+
 func (w *Workspace) openAccountContent(target Destination) {
 	acc, ok := w.accountView.ConnectedAccount()
 	if !ok {
@@ -286,7 +350,9 @@ func (w *Workspace) openAccountContent(target Destination) {
 	}
 	if w.session != nil && w.session.AccountID() == acc.Profile.ID() {
 		w.sessionOpenErr = nil
-		w.mountAccountPane(target, acc, w.session)
+		if !w.restoreKeptPane(target, acc) {
+			w.mountAccountPane(target, acc, w.session)
+		}
 		w.destination = target
 		return
 	}
@@ -412,7 +478,7 @@ func (w *Workspace) mountAccountPane(
 	}
 	initialComposeTo := w.pendingComposeTo
 	w.pendingComposeTo = ""
-	w.pageDest = target
+	w.pageDest, w.paneAccount = target, acc
 	switch target {
 	case DestinationMail:
 		args.InitialComposeTo = initialComposeTo
@@ -436,7 +502,7 @@ func (w *Workspace) mountAccountPane(
 
 func (w *Workspace) reviewPermission(req appaccount.PermissionRequest) {
 	w.commit(func() {
-		w.closeActivePane()
+		w.closePanes()
 		w.showAccountsSection()
 		w.accountView.SetWorkspaceOpening(false)
 		w.accountView.PreparePermissionReview(req)
@@ -466,7 +532,6 @@ func (w *Workspace) onRestoreStarted() {
 	w.commit(func() {
 		w.pendingComposeTo = ""
 		w.clearShownNotifications()
-		w.closeActivePane()
 		w.releaseSession()
 		w.sessionOpenErr = nil
 	})
@@ -479,7 +544,7 @@ func (w *Workspace) onSignOutRequested() {
 	w.commit(func() {
 		w.pendingComposeTo = ""
 		w.clearShownNotifications()
-		w.closeActivePane()
+		w.closePanes()
 		w.showAccountsSection()
 		w.sessionOpenErr = nil
 		w.accountView.SetWorkspaceOpening(false)
@@ -512,10 +577,17 @@ func (w *Workspace) signOutBlock() func(context.Context) error {
 	}
 }
 
-// hasUnsavedInput is true while the open pane holds a message that signing out
-// would close without saving it. Read it in a binding.
+// hasUnsavedInput is true while the open pane, or the hidden one, holds a message
+// that signing out would close without saving it. Read it in a binding.
 func (w *Workspace) hasUnsavedInput() bool {
-	reporter, ok := w.activePane.(UnsavedInputReporter)
+	if holdsUnsavedInput(w.activePane) {
+		return true
+	}
+	return w.kept != nil && holdsUnsavedInput(w.kept.pane)
+}
+
+func holdsUnsavedInput(pane FeaturePane) bool {
+	reporter, ok := pane.(UnsavedInputReporter)
 	return ok && reporter.HasUnsavedComposer()
 }
 
@@ -525,12 +597,13 @@ func (w *Workspace) onSignOutFinished(disposition uiaccount.SignOutDisposition) 
 	}
 }
 
-// releaseSession closes the retained session's cache handle and forgets it.
-// Every place that drops or replaces w.session goes through it, so a handle
-// never outlives its session and blocks a later cache removal with
-// ErrCacheInUse. Closing deletes nothing, and it is harmless after sign-out
-// removed the cache through the session.
+// releaseSession closes the panes, then the retained session's cache handle, and
+// forgets it. Every place that drops or replaces w.session goes through it, so a
+// pane never outlives its session, and a handle never outlives its session and
+// blocks a later cache removal with ErrCacheInUse. Closing deletes nothing, and
+// it is harmless after sign-out removed the cache through the session.
 func (w *Workspace) releaseSession() {
+	w.closePanes()
 	// The unread dots and the signature are those of the account being dropped.
 	clear(w.unread)
 	w.closeSignatureEditor()
@@ -557,8 +630,8 @@ func closeDiscardedSession(session *appaccount.AccountSession) {
 	}
 }
 
-// Close releases the application's resources when it quits: the mounted pane
-// and the session's cache handle. An open that finishes later, or whose result
+// Close releases the application's resources when it quits: the panes and the
+// session's cache handle. An open that finishes later, or whose result
 // still waits, is closed instead of used. Call it on the UI thread after the
 // window has closed.
 func (w *Workspace) Close() {
@@ -566,7 +639,6 @@ func (w *Workspace) Close() {
 		w.pendingComposeTo = ""
 		w.discardResults()
 		w.clearShownNotifications()
-		w.closeActivePane()
 		w.releaseSession()
 		w.opening = false
 		w.openGen++
@@ -981,4 +1053,17 @@ func destinationIcon(dest Destination) *ui.SVG {
 	default:
 		return icons.Settings
 	}
+}
+
+// sameAccount says whether a pane made for a would show b the same: the profile
+// values a pane reads, and the provider.
+func sameAccount(a, b appaccount.ConnectedAccount) bool {
+	pa, pb := a.Profile, b.Profile
+	return a.ProviderKind == b.ProviderKind &&
+		pa.ID() == pb.ID() &&
+		pa.DisplayName() == pb.DisplayName() &&
+		pa.UserPrincipalName() == pb.UserPrincipalName() &&
+		pa.Mailbox() == pb.Mailbox() &&
+		pa.Capabilities() == pb.Capabilities() &&
+		slices.Equal(pa.SenderAliases(), pb.SenderAliases())
 }

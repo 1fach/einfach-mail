@@ -135,6 +135,11 @@ type composerState struct {
 	// bccFocus asks the Bcc row to take the focus when it is built: the Bcc
 	// button was pressed, and it is gone with its row open.
 	bccFocus bool
+	// lastFocus is the field that holds the keyboard, none when it is elsewhere.
+	// hiddenFocus is lastFocus as Mail was left, before the unmount took the
+	// keyboard away. refocus asks that field to take it back when the form is
+	// built next: Mail was out of sight.
+	lastFocus, hiddenFocus, refocus composerField
 
 	// doc is the message, the only copy of its text. A message with no
 	// formatting goes out as plain text, one with formatting as HTML.
@@ -179,6 +184,9 @@ func newComposerState(mode composerMode, session uint64) *composerState {
 	}
 }
 
+// composeToBusyToast says why New mail from the Address Book opened no message.
+const composeToBusyToast = "Finish or discard the open message first."
+
 func (v *View) openNewComposer() { v.openNewComposerTo("") }
 
 // openNewComposerTo opens a new message addressed to address, or a blank one.
@@ -203,6 +211,11 @@ func (v *View) openPendingComposeTo() {
 	}
 	address := v.pendingComposeTo
 	v.pendingComposeTo = ""
+	if v.composer != nil {
+		v.focusOpenComposer()
+		v.notify(components.StatusToastSpec{Kind: components.StatusError, Message: composeToBusyToast})
+		return
+	}
 	v.openNewComposerTo(address)
 }
 
@@ -342,6 +355,7 @@ func (v *View) openComposerState(cs *composerState) {
 	}
 	v.composer = cs
 	v.settleSignature(cs)
+	v.showComposerWhereSeen()
 }
 
 func (c *composerState) title(hasPending bool) string {
@@ -476,7 +490,11 @@ func (v *View) buildComposerHeader(cs *composerState, compact bool) {
 			components.GlassPillGroup("composer-window", "Window actions", live(v, func() []components.GlassPillAction {
 				switch {
 				case v.composerWindow != nil:
-					return []components.GlassPillAction{{ID: "composer-dock-back", Label: dockBackLabel, Icon: icons.DockIn, OnClick: dockBack}}
+					action := components.GlassPillAction{ID: "composer-dock-back", Label: dockBackLabel, Icon: icons.DockIn, OnClick: dockBack}
+					if v.hidden {
+						action.Disabled, action.Tooltip = true, dockHiddenReason
+					}
+					return []components.GlassPillAction{action}
 				case v.opts.PopoutHost != nil:
 					return []components.GlassPillAction{{ID: "composer-pop-out", Label: popOutLabel, Icon: icons.PopOut, OnClick: popOut}}
 				default:

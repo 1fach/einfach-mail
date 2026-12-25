@@ -2,6 +2,7 @@ package mail
 
 import (
 	"errors"
+	"slices"
 	"sync"
 	"testing"
 
@@ -222,8 +223,11 @@ func newOpenedDraft(t *testing.T, h *popoutHarness) domainmail.VersionedServerDr
 
 var errSyntheticWindow = errors.New("synthetic window failure")
 
-func popoutCapabilities() domainaccount.Capabilities {
-	var actions []domainaccount.MailAction
+func popoutCapabilities() domainaccount.Capabilities { return popoutCapabilitiesWith() }
+
+// popoutCapabilitiesWith adds actions the pop-out tests do not need as a rule.
+func popoutCapabilitiesWith(extra ...domainaccount.MailAction) domainaccount.Capabilities {
+	actions := slices.Clone(extra)
 	for a := domainaccount.MailActionSetReadState; a <= domainaccount.MailActionMoveFolder; a++ {
 		actions = append(actions, a)
 	}

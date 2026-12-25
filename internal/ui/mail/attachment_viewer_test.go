@@ -901,6 +901,8 @@ func TestViewerSourceKeepsEveryLineNumberQuietAndSpacesTheTextFromTheGutter(t *t
 			tt.SetDark(dark)
 			openViewerOn(t, tt, "service.yaml")
 			waitViewerPhase(t, h, tt, viewerReady)
+			// The viewer fades in, and the pixels are read once it has stopped.
+			settleMotion(t, tt)
 			card, ok := tt.AccessNamed("Attachment source")
 			if !ok {
 				t.Fatalf("no source card; texts %q", tt.Texts())

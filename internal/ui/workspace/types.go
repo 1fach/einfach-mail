@@ -135,6 +135,23 @@ type UnsavedInputReporter interface {
 	HasUnsavedComposer() bool
 }
 
+// HideablePane is optional. The workspace keeps a pane that returns it, hidden
+// and unbuilt, while another destination shows, and brings it back on return, so
+// what it holds is not lost. A pane that does not return it is closed on leaving.
+// The workspace calls Hide only while CanNavigateAway is true, and calls Show
+// after the pane is in place again. It closes a hidden pane before the session
+// it was made for, and on any other path that closes the active one.
+type HideablePane interface {
+	FeaturePane
+	// Hide stops what the pane does for its own sake: nothing draws, no timer
+	// runs and no new load starts. Work that is running, and the windows the
+	// pane opened, carry on.
+	Hide()
+	// Show brings back the first screen of the pane, with one load if one is
+	// due. A non-empty composeTo asks for a new message to that address.
+	Show(composeTo string)
+}
+
 // WindowControls are wired to the window by the app, so the workspace never
 // touches it. A nil action does nothing. The title bar follows IsMaximized and
 // Buttons, so they read a signal that changes with the window. A nil Buttons

@@ -22,6 +22,7 @@ const (
 	viewerWindowStateKey  = "attachment-viewer"
 
 	updateInProgressReason = "Wait for the current mail change to finish."
+	dockHiddenReason       = "Mail is not showing."
 )
 
 // closePopouts force-closes every pop-out window, so neither a window nor the
@@ -72,8 +73,23 @@ func (v *View) focusOpenComposer() bool {
 	}
 	if v.composerWindow != nil {
 		v.composerWindow.Focus()
+	} else if v.hidden {
+		v.popOutComposer()
 	}
 	return true
+}
+
+// showComposerWhereSeen moves a composer that opened while Mail is hidden into
+// a window, the only place a person can see it. Without one the composer is
+// dropped, with the toast of the failure waiting for Mail.
+func (v *View) showComposerWhereSeen() {
+	if !v.hidden {
+		return
+	}
+	v.popOutComposer()
+	if v.composerWindow == nil {
+		v.dropComposer()
+	}
 }
 
 func (v *View) popOutComposer() {
@@ -101,6 +117,9 @@ func (v *View) popOutComposer() {
 }
 
 func (v *View) dockComposer() {
+	if v.hidden {
+		return
+	}
 	v.closeComposerWindow()
 }
 
@@ -173,7 +192,10 @@ func (v *View) readerWindowAction(pane *readerPane) *components.GlassPillAction 
 	}
 	if pane.isPopout {
 		action := &components.GlassPillAction{ID: "reader-dock-back", Label: dockBackLabel, Icon: icons.DockIn, OnClick: v.actIn(pane, v.dockReader)}
-		if v.dockWaitsForUpdate(pane) {
+		switch {
+		case v.hidden:
+			action.Disabled, action.Tooltip = true, dockHiddenReason
+		case v.dockWaitsForUpdate(pane):
 			action.Disabled, action.Tooltip = true, updateInProgressReason
 		}
 		return action
@@ -240,7 +262,7 @@ func (v *View) dockWaitsForUpdate(pane *readerPane) bool {
 
 func (v *View) dockReader() {
 	pane := v.popped
-	if pane == nil || v.dockWaitsForUpdate(pane) {
+	if pane == nil || v.hidden || v.dockWaitsForUpdate(pane) {
 		return
 	}
 	restored := pane.detail
