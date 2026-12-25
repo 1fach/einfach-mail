@@ -26,9 +26,15 @@ func (v *View) formattingOn() bool {
 	return v.richTextAvailable() && (v.composer == nil || !v.composer.plainOnly)
 }
 
-// bodyText is the plain part of the message: its text, with the marks of its
-// lists, quotes and links where it has formatting.
+// bodyText is the message as plain text, with the placeholders of inline
+// objects dropped.
 func (cs *composerState) bodyText() string {
+	return ui.Untrack(func() string { return cleanRichPlainText(cs.doc.Text()) })
+}
+
+// plainPart is the message as the plain part of what goes out: its text, with
+// the marks of its lists, quotes and links where it has formatting.
+func (cs *composerState) plainPart() string {
 	return ui.Untrack(func() string { return plainPartOf(cs.doc.Text()) })
 }
 
@@ -37,17 +43,23 @@ func (cs *composerState) setBodyText(text string) {
 	cs.doc.SetText(richtext.NewText(text))
 }
 
-// showDraftText puts a draft's text in the editor and notes the version, so
-// that a draft nobody edited is left as the server has it.
+// showDraftText puts a draft's text in the editor and keeps it, so that a draft
+// whose text is as it was loaded is left as the server has it.
 func (cs *composerState) showDraftText(text richtext.Text) {
 	cs.doc.SetText(text)
-	cs.loadedVersion = ui.Untrack(cs.doc.Version)
+	cs.loaded = ui.Untrack(cs.doc.Text)
 	cs.closeLink()
 }
 
-// untouched is true for a draft the user has not edited since it was shown.
+// untouched is true for a draft whose text is as it was shown and that was not
+// set to plain text where the server has HTML. Editing and putting it back
+// leaves it so.
 func (cs *composerState) untouched() bool {
-	return cs.bound && ui.Untrack(cs.doc.Version) == cs.loadedVersion
+	if !cs.bound || (cs.plainOnly && cs.draft.Content().Body().IsHTML()) {
+		return false
+	}
+	text := ui.Untrack(cs.doc.Text)
+	return text.Len() == cs.loaded.Len() && text.Equal(cs.loaded)
 }
 
 func (cs *composerState) closeLink() {

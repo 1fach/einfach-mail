@@ -137,11 +137,11 @@ type composerState struct {
 
 	// doc is the message, the only copy of its text. A message with no
 	// formatting goes out as plain text, one with formatting as HTML.
-	// loadedVersion is the document's version as a draft filled it, so an
-	// unchanged draft is left as the server has it.
-	doc           *richtext.Document
-	scroll        *ui.ScrollState
-	loadedVersion uint64
+	// loaded is the text a draft filled the document with, so a draft whose
+	// text is still that is left as the server has it.
+	doc    *richtext.Document
+	scroll *ui.ScrollState
+	loaded richtext.Text
 	// signed is the text as the signature was inserted, so a body that is
 	// still only that holds nothing the person wrote.
 	signed richtext.Text

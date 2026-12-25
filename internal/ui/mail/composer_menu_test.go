@@ -214,7 +214,7 @@ func TestSendAsPlainTextOnAFormattedMessageAsksFirst(t *testing.T) {
 	})
 	t.Run("switch", func(t *testing.T) {
 		r := newFormatted(t)
-		words := r.cs.bodyText()
+		words := r.cs.plainPart()
 		before, _ := r.cs.doc.Selection()
 		if err := r.tt.Click(plainSwitchApply); err != nil {
 			t.Fatal(err)

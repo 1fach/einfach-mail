@@ -77,7 +77,7 @@ func (cs *composerState) togglePlainOnly() {
 func (cs *composerState) setPlainOnly() {
 	anchor, caret := cs.doc.Selection()
 	if hasRichFormatting(cs.doc.Text()) {
-		text := cs.bodyText()
+		text := cs.plainPart()
 		cs.doc.SetText(richtext.NewText(text))
 		n := len([]rune(text))
 		cs.doc.SetSelection(min(anchor, n), min(caret, n))
