@@ -197,8 +197,10 @@ func TestPopupWaitsForEveryKeyThatMovesTheSelection(t *testing.T) {
 			r := newPopupRig(t, 6)
 			r.cs.doc.SetSelection(40, 40)
 			r.tt.Frame()
-			r.tt.HoldModifiers(ui.Shift)
 			r.tt.KeyPress(ui.Shift, key)
+			// Shift is let go while the key is down, so that only the gate
+			// keeps the popup away.
+			r.tt.HoldModifiers(0)
 			if r.sel()[0] == r.sel()[1] {
 				t.Fatalf("the key selected nothing: %v", r.sel())
 			}
@@ -206,7 +208,6 @@ func TestPopupWaitsForEveryKeyThatMovesTheSelection(t *testing.T) {
 				t.Fatal("the popup shows while the key is down")
 			}
 			r.tt.KeyRelease(ui.Shift, key)
-			r.tt.HoldModifiers(0)
 			if !r.shown() {
 				t.Fatalf("the popup is not shown once the key is up; selection %v", r.sel())
 			}
