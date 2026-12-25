@@ -24,6 +24,17 @@ func parseBody(t *testing.T, markup string) []*nethtml.Node {
 	return nodes
 }
 
+// parseDocument reads a body the way the strict parser of a reader or a mail
+// program does: it refuses a document with more than 512 open elements.
+func parseDocument(t *testing.T, markup string) *nethtml.Node {
+	t.Helper()
+	document, err := nethtml.Parse(strings.NewReader(markup))
+	if err != nil {
+		t.Fatalf("a strict parser refuses the body: %v", err)
+	}
+	return document
+}
+
 func textNodes(node *nethtml.Node, into []*nethtml.Node) []*nethtml.Node {
 	if node.Type == nethtml.TextNode {
 		return append(into, node)
@@ -45,8 +56,22 @@ func within(node, ancestor *nethtml.Node) bool {
 
 // assertQuoteHoldsOnlyTheOriginal parses the body that goes to the provider and
 // checks its shape: the last top-level element is the quote, every text of the
-// original is inside it, and no typed or header text is.
+// original is inside it, and no typed or header text is. It checks the body
+// twice: as sent, and as a client that parses it and writes it out again, as a
+// forward or a reply to this message does.
 func assertQuoteHoldsOnlyTheOriginal(t *testing.T, sentHTML string) {
+	t.Helper()
+	assertQuoteShape(t, sentHTML)
+	var again strings.Builder
+	for _, node := range parseBody(t, sentHTML) {
+		if err := nethtml.Render(&again, node); err != nil {
+			t.Fatal(err)
+		}
+	}
+	assertQuoteShape(t, again.String())
+}
+
+func assertQuoteShape(t *testing.T, sentHTML string) {
 	t.Helper()
 	top := parseBody(t, sentHTML)
 	var quote *nethtml.Node
@@ -102,6 +127,18 @@ func TestReplyQuoteKeepsStrayTagsOfTheOriginalInsideTheQuote(t *testing.T) {
 		"unclosed comment":               `ORIG-t<!-- <p>ORIG-u</p></blockquote>`,
 		"end tag in an attribute":        `<a href="https://docs.example.test/?x=</blockquote>">ORIG-v</a></blockquote>ORIG-w`,
 		"unclosed bold and italic":       `<b>ORIG-x<i>ORIG-y`,
+		"unclosed table":                 `<table><tr><td>ORIG-a1`,
+		"table end tags only":            `</td></tr></table></blockquote>ORIG-a2</table><p>ORIG-a3</p>`,
+		"text in a row, outside a cell":  `<table><tr>ORIG-a4<td>ORIG-a5</td></tr></table>`,
+		"unclosed table in a table":      `<table><tr><td><table><tr><td>ORIG-a6`,
+		"cell and table end the quote":   `<table><tr><td>ORIG-a7</blockquote></td></tr></table></blockquote>ORIG-a8`,
+		"caption":                        `<table><caption>ORIG-a9</caption></blockquote>ORIG-b1</table>`,
+		"table in a paragraph":           `<p>ORIG-b2<table><tr><td>ORIG-b3</table>ORIG-b4`,
+		"cells and rows without a table": `<td>ORIG-b5</td><tr>ORIG-b6</tr></table>ORIG-b7`,
+		"direction on a table":           `<table dir="rtl"><tr dir="rtl"><td dir="auto">ORIG-b8</blockquote></td></tr></table>`,
+		"head, body and foot of a table": `<table><tfoot><tr><td>ORIG-b9</td></tr></tfoot><thead><tr><td>ORIG-c1</td></tr></thead></blockquote><tbody>ORIG-c2`,
+		"list items and cells mixed":     `<ul><li><table><tr><td>ORIG-c3</li></ul></blockquote></td></tr></table>ORIG-c4`,
+		"table with moved text, nested":  strings.Repeat(`<table>ORIG-c5<tr><td>`, 50) + `ORIG-c6`,
 		"end tag written as text":        `ORIG-z &lt;/blockquote&gt; <script>ORIG-hidden</script>`,
 		"very deep, never closed":        deep + `ORIG-deep`,
 		"very deep, closed too often":    deep + `ORIG-deeper` + strings.Repeat("</blockquote>", 20_001) + `ORIG-after`,
@@ -130,6 +167,10 @@ func TestReplyQuoteCannotBeSwallowedByTheTypedPart(t *testing.T) {
 		"unclosed list":         `<ul><li>TYPED open`,
 		"stray end tags":        `TYPED </blockquote></div></p>`,
 		"unclosed link":         `<a href="https://docs.example.test/">TYPED open`,
+		"unclosed table":        `<table><tr><td>TYPED open`,
+		"table end tags":        `TYPED </td></tr></table></tbody>`,
+		"text a table moves":    `<table>TYPED<tr><td>TYPED</td></tr>`,
+		"nested tables":         strings.Repeat(`<table><tr><td>TYPED `, 30),
 		"quote closed by typed": `<p>TYPED</p></blockquote>`,
 	} {
 		t.Run(name, func(t *testing.T) {

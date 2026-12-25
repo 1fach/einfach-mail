@@ -83,21 +83,31 @@ func quotedOriginal(body domainmail.MessageBody) (text, formatted string, cut bo
 	}
 	sanitized := emailPolicy().Sanitize(raw)
 	if len(sanitized) > maxHTMLBodyBytes {
-		return textOfHTML(boundedPrefix(sanitized, maxHTMLFallbackInputBytes)), "", true, nil
+		return htmlText(boundedPrefix(sanitized, maxHTMLFallbackInputBytes), maxHTMLBodyBytes), "", true, nil
 	}
-	text = textOfHTML(sanitized)
+	text = htmlText(sanitized, maxHTMLBodyBytes)
 	if len(sanitized) > domainmail.MaxReplyQuoteBytes {
 		// Too big to quote as markup, so the domain quotes and cuts the text.
 		return text, "", cut, nil
 	}
 	formatted, err = balanceHTML(sanitized)
 	if err != nil {
-		// The parser refuses markup nested deeper than 512 elements. Such a
-		// mail is quoted as its text.
+		// Markup nested deeper than maxQuoteNesting, or too deep for the parser,
+		// is quoted as its text.
 		return text, "", cut, nil
 	}
 	return text, formatted, cut, nil
 }
+
+// maxQuoteNesting is how deep the markup of a quote or of a typed part may
+// nest. The HTML parser refuses a document that holds more than 512 open
+// elements, and a mail program or a reader may be as strict. The sent body adds
+// html, body and the quote around the markup, so this leaves room for them and
+// for a reader's own wrappers.
+const maxQuoteNesting = 256
+
+// errNestedTooDeep reports markup nested deeper than maxQuoteNesting.
+var errNestedTooDeep = errors.New("html is nested too deep")
 
 // balanceTypedBody balances the HTML of a typed body, so what the person left
 // open cannot swallow the quote that follows it. A plain body is unchanged.
@@ -107,16 +117,33 @@ func balanceTypedBody(typed domainmail.OutgoingBody) (domainmail.OutgoingBody, e
 	}
 	balanced, err := balanceHTML(typed.HTML())
 	if err != nil {
-		return domainmail.OutgoingBody{}, err
+		// The editor cannot nest this deep, so only a caller that skips it gets
+		// here. The message is refused as one that is too large to send.
+		return domainmail.OutgoingBody{}, fmt.Errorf("%w: %w", domainmail.ErrOutgoingBodyTooLarge, err)
 	}
 	return domainmail.NewHTMLOutgoingBody(balanced, typed.PlainText())
+}
+
+// nestingDepth is the number of elements from node down to its deepest child,
+// counting node. The parser keeps a tree no deeper than 512 elements, so the
+// recursion is bounded.
+func nestingDepth(node *nethtml.Node) int {
+	deepest := 0
+	for child := node.FirstChild; child != nil; child = child.NextSibling {
+		deepest = max(deepest, nestingDepth(child))
+	}
+	if node.Type == nethtml.ElementNode {
+		deepest++
+	}
+	return deepest
 }
 
 // balanceHTML parses a fragment the way a receiving mail client does and writes
 // it back, so every tag it opens is closed and a stray end tag is gone. The
 // sanitizers filter tags one by one and leave a lone </blockquote> as it is.
 // Wrapped around such a fragment, that tag would end the quote early, and text
-// of the original would read as the sender's own answer.
+// of the original would read as the sender's own answer. Markup nested deeper
+// than maxQuoteNesting is refused.
 func balanceHTML(fragment string) (string, error) {
 	inDiv := &nethtml.Node{Type: nethtml.ElementNode, DataAtom: atom.Div, Data: "div"}
 	nodes, err := nethtml.ParseFragment(strings.NewReader(fragment), inDiv)
@@ -125,23 +152,12 @@ func balanceHTML(fragment string) (string, error) {
 	}
 	var balanced strings.Builder
 	for _, node := range nodes {
+		if nestingDepth(node) > maxQuoteNesting {
+			return "", fmt.Errorf("balance reply html: %w", errNestedTooDeep)
+		}
 		if err := nethtml.Render(&balanced, node); err != nil {
 			return "", fmt.Errorf("balance reply html: %w", err)
 		}
 	}
 	return balanced.String(), nil
-}
-
-// textOfHTML is the text of a cleaned fragment with one line per block, no
-// trailing blanks and no run of empty lines.
-func textOfHTML(fragment string) string {
-	var lines []string
-	for _, line := range strings.Split(extractText(fragment), "\n") {
-		line = strings.TrimSpace(line)
-		afterBlank := len(lines) == 0 || lines[len(lines)-1] == ""
-		if line != "" || !afterBlank {
-			lines = append(lines, line)
-		}
-	}
-	return strings.Join(lines, "\n")
 }

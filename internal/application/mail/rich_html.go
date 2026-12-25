@@ -89,7 +89,7 @@ var richEmailPolicy = sync.OnceValue(func() *bluemonday.Policy {
 	policy.RequireParseableURLs(true)
 	policy.AllowRelativeURLs(false)
 
-	policy.AllowAttrs("dir").Matching(regexp.MustCompile(`^(?i)(ltr|rtl|auto)$`)).Globally()
+	policy.AllowAttrs("dir").Matching(directionPattern).Globally()
 	policy.AllowAttrs("lang").Matching(regexp.MustCompile(`^[a-zA-Z]{1,8}(-[a-zA-Z0-9]{1,8})*$`)).Globally()
 	policy.AllowAttrs("title").Matching(regexp.MustCompile(`^[^\x00-\x1f\x7f]{1,256}$`)).Globally()
 

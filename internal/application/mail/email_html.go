@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"html"
 	"net/url"
+	"regexp"
 	"strings"
 	"sync"
 	"unicode"
@@ -33,6 +34,17 @@ var allowedTags = []string{
 	"th", "thead", "tr", "u", "ul",
 }
 
+// directionElements are the block elements that may carry dir. Inline elements
+// do not: a direction there would reorder text inside a line.
+var directionElements = []string{
+	"blockquote", "caption", "dd", "div", "dl", "dt", "h1", "h2", "h3", "h4", "h5", "h6",
+	"li", "ol", "p", "pre", "table", "td", "th", "ul",
+}
+
+// directionPattern is the whole of what dir may hold. The values are the three
+// the HTML standard defines, so the attribute can only set a text direction.
+var directionPattern = regexp.MustCompile(`^(?i)(ltr|rtl|auto)$`)
+
 // removeContentTags are removed together with everything inside them. Void
 // elements such as input, embed, frame, source, and track are absent on
 // purpose: they never close, so skipping their content would swallow the rest of
@@ -48,6 +60,7 @@ var emailPolicy = sync.OnceValue(func() *bluemonday.Policy {
 	policy := bluemonday.NewPolicy()
 	policy.AllowElements(allowedTags...)
 	policy.AllowAttrs("href").OnElements("a")
+	policy.AllowAttrs("dir").Matching(directionPattern).OnElements(directionElements...)
 	policy.AllowURLSchemes("https", "mailto")
 	policy.RequireParseableURLs(true)
 	policy.AllowRelativeURLs(false)
@@ -237,37 +250,12 @@ func collectExternalLinks(sanitized string) ([]ExternalMessageLink, bool) {
 	}
 }
 
-var blockElements = map[atom.Atom]bool{
-	atom.Blockquote: true, atom.Br: true, atom.Caption: true, atom.Dd: true, atom.Div: true,
-	atom.Dl: true, atom.Dt: true, atom.H1: true, atom.H2: true, atom.H3: true, atom.H4: true,
-	atom.H5: true, atom.H6: true, atom.Hr: true, atom.Li: true, atom.Ol: true, atom.P: true,
-	atom.Pre: true, atom.Table: true, atom.Tr: true, atom.Ul: true,
-}
-
 func plainTextFallback(sanitized string) (SanitizedEmailHTML, bool) {
-	text := strings.TrimSpace(boundedPrefix(extractText(boundedPrefix(sanitized, maxHTMLFallbackInputBytes)), maxHTMLFallbackTextBytes))
+	text := htmlText(boundedPrefix(sanitized, maxHTMLFallbackInputBytes), maxHTMLFallbackTextBytes)
 	if text == "" {
 		return SanitizedEmailHTML{}, false
 	}
 	return SanitizedEmailHTML{html: "<pre>" + html.EscapeString(text) + "</pre>"}, true
-}
-
-func extractText(fragment string) string {
-	var builder strings.Builder
-	tokenizer := nethtml.NewTokenizer(strings.NewReader(fragment))
-	for {
-		switch tokenizer.Next() {
-		case nethtml.ErrorToken:
-			return builder.String()
-		case nethtml.TextToken:
-			builder.WriteString(collapseSpace(string(tokenizer.Text())))
-		case nethtml.StartTagToken, nethtml.EndTagToken, nethtml.SelfClosingTagToken:
-			name, _ := tokenizer.TagName()
-			if blockElements[atom.Lookup(name)] {
-				builder.WriteByte('\n')
-			}
-		}
-	}
 }
 
 func collapseSpace(text string) string {

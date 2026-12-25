@@ -22,7 +22,10 @@ const (
 	// tag-dense quote well under what a provider accepts once it is JSON encoded.
 	MaxReplyQuoteBytes = 1024 * 1024
 
-	replyQuoteHTMLStart = "<blockquote>"
+	// The quote says nothing about its direction: the original may be written
+	// right to left while the reply is not, and the other way round. dir="auto"
+	// lets each client pick the direction from the text, as the original had.
+	replyQuoteHTMLStart = `<blockquote dir="auto">`
 	replyQuoteHTMLEnd   = "</blockquote>"
 )
 
@@ -92,9 +95,9 @@ func (q ReplyQuote) Format(state fmt.State, _ rune) { shared.WriteFormatted(stat
 //
 // A plain typed body gets a plain quote with "> " on every line, however the
 // original was written. An HTML typed body gets the original's cleaned HTML in
-// a blockquote, or its text when the HTML does not fit or there is none. The
-// plain companion is always the plain quote. The result still needs the
-// outgoing sanitizer.
+// a blockquote with dir="auto", or its text when the HTML does not fit or there
+// is none. The plain companion is always the plain quote. The result still
+// needs the outgoing sanitizer.
 func (q ReplyQuote) Compose(typed OutgoingBody) (OutgoingBody, error) {
 	plain, err := q.composePlain(typed.plain)
 	if err != nil {

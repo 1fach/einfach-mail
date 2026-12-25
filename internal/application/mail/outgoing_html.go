@@ -14,18 +14,15 @@ import (
 // inline attachment. The composer has none, so it never belongs in a message.
 const objectReplacement = "\uFFFC"
 
-// outgoingAllowedTags leave out images, spans, tables, forms, styles and every
-// active or remote-loading element on purpose.
-var outgoingAllowedTags = []string{
-	"a", "b", "blockquote", "br", "code", "del", "div", "em", "h1", "h2", "h3", "h4", "h5", "h6",
-	"hr", "i", "li", "ol", "p", "pre", "s", "strong", "u", "ul",
-}
-
 // A built outgoingHTMLPolicy is safe for concurrent use.
 var outgoingHTMLPolicy = sync.OnceValue(func() *bluemonday.Policy {
 	policy := bluemonday.NewPolicy()
-	policy.AllowElements(outgoingAllowedTags...)
+	// The tags are the display policy's, so a quote the reader shows is sent as
+	// shown. Images, forms, styles and every active or remote-loading element
+	// stay out, and no attribute passes but href and a plain dir.
+	policy.AllowElements(allowedTags...)
 	policy.AllowAttrs("href").OnElements("a")
+	policy.AllowAttrs("dir").Matching(directionPattern).OnElements(directionElements...)
 	policy.RequireParseableURLs(true)
 	policy.AllowRelativeURLs(false)
 	allowExternalLink := func(link *url.URL) bool {
@@ -56,7 +53,7 @@ func SanitizeOutgoingHTML(rawHTML, plainText string) (domainmail.OutgoingBody, e
 	}
 	plainText = strings.ReplaceAll(plainText, objectReplacement, "")
 	if strings.TrimSpace(plainText) == "" && sanitized != "" {
-		plainText = strings.TrimSpace(extractText(sanitized))
+		plainText = htmlText(sanitized, domainmail.MaxOutgoingHTMLBytes)
 	}
 	return domainmail.NewHTMLOutgoingBody(sanitized, plainText)
 }
