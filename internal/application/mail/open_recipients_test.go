@@ -2,11 +2,13 @@ package mail_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"testing"
 
 	"einfach-mail/internal/application/applicationtest"
+	appshared "einfach-mail/internal/application/shared"
 	domainmail "einfach-mail/internal/domain/mail"
 	domainshared "einfach-mail/internal/domain/shared"
 )
@@ -107,5 +109,53 @@ func TestOpenSearchHitGivesTheRecipientsAndStoresNothing(t *testing.T) {
 	}
 	if _, _, found := f.cache.Entry(f.inbox, hit.Message.ID()); found {
 		t.Fatal("OpenSearchHit stored the message")
+	}
+}
+
+func TestMoveAndCopyKeepTheCachedContentWithItsRecipients(t *testing.T) {
+	t.Parallel()
+	f := newMailFixture(t).synced(t)
+	movedID, copiedID := applicationtest.MessageID("to-move"), applicationtest.MessageID("to-copy")
+	content := domainmail.NewMessageContent(
+		domainmail.NewMessageBody(domainmail.BodyTypeHTML, "<p>synthetic</p>"),
+		syntheticRecipients(),
+	)
+	for _, id := range []domainshared.MessageID{movedID, copiedID} {
+		f.cache.SeedMessageContent(applicationtest.Message(f.inbox, id, domainmail.ReadStateRead), domainshared.Some(content))
+	}
+
+	if _, err := f.workflow.MoveMessage(context.Background(), f.inbox, movedID, f.custom); err != nil {
+		t.Fatalf("MoveMessage() error = %v", err)
+	}
+	if _, err := f.workflow.CopyMessage(context.Background(), f.inbox, copiedID, f.custom); err != nil {
+		t.Fatalf("CopyMessage() error = %v", err)
+	}
+	for name, entry := range map[string]struct {
+		folder domainmail.FolderReference
+		id     domainshared.MessageID
+	}{
+		"moved":  {f.custom, movedID},
+		"copied": {f.custom, applicationtest.MessageID("copy-of-" + copiedID.Value())},
+	} {
+		_, got, found := f.cache.Entry(entry.folder, entry.id)
+		stored, ok := got.Get()
+		if !found || !ok || stored.Body().Content() != "<p>synthetic</p>" ||
+			!slices.Equal(describe(stored.Recipients()), describe(syntheticRecipients())) {
+			t.Errorf("%s message: found %v, content %v, want its body and recipients in the destination", name, found, ok)
+		}
+	}
+}
+
+func TestOpenMessageFailsWhenTheContentCannotBeCached(t *testing.T) {
+	t.Parallel()
+	f := newMailFixture(t).synced(t)
+	f.cache.Fail("StoreMessageContent", appshared.ErrCacheUnavailable)
+
+	opened, err := f.workflow.OpenMessage(context.Background(), f.inbox, f.message)
+	if !errors.Is(err, appshared.ErrCacheUnavailable) {
+		t.Fatalf("OpenMessage() error = %v, want ErrCacheUnavailable", err)
+	}
+	if opened.Message().ID() == f.message {
+		t.Fatal("OpenMessage() returned a message although caching its content failed")
 	}
 }

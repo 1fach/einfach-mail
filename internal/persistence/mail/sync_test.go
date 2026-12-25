@@ -230,7 +230,16 @@ func TestFullResyncPreservesVisibilityUntilCompletionAndInvalidatesBodies(t *tes
 
 func TestReplacementScanClearsContentStoredWhileItRuns(t *testing.T) {
 	t.Parallel()
+	for _, isDraft := range []bool{false, true} {
+		t.Run(fmt.Sprintf("draft=%t", isDraft), func(t *testing.T) {
+			t.Parallel()
+			replacementScanClearsContentStoredWhileItRuns(t, isDraft)
+		})
+	}
+}
 
+func replacementScanClearsContentStoredWhileItRuns(t *testing.T, isDraft bool) {
+	t.Helper()
 	env := newMailTestEnv(t)
 	ctx := context.Background()
 	inbox := seedFolder(t, env, "inbox")
@@ -259,6 +268,9 @@ func TestReplacementScanClearsContentStoredWhileItRuns(t *testing.T) {
 		t.Fatalf("first resync page failed: %v", err)
 	}
 
+	if _, err := env.accountDB.DB().ExecContext(ctx, `UPDATE mail_messages SET is_draft = ?1 WHERE message_id = ?2`, isDraft, id.Value()); err != nil {
+		t.Fatalf("mark the draft flag: %v", err)
+	}
 	// The message is opened after the scan upserted it and before the scan ends.
 	if err := env.cache.StoreMessageContent(ctx, inbox, id, recipientContent("opened mid-scan", untrustedRecipients())); err != nil {
 		t.Fatalf("StoreMessageContent failed: %v", err)

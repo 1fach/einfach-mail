@@ -197,7 +197,10 @@ func TestAMergeKeepsTheDestinationsBodyWithTheDestinationsRecipients(t *testing.
 	dest := applicationtest.FolderRef(env.accountID, "dest")
 	sourceRecipients := domainmail.NewMessageRecipients([]domainmail.RecipientEntry{{Name: "Source", Address: "source@example.test"}}, nil, nil)
 	destinationRecipients := domainmail.NewMessageRecipients([]domainmail.RecipientEntry{{Name: "Destination", Address: "destination@example.test"}}, nil, nil)
-	if err := env.cache.StoreMessageContent(ctx, inbox, srcID, recipientContent("source body", sourceRecipients)); err != nil {
+	// The two sides differ in body type, so a merge that mixes the columns of
+	// one row with the body of the other shows as HTML turned into text.
+	sourceContent := domainmail.NewMessageContent(domainmail.NewMessageBody(domainmail.BodyTypeHTML, "<p>source body</p>"), sourceRecipients)
+	if err := env.cache.StoreMessageContent(ctx, inbox, srcID, sourceContent); err != nil {
 		t.Fatalf("StoreMessageContent(source): %v", err)
 	}
 	if err := env.cache.CopyCachedMessage(ctx, inbox, dest, srcID, dstID); err != nil {
@@ -213,8 +216,9 @@ func TestAMergeKeepsTheDestinationsBodyWithTheDestinationsRecipients(t *testing.
 	cached, _, err := env.cache.ReadMessage(ctx, dest, dstID)
 	content, ok := cached.Content.Get()
 	if err != nil || !ok || content.Body().Content() != "destination body" ||
+		content.Body().ContentType() != domainmail.BodyTypeText ||
 		describeRecipients(content.Recipients()) != describeRecipients(destinationRecipients) {
-		t.Fatalf("merged content = (%v, %v), want the destination's body with its own recipients", ok, err)
+		t.Fatalf("merged content = (%v, %v), want the destination's text body with its own recipients", ok, err)
 	}
 }
 
