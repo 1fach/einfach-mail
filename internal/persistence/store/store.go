@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -31,6 +32,18 @@ type Manager struct {
 	dataRoot string
 	secrets  crypto.SecretStore
 	registry *LifecycleRegistry
+	// schemaTarget is the schema version Open migrates or rolls back to. Zero
+	// means LatestSchemaVersion. Only tests set another value.
+	schemaTarget int
+	// afterMigration injects an error before commit. Only tests set it.
+	afterMigration func(version int) error
+}
+
+func (m *Manager) targetSchema() int {
+	if m.schemaTarget > 0 {
+		return m.schemaTarget
+	}
+	return LatestSchemaVersion
 }
 
 func NewManager(opts Options) (*Manager, error) {
@@ -83,6 +96,17 @@ type AccountDB struct {
 // Open creates the cache if needed. The handle holds a shared account lease
 // until it is closed.
 func (m *Manager) Open(ctx context.Context, accountID string) (*AccountDB, error) {
+	return m.openAccount(ctx, accountID, openForUse)
+}
+
+type cacheOpenMode uint8
+
+const (
+	openForUse cacheOpenMode = iota
+	openForRemoval
+)
+
+func (m *Manager) openAccount(ctx context.Context, accountID string, mode cacheOpenMode) (*AccountDB, error) {
 	paths, err := m.PathsForAccount(accountID)
 	if err != nil {
 		return nil, err
@@ -95,79 +119,83 @@ func (m *Manager) Open(ctx context.Context, accountID string) (*AccountDB, error
 	if err != nil {
 		return nil, err
 	}
-	var succeeded bool
-	defer func() {
-		if !succeeded {
-			_ = lease.Release()
-		}
-	}()
-
 	initLock, err := m.registry.AcquireInit(paths)
 	if err != nil {
+		_ = lease.Release()
 		return nil, err
 	}
 	defer func() { _ = initLock.Release() }()
 
-	accountDB, err := m.openLocked(ctx, accountID, paths, lease)
+	accountDB, err := m.openWithLease(ctx, lease, mode)
 	if err != nil {
+		_ = lease.Release()
 		return nil, err
 	}
-	succeeded = true
+	accountDB.accountID = accountID
 	return accountDB, nil
 }
 
-func (m *Manager) openLocked(
-	ctx context.Context,
-	accountID string,
-	paths AccountPaths,
-	lease *SharedLease,
-) (*AccountDB, error) {
+func (m *Manager) openWithLease(ctx context.Context, lease *SharedLease, mode cacheOpenMode) (*AccountDB, error) {
+	paths := lease.paths
 	exists, err := EncryptedDataExists(paths.DatabasePath)
 	if err != nil {
 		return nil, err
 	}
-	key, err := crypto.LoadOrCreateKey(m.secrets, paths.CredentialKey, exists)
+	if err := refuseOrphanBackup(paths); err != nil {
+		return nil, err
+	}
+	key, err := crypto.LoadOrCreateKey(m.secrets, paths.CredentialKey, exists || mode == openForRemoval)
 	if err != nil {
 		return nil, mapKeyError(err)
 	}
-	if err := ensurePrivateFile(paths.DatabasePath); err != nil {
-		key.Zero()
-		return nil, err
+	if !exists && mode == openForUse {
+		if err := ensurePrivateFile(paths.DatabasePath); err != nil {
+			key.Zero()
+			return nil, err
+		}
 	}
-
 	holder := &keyHolder{key: key}
-	db, err := openEncryptedSQLite(ctx, paths.DatabasePath, holder)
+	open := m.openForUse
+	if mode == openForRemoval {
+		open = m.openForRemoval
+	}
+	db, err := open(ctx, paths, holder, lease)
 	if err != nil {
 		holder.zero()
 		return nil, err
 	}
-
-	var ready bool
-	defer func() {
-		if !ready {
-			_ = closeDBAndZeroKey(db, holder)
-		}
-	}()
-
-	if err := ApplySchema(ctx, db); err != nil {
-		return nil, err
-	}
 	identity, err := ReadDatabaseIdentity(paths.DatabasePath)
 	if err != nil {
+		_ = closeDBAndZeroKey(db, holder)
 		return nil, err
 	}
 
-	ready = true
 	return &AccountDB{
-		accountID: accountID,
-		paths:     paths,
-		identity:  identity,
-		secrets:   m.secrets,
-		registry:  m.registry,
-		lease:     lease,
-		keys:      holder,
-		db:        db,
+		paths:    paths,
+		identity: identity,
+		secrets:  m.secrets,
+		registry: m.registry,
+		lease:    lease,
+		keys:     holder,
+		db:       db,
 	}, nil
+}
+
+// refuseOrphanBackup fails closed when a backup outlived its database, so Open
+// never creates a blank database next to it.
+func refuseOrphanBackup(paths AccountPaths) error {
+	databaseExists, err := pathExists(paths.DatabasePath)
+	if err != nil || databaseExists {
+		return err
+	}
+	orphan, err := backupOrphanExists(paths)
+	if err != nil {
+		return err
+	}
+	if orphan {
+		return fmt.Errorf("pre-migration backup without database: %w", ErrUnavailable)
+	}
+	return nil
 }
 
 // Remove deletes an account's cache files and key. It fails while a handle is
@@ -188,7 +216,7 @@ func (m *Manager) Remove(ctx context.Context, accountID string) error {
 }
 
 func (m *Manager) removeExistingAccount(ctx context.Context, accountID string) error {
-	opened, err := m.Open(ctx, accountID)
+	opened, err := m.openAccount(ctx, accountID, openForRemoval)
 	if err != nil {
 		return err
 	}
@@ -197,6 +225,20 @@ func (m *Manager) removeExistingAccount(ctx context.Context, accountID string) e
 		return err
 	}
 	return nil
+}
+
+func (m *Manager) openForRemoval(ctx context.Context, paths AccountPaths, holder *keyHolder, _ *SharedLease) (*sql.DB, error) {
+	current, err := inspectSchemaVersion(ctx, paths.DatabasePath, holder, m.targetSchema())
+	if err != nil {
+		return nil, err
+	}
+	if current > m.targetSchema() {
+		return nil, refuseRollback("remove cache", nil)
+	}
+	if current < 0 {
+		return nil, fmt.Errorf("unsupported schema version %d: %w", current, ErrUnavailable)
+	}
+	return openInspectionSQLite(paths.DatabasePath, holder, sharedInspection)
 }
 
 func (m *Manager) removeAbsentAccount(paths AccountPaths) error {
@@ -360,8 +402,12 @@ func (a *AccountDB) verifyRemovable(ctx context.Context, db *sql.DB) error {
 }
 
 func hasPendingMailSend(ctx context.Context, db *sql.DB, accountID string) (bool, error) {
+	hasMarkers, err := hasTable(ctx, db, "mail_pending_send")
+	if err != nil || !hasMarkers {
+		return false, err
+	}
 	var exists bool
-	err := db.QueryRowContext(
+	err = db.QueryRowContext(
 		ctx,
 		`SELECT EXISTS (SELECT 1 FROM mail_pending_send WHERE account_id = ?1)`,
 		accountID,
@@ -373,15 +419,24 @@ func hasPendingMailSend(ctx context.Context, db *sql.DB, accountID string) (bool
 }
 
 func hasUnresolvedCalendarCreation(ctx context.Context, db *sql.DB, accountID string) (bool, error) {
+	const table = "calendar_pending_event_creation"
+	hasMarkers, err := hasTable(ctx, db, table)
+	if err != nil || !hasMarkers {
+		return false, err
+	}
+	hasResolution, err := hasColumn(ctx, db, table, "resolution")
+	if err != nil {
+		return false, err
+	}
+	// Every creation marker predating the resolution column is unresolved.
+	query := `SELECT EXISTS (SELECT 1 FROM calendar_pending_event_creation WHERE account_id = ?1)`
+	if hasResolution {
+		query = `SELECT EXISTS (
+			SELECT 1 FROM calendar_pending_event_creation WHERE account_id = ?1 AND resolution = 'unresolved'
+		)`
+	}
 	var exists bool
-	err := db.QueryRowContext(
-		ctx,
-		`SELECT EXISTS (
-			SELECT 1 FROM calendar_pending_event_creation
-			WHERE account_id = ?1 AND resolution = 'unresolved'
-		)`,
-		accountID,
-	).Scan(&exists)
+	err = db.QueryRowContext(ctx, query, accountID).Scan(&exists)
 	if err != nil {
 		return false, fmt.Errorf("check pending calendar creation marker: %w: %w", ErrUnavailable, err)
 	}
@@ -496,4 +551,119 @@ func adiantumDSN(databasePath string) string {
 		RawQuery: "vfs=adiantum",
 	}
 	return uri.String()
+}
+
+type inspectionMode uint8
+
+const (
+	sharedInspection inspectionMode = iota
+	exclusiveInspection
+	mainFileInspection
+)
+
+// openInspectionSQLite disables checkpoints on close. Exclusive locking lets
+// a cold WAL be read without opening the shared WAL index.
+func openInspectionSQLite(path string, holder *keyHolder, mode inspectionMode) (*sql.DB, error) {
+	query := "vfs=adiantum&mode=rw"
+	if mode == mainFileInspection {
+		query = "vfs=adiantum&mode=ro&immutable=1"
+	}
+	uri := &url.URL{Scheme: "file", Path: filepath.ToSlash(path), RawQuery: query}
+	db, err := driver.Open(uri.String(), func(conn *sqlite3.Conn) error {
+		if _, err := conn.Config(sqlite3.DBCONFIG_NO_CKPT_ON_CLOSE, true); err != nil {
+			return err
+		}
+		if err := holder.applyHexKey(conn); err != nil {
+			return err
+		}
+		if err := conn.Exec("PRAGMA query_only = ON"); err != nil {
+			return err
+		}
+		switch mode {
+		case exclusiveInspection:
+			return conn.Exec("PRAGMA busy_timeout = 0; PRAGMA locking_mode = EXCLUSIVE")
+		case sharedInspection:
+			return conn.Exec(busyTimeoutPragma)
+		default:
+			return nil
+		}
+	})
+	if err != nil {
+		return nil, fmt.Errorf("open encrypted sqlite read-only: %w: %w", ErrUnavailable, err)
+	}
+	db.SetMaxOpenConns(1)
+	return db, nil
+}
+
+// A live cache is always inspected under SQLite locking. Main-file-only
+// inspection of an unsafe WAL path is used solely to classify a refusal.
+func inspectSchemaVersion(ctx context.Context, path string, holder *keyHolder, target int) (int, error) {
+	wal, err := os.Lstat(path + "-wal")
+	switch {
+	case err != nil && !errors.Is(err, os.ErrNotExist):
+		return 0, fmt.Errorf("inspect WAL: %w: %w", ErrUnavailable, err)
+	case err == nil && !wal.Mode().IsRegular():
+		version, err := readSchemaVersionInMode(ctx, path, holder, mainFileInspection)
+		if err == nil && version > target {
+			return 0, refuseRollback("WAL is not a regular file", nil)
+		}
+		return 0, fmt.Errorf("inspect WAL: %w", ErrUnavailable)
+	}
+
+	version, err := readSchemaVersion(ctx, path, holder, true)
+	if errors.Is(err, sqlite3.BUSY) {
+		return readSchemaVersion(ctx, path, holder, false)
+	}
+	return version, err
+}
+
+func readSchemaVersion(ctx context.Context, path string, holder *keyHolder, exclusive bool) (int, error) {
+	if !exclusive {
+		return readSchemaVersionInMode(ctx, path, holder, sharedInspection)
+	}
+
+	_, walErr := os.Lstat(path + "-wal")
+	db, err := openInspectionSQLite(path, holder, exclusiveInspection)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = db.Close() }()
+	version, err := SchemaVersion(ctx, db)
+	if err != nil {
+		return 0, fmt.Errorf("verify encrypted database key: %w", err)
+	}
+	if errors.Is(walErr, os.ErrNotExist) {
+		// SQLite can create an empty WAL even for a query-only connection.
+		// Remove it while the private WAL index still holds SQLite's
+		// exclusive lock so no other connection can begin using it.
+		wal := path + "-wal"
+		info, err := os.Lstat(wal)
+		if err == nil && info.Mode().IsRegular() && info.Size() == 0 {
+			if err := removeFileIfPresent(wal); err != nil {
+				return 0, err
+			}
+		} else if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return 0, fmt.Errorf("inspect WAL: %w: %w", ErrUnavailable, err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		return 0, fmt.Errorf("close schema inspection: %w: %w", ErrUnavailable, err)
+	}
+	return version, nil
+}
+
+func readSchemaVersionInMode(ctx context.Context, path string, holder *keyHolder, mode inspectionMode) (int, error) {
+	db, err := openInspectionSQLite(path, holder, mode)
+	if err != nil {
+		return 0, err
+	}
+	version, versionErr := SchemaVersion(ctx, db)
+	closeErr := db.Close()
+	if versionErr != nil {
+		return 0, fmt.Errorf("verify encrypted database key: %w", versionErr)
+	}
+	if closeErr != nil {
+		return 0, fmt.Errorf("close schema inspection: %w: %w", ErrUnavailable, closeErr)
+	}
+	return version, nil
 }

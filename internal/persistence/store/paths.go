@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,12 +17,15 @@ import (
 const (
 	AppDirName = "einfach-mail"
 
-	mailCacheDirName      = "mail-cache"
-	databaseFileName      = "mail.db"
-	accountLockFileName   = "mail-cache.lock"
-	lifecycleLockFileName = "mail-cache.lifecycle.lock"
-	initLockFileName      = "mail-cache.lock.init"
-	credentialKeyPrefix   = "mail-cache-key-"
+	mailCacheDirName       = "mail-cache"
+	databaseFileName       = "mail.db"
+	accountLockFileName    = "mail-cache.lock"
+	lifecycleLockFileName  = "mail-cache.lifecycle.lock"
+	initLockFileName       = "mail-cache.lock.init"
+	preMigrationSuffix     = ".pre-migration"
+	rollbackManifestSuffix = ".rollback.json"
+	tempSuffix             = ".tmp"
+	credentialKeyPrefix    = "mail-cache-key-"
 
 	privateDirPerm  = 0o700
 	privateFilePerm = 0o600
@@ -34,6 +38,19 @@ type AccountPaths struct {
 	LifecycleLockPath string
 	InitLockPath      string
 	CredentialKey     string
+	// PreMigrationBackupPath is the encrypted copy of the database from before
+	// the last forward migration.
+	PreMigrationBackupPath string
+	// RollbackManifestPath describes the backup and when it may be restored.
+	RollbackManifestPath string
+}
+
+func (p AccountPaths) preMigrationTempPath() string {
+	return p.PreMigrationBackupPath + tempSuffix
+}
+
+func (p AccountPaths) rollbackManifestTempPath() string {
+	return p.RollbackManifestPath + tempSuffix
 }
 
 // DatabaseIdentity lets removal refuse to unlink a file that was replaced
@@ -71,13 +88,16 @@ func PathsForAccount(dataRoot, accountID string) (AccountPaths, error) {
 	accountHash := hex.EncodeToString(digest[:])
 	accountDir := filepath.Join(dataRoot, mailCacheDirName, accountHash)
 
+	databasePath := filepath.Join(accountDir, databaseFileName)
 	return AccountPaths{
-		AccountDir:        accountDir,
-		DatabasePath:      filepath.Join(accountDir, databaseFileName),
-		AccountLockPath:   filepath.Join(accountDir, accountLockFileName),
-		LifecycleLockPath: filepath.Join(accountDir, lifecycleLockFileName),
-		InitLockPath:      filepath.Join(accountDir, initLockFileName),
-		CredentialKey:     credentialKeyPrefix + accountHash,
+		AccountDir:             accountDir,
+		DatabasePath:           databasePath,
+		AccountLockPath:        filepath.Join(accountDir, accountLockFileName),
+		LifecycleLockPath:      filepath.Join(accountDir, lifecycleLockFileName),
+		InitLockPath:           filepath.Join(accountDir, initLockFileName),
+		CredentialKey:          credentialKeyPrefix + accountHash,
+		PreMigrationBackupPath: databasePath + preMigrationSuffix,
+		RollbackManifestPath:   databasePath + rollbackManifestSuffix,
 	}, nil
 }
 
@@ -115,11 +135,15 @@ func identityFromFileInfo(info os.FileInfo) (DatabaseIdentity, error) {
 	}, nil
 }
 
+// EncryptedDataExists reports whether any file that holds encrypted cache data
+// exists: the database, its sidecars and the pre-migration backup.
 func EncryptedDataExists(databasePath string) (bool, error) {
-	candidates := [3]string{
+	candidates := [5]string{
 		databasePath,
 		databasePath + "-wal",
 		databasePath + "-shm",
+		databasePath + preMigrationSuffix,
+		databasePath + preMigrationSuffix + tempSuffix,
 	}
 	for _, path := range candidates {
 		exists, err := pathExists(path)
@@ -134,7 +158,7 @@ func EncryptedDataExists(databasePath string) (bool, error) {
 }
 
 func pathExists(path string) (bool, error) {
-	_, err := os.Stat(path)
+	_, err := os.Lstat(path)
 	if err == nil {
 		return true, nil
 	}
@@ -180,20 +204,46 @@ func ensurePrivateFile(path string) error {
 	return nil
 }
 
-// removeDatabaseFiles removes the WAL sidecars first, so a failed unlink leaves
-// the main database intact for retry.
+// backupOrphanExists reports a pre-migration backup without a main database.
+func backupOrphanExists(paths AccountPaths) (bool, error) {
+	for _, path := range [2]string{paths.PreMigrationBackupPath, paths.preMigrationTempPath()} {
+		exists, err := pathExists(path)
+		if err != nil || exists {
+			return exists, err
+		}
+	}
+	return false, nil
+}
+
+// backupFileCount is how many leading entries of removeDatabaseFiles' order are
+// the backup, the manifest and their temporary files.
+const backupFileCount = 4
+
+// removeDatabaseFiles removes the rollback manifest, the backup and the WAL
+// sidecars before the main database, so a failed unlink leaves the main
+// database intact for retry and a backup never outlives it.
 func removeDatabaseFiles(databasePath string) error {
-	orderedPaths := [3]string{
+	orderedPaths := [7]string{
+		databasePath + rollbackManifestSuffix + tempSuffix,
+		databasePath + preMigrationSuffix + tempSuffix,
+		databasePath + rollbackManifestSuffix,
+		databasePath + preMigrationSuffix,
 		databasePath + "-wal",
 		databasePath + "-shm",
 		databasePath,
 	}
-	for _, path := range orderedPaths {
+	for i, path := range orderedPaths {
 		if err := removeFileIfPresent(path); err != nil {
 			return err
 		}
+		if i == backupFileCount-1 || i == len(orderedPaths)-2 {
+			// Persist artifact and sidecar deletion before unlinking the main file.
+			if err := syncDir(filepath.Dir(databasePath)); err != nil {
+				return err
+			}
+		}
 	}
-	return nil
+	return syncDir(filepath.Dir(databasePath))
 }
 
 func removeFileIfPresent(path string) error {
@@ -202,4 +252,85 @@ func removeFileIfPresent(path string) error {
 		return nil
 	}
 	return fmt.Errorf("remove cache file: %w: %w", ErrUnavailable, err)
+}
+
+// openRegularFile opens an existing regular file for reading. It refuses
+// symlinks and special files, so a swapped path never redirects a read.
+func openRegularFile(path string) (*os.File, error) {
+	file, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, err
+	}
+	info, err := file.Stat()
+	if err != nil {
+		_ = file.Close()
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		_ = file.Close()
+		return nil, fmt.Errorf("%w: not a regular file", ErrInvalidData)
+	}
+	return file, nil
+}
+
+// hashRegularFile returns the hex SHA-256 of a regular file.
+func hashRegularFile(path string) (string, error) {
+	file, err := openRegularFile(path)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = file.Close() }()
+	hasher := sha256.New()
+	if _, err := io.Copy(hasher, file); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(hasher.Sum(nil)), nil
+}
+
+// writeFileAtomically writes through a 0600 temporary file that is synced
+// before it replaces path, then syncs the directory so the rename is durable.
+func writeFileAtomically(path, tempPath string, write func(io.Writer) error) error {
+	if err := removeFileIfPresent(tempPath); err != nil {
+		return err
+	}
+	file, err := os.OpenFile(tempPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL|syscall.O_NOFOLLOW, privateFilePerm)
+	if err != nil {
+		return fmt.Errorf("create temporary file: %w: %w", ErrUnavailable, err)
+	}
+	writeErr := file.Chmod(privateFilePerm)
+	if writeErr == nil {
+		writeErr = write(file)
+	}
+	if writeErr == nil {
+		writeErr = file.Sync()
+	}
+	closeErr := file.Close()
+	if writeErr == nil {
+		writeErr = closeErr
+	}
+	if writeErr == nil {
+		writeErr = os.Rename(tempPath, path)
+	}
+	if writeErr != nil {
+		_ = os.Remove(tempPath)
+		return fmt.Errorf("write file atomically: %w: %w", ErrUnavailable, writeErr)
+	}
+	return syncDir(filepath.Dir(path))
+}
+
+// syncDir makes renames and unlinks in dir durable.
+func syncDir(dir string) error {
+	handle, err := os.OpenFile(dir, os.O_RDONLY|syscall.O_DIRECTORY, 0)
+	if err != nil {
+		return fmt.Errorf("open directory for sync: %w: %w", ErrUnavailable, err)
+	}
+	syncErr := handle.Sync()
+	closeErr := handle.Close()
+	if syncErr != nil {
+		return fmt.Errorf("sync directory: %w: %w", ErrUnavailable, syncErr)
+	}
+	if closeErr != nil {
+		return fmt.Errorf("close directory: %w: %w", ErrUnavailable, closeErr)
+	}
+	return nil
 }

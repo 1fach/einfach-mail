@@ -1,8 +1,11 @@
 package account_test
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -199,5 +202,98 @@ func TestAccountCacheRemovalContentionPendingMarkersAndADR0029(t *testing.T) {
 	}
 	if _, err := secrets.Get(paths.CredentialKey); !errors.Is(err, crypto.ErrSecretNotFound) {
 		t.Fatalf("secret key still present after removal: err=%v", err)
+	}
+}
+
+func TestAccountCacheRefusesNewerSchema(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	factory, manager, secrets := newAccountTestFactory(t)
+	accountID := applicationtest.AccountID("synthetic-newer-schema")
+	handle, err := manager.Open(ctx, accountID.Value())
+	if err != nil {
+		t.Fatal(err)
+	}
+	paths := handle.Paths()
+	if _, err := handle.DB().ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", store.LatestSchemaVersion+1)); err != nil {
+		_ = handle.Close()
+		t.Fatal(err)
+	}
+	if err := handle.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	dbBefore, err := os.ReadFile(paths.DatabasePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyBefore, err := secrets.Get(paths.CredentialKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := factory.OpenCache(ctx, accountID); !errors.Is(err, appshared.ErrCacheNewerSchema) {
+		t.Errorf("OpenCache error = %v, want ErrCacheNewerSchema", err)
+	}
+	if err := factory.RemoveForAccount(ctx, accountID); !errors.Is(err, appshared.ErrCacheNewerSchema) {
+		t.Errorf("RemoveForAccount error = %v, want ErrCacheNewerSchema", err)
+	}
+	dbAfter, err := os.ReadFile(paths.DatabasePath)
+	if err != nil || !bytes.Equal(dbBefore, dbAfter) {
+		t.Errorf("database changed after newer-schema refusal: %v", err)
+	}
+	keyAfter, err := secrets.Get(paths.CredentialKey)
+	if err != nil || !bytes.Equal(keyAfter, keyBefore) {
+		t.Errorf("key changed after newer-schema refusal: %v", err)
+	}
+}
+
+func TestAccountCacheRollbackVerificationErrorsKeepNewerSchemaClassification(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"malformed manifest", "unreadable backup"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			factory, manager, _ := newAccountTestFactory(t)
+			accountID := applicationtest.AccountID("synthetic-refused-rollback")
+			handle, err := manager.Open(t.Context(), accountID.Value())
+			if err != nil {
+				t.Fatal(err)
+			}
+			paths := handle.Paths()
+			next := store.LatestSchemaVersion + 1
+			if _, err := handle.DB().ExecContext(t.Context(), fmt.Sprintf("PRAGMA user_version = %d", next)); err != nil {
+				t.Fatal(err)
+			}
+			if err := handle.Close(); err != nil {
+				t.Fatal(err)
+			}
+			live, err := os.ReadFile(paths.DatabasePath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			backup := bytes.Repeat([]byte("synthetic invalid database"), 1000)
+			manifest := fmt.Sprintf(`{"version":1,"state":"migrated","from_schema":%d,"to_schema":%d,"backup_sha256":"%x","migrated_sha256":"%x"}`,
+				store.LatestSchemaVersion, next, sha256.Sum256(backup), sha256.Sum256(live))
+			if err := os.WriteFile(paths.RollbackManifestPath, []byte(manifest), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			switch name {
+			case "malformed manifest":
+				if err := os.WriteFile(paths.RollbackManifestPath, []byte("{"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			case "unreadable backup":
+				// The ciphertext hash passes so SQLite supplies the unavailable cause.
+				if err := os.WriteFile(paths.PreMigrationBackupPath, backup, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			_, err = factory.OpenCache(t.Context(), accountID)
+			if !errors.Is(err, appshared.ErrCacheNewerSchema) ||
+				errors.Is(err, appshared.ErrCacheInvalidData) || errors.Is(err, appshared.ErrCacheUnavailable) {
+				t.Fatalf("OpenCache error = %v, want only ErrCacheNewerSchema", err)
+			}
+		})
 	}
 }

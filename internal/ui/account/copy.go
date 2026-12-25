@@ -90,12 +90,16 @@ func ReauthorizationErrorMessage(err error) string {
 	}
 }
 
+const newerCacheMessage = "A newer version of Einfach Mail updated the local cache. Update the app to use it."
+
 func CacheOpenErrorMessage(err error) string {
 	switch {
 	case errors.Is(err, appshared.ErrCacheInUse):
 		return "This account is busy. Wait a moment and try again."
 	case errors.Is(err, appshared.ErrCacheMissingEncryptionKey):
 		return "The encrypted account cache key is missing. Remove the local cache before syncing again."
+	case errors.Is(err, appshared.ErrCacheNewerSchema):
+		return newerCacheMessage
 	case errors.Is(err, appshared.ErrCacheUnavailable):
 		return "The saved mail could not be opened. Unlock your keyring and try again."
 	default:
@@ -115,6 +119,8 @@ func CacheRemovalErrorMessage(err error) string {
 		return "A new event may already exist. Open Calendar and check its status before signing out."
 	case errors.Is(err, appshared.ErrCacheMissingEncryptionKey):
 		return "The encrypted account cache key is missing. Remove the local cache before syncing again."
+	case errors.Is(err, appshared.ErrCacheNewerSchema):
+		return newerCacheMessage
 	case errors.Is(err, appshared.ErrCacheInvalidData), errors.Is(err, appshared.ErrCacheAccountMismatch):
 		return "The account cache could not be verified for removal. Your account is still signed in."
 	case errors.Is(err, appshared.ErrCacheUnavailable):

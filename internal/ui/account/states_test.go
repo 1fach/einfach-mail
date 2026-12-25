@@ -458,3 +458,14 @@ func TestTheServerUrlLinesUpWithTheOtherFieldsAndItsHelpIsOneShortLine(t *testin
 		t.Errorf("the help text is not the short one; texts %q", tt.Texts())
 	}
 }
+
+func TestNewerCacheErrorMessages(t *testing.T) {
+	t.Parallel()
+	const want = "A newer version of Einfach Mail updated the local cache. Update the app to use it."
+	if got := CacheOpenErrorMessage(appshared.ErrCacheNewerSchema); got != want {
+		t.Errorf("CacheOpenErrorMessage = %q, want %q", got, want)
+	}
+	if got := CacheRemovalErrorMessage(appshared.ErrCacheNewerSchema); got != want {
+		t.Errorf("CacheRemovalErrorMessage = %q, want %q", got, want)
+	}
+}

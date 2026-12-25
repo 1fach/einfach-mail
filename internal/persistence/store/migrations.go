@@ -1992,6 +1992,10 @@ ALTER TABLE mail_messages ADD COLUMN recipients_json TEXT
 }
 
 func SchemaVersion(ctx context.Context, db *sql.DB) (int, error) {
+	return readUserVersion(ctx, db)
+}
+
+func readUserVersion(ctx context.Context, db queryRower) (int, error) {
 	var version int
 	if err := db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
 		return 0, fmt.Errorf("read schema version: %w: %w", ErrUnavailable, err)
@@ -2006,8 +2010,8 @@ func ApplySchema(ctx context.Context, db *sql.DB) error {
 	return MigrateToVersion(ctx, db, LatestSchemaVersion)
 }
 
-// MigrateToVersion skips applied migrations and fails if targetVersion is below
-// the current version.
+// MigrateToVersion skips applied migrations and fails with ErrNewerSchema if
+// the database is newer than targetVersion or than this build knows.
 func MigrateToVersion(ctx context.Context, db *sql.DB, targetVersion int) error {
 	if targetVersion < 0 || targetVersion > len(schemaMigrations) {
 		return fmt.Errorf("target schema version %d out of range: %w", targetVersion, ErrInvalidData)
@@ -2017,11 +2021,11 @@ func MigrateToVersion(ctx context.Context, db *sql.DB, targetVersion int) error 
 	if err != nil {
 		return err
 	}
-	if current < 0 || current > len(schemaMigrations) {
+	if current < 0 {
 		return fmt.Errorf("unsupported schema version %d: %w", current, ErrUnavailable)
 	}
-	if current > targetVersion {
-		return fmt.Errorf("cannot downgrade schema from %d to %d: %w", current, targetVersion, ErrUnavailable)
+	if current > len(schemaMigrations) || current > targetVersion {
+		return fmt.Errorf("cannot downgrade schema from %d to %d: %w", current, targetVersion, ErrNewerSchema)
 	}
 
 	for version := current + 1; version <= targetVersion; version++ {
@@ -2039,14 +2043,106 @@ func applySingleMigration(ctx context.Context, db *sql.DB, migration schemaMigra
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	if _, err := tx.ExecContext(ctx, migration.sql); err != nil {
-		return fmt.Errorf("execute migration %d: %w: %w", migration.version, ErrUnavailable, err)
-	}
-	if _, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", migration.version)); err != nil {
-		return fmt.Errorf("update user_version to %d: %w: %w", migration.version, ErrUnavailable, err)
+	if err := applyMigrationSQL(ctx, tx, migration); err != nil {
+		return err
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit migration %d: %w: %w", migration.version, ErrUnavailable, err)
+	}
+	return nil
+}
+
+// applyMigrationsAtomically publishes either the original or the target
+// schema, including any repairs for parallel branch layouts.
+func (m *Manager) applyMigrationsAtomically(ctx context.Context, db *sql.DB, target int) error {
+	if target < 0 || target > len(schemaMigrations) {
+		return fmt.Errorf("target schema version %d out of range: %w", target, ErrInvalidData)
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin schema migration: %w: %w", ErrUnavailable, err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := m.applyPendingMigrations(ctx, tx, target); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit schema migration: %w: %w", ErrUnavailable, err)
+	}
+	return nil
+}
+
+func (m *Manager) applyPendingMigrations(ctx context.Context, tx *sql.Tx, target int) error {
+	current, err := readUserVersion(ctx, tx)
+	if err != nil {
+		return err
+	}
+	if current < 0 || current > target {
+		return fmt.Errorf("unexpected schema version %d: %w", current, ErrUnavailable)
+	}
+	current, err = repairSchemaInMigration(ctx, tx, current)
+	if err != nil {
+		return err
+	}
+	if current > target {
+		return fmt.Errorf("compatibility repair exceeds schema target: %w", ErrNewerSchema)
+	}
+	for version := current + 1; version <= target; version++ {
+		if err := applyMigrationSQL(ctx, tx, schemaMigrations[version-1]); err != nil {
+			return err
+		}
+		if m.afterMigration != nil {
+			if err := m.afterMigration(version); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func repairSchemaInMigration(ctx context.Context, tx *sql.Tx, current int) (int, error) {
+	switch current {
+	case flagSchemaVersion:
+		hasFlag, err := hasColumn(ctx, tx, "mail_messages", "flag_status")
+		if err != nil || hasFlag {
+			return current, err
+		}
+		if _, err := tx.ExecContext(ctx, flagSchemaTransitionSQL); err != nil {
+			return current, fmt.Errorf("apply flag schema transition repair: %w: %w", ErrUnavailable, err)
+		}
+	case replySchemaBaseVersion:
+		parallel, err := hasColumn(ctx, tx, "mail_pending_send", "target_kind")
+		if err != nil || !parallel {
+			return current, err
+		}
+		return replySchemaRepairedVersion, repairReplyInMigration(ctx, tx)
+	}
+	return current, nil
+}
+
+func repairReplyInMigration(ctx context.Context, tx *sql.Tx) error {
+	exists, err := hasTable(ctx, tx, "mail_folder_write_sync_requirement")
+	if err != nil {
+		return err
+	}
+	if !exists {
+		if _, err := tx.ExecContext(ctx, folderWriteSyncRequirementTableSQL); err != nil {
+			return fmt.Errorf("create folder write sync table during repair: %w: %w", ErrUnavailable, err)
+		}
+	}
+	return setMigrationVersion(ctx, tx, replySchemaRepairedVersion)
+}
+
+func applyMigrationSQL(ctx context.Context, tx *sql.Tx, migration schemaMigration) error {
+	if _, err := tx.ExecContext(ctx, migration.sql); err != nil {
+		return fmt.Errorf("execute migration %d: %w: %w", migration.version, ErrUnavailable, err)
+	}
+	return setMigrationVersion(ctx, tx, migration.version)
+}
+
+func setMigrationVersion(ctx context.Context, tx *sql.Tx, version int) error {
+	if _, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", version)); err != nil {
+		return fmt.Errorf("update user_version to %d: %w: %w", version, ErrUnavailable, err)
 	}
 	return nil
 }

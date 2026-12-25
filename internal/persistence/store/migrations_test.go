@@ -51,8 +51,8 @@ func TestApplySchema_ForwardIncrementalAndIdempotent(t *testing.T) {
 		t.Fatalf("idempotent ApplySchema failed: %v", err)
 	}
 
-	if err := store.MigrateToVersion(ctx, db, 1); !errors.Is(err, store.ErrUnavailable) {
-		t.Fatalf("downgrade error = %v, want ErrUnavailable", err)
+	if err := store.MigrateToVersion(ctx, db, 1); !errors.Is(err, store.ErrNewerSchema) {
+		t.Fatalf("downgrade error = %v, want ErrNewerSchema", err)
 	}
 	if err := store.MigrateToVersion(ctx, db, store.LatestSchemaVersion+1); !errors.Is(err, store.ErrInvalidData) {
 		t.Fatalf("out-of-range target error = %v, want ErrInvalidData", err)
