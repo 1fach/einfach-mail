@@ -628,7 +628,7 @@ export mailComposerEmpty = frame : mailComposerInline {
           contents: "Write your message"
         }
 
-        height: 562px,
+        height: 572px,
 
         opening {
           display: .none
