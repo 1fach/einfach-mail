@@ -2,7 +2,6 @@ package workspace
 
 import (
 	"slices"
-	"sync/atomic"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -607,13 +606,8 @@ func TestPermissionReviewStillSurfacesAccountsInTheDialog(t *testing.T) {
 	if f.w.Destination() != DestinationSettings || f.w.Settings().State().Section() != uisettings.SectionAccounts {
 		t.Fatalf("permission review shows %v / %v, want Settings > Accounts", f.w.Destination(), f.w.Settings().State().Section())
 	}
-	if f.w.activePane != nil {
-		t.Fatal("the permission review must close the pane under the dialog")
-	}
-	var closed atomic.Bool
-	closed.Store(f.mailPanes[0].closed.Load())
-	if !closed.Load() {
-		t.Fatal("the pane under the dialog was left open")
+	if f.w.activePane != FeaturePane(f.mailPanes[0]) || f.mailPanes[0].closed.Load() {
+		t.Fatal("the permission review must keep the pane under the dialog")
 	}
 }
 

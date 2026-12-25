@@ -132,6 +132,16 @@ func (v *View) OwnsSidebarToggle() bool { return v.opts.BuildSidebarToggle != ni
 // CanNavigateAway is always true: the view writes nothing.
 func (v *View) CanNavigateAway() bool { return true }
 
+// SetAccount gives the view the same account with the capabilities a permission
+// review changed. An account with another identifier is not taken.
+func (v *View) SetAccount(account appaccount.ConnectedAccount) {
+	v.commit(func() {
+		if account.Profile.ID() == v.opts.Account.Profile.ID() {
+			v.opts.Account = account
+		}
+	})
+}
+
 // Close drops the results of reads still running.
 func (v *View) Close() {
 	v.mu.Lock()

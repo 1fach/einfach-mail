@@ -639,6 +639,27 @@ func (v *View) mailCaps() domainaccount.MailCapabilities {
 	return v.account.Profile.Capabilities().Mail()
 }
 
+// SetAccount gives the view the same account with the capabilities a permission
+// review changed, so everything it holds stays open, the message being written
+// included. A message that stopped for the missing send permission is ready to
+// send again, and a sync brings the lists up to date, unless the view is hidden,
+// where Show does. An account with another identifier is not taken.
+func (v *View) SetAccount(account appaccount.ConnectedAccount) {
+	v.commit(func() {
+		if v.isClosed() || account.Profile.ID() != v.account.Profile.ID() {
+			return
+		}
+		v.account = account
+		if cs := v.composer; cs != nil && cs.status == composerPermissionRequired {
+			cs.status, cs.statusErr = composerEditing, nil
+		}
+		if !v.hidden {
+			v.syncDue = true
+			v.startDueSync()
+		}
+	})
+}
+
 func (v *View) canReviewMailWritePermission() bool {
 	return v.account.Profile.Capabilities().CanReviewWritePermission() && v.opts.RequestPermission != nil
 }

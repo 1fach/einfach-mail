@@ -100,7 +100,6 @@ func TestEveryPathThatEndsASessionClosesTheHiddenPaneFirst(t *testing.T) {
 			f.w.Account().SetConnectedAccountForPreview(otherPreviewAccount(t))
 			f.w.NavigateTo(DestinationMail)
 		},
-		"permission review": func(f *heldFixture) { f.w.reviewPermission(appaccount.PermissionMailReadWrite) },
 	}
 	for name, run := range cases {
 		t.Run(name, func(t *testing.T) {

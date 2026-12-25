@@ -447,6 +447,9 @@ func (v *View) ContinuePermissionReview() {
 				return
 			}
 			v.status = Status{Kind: StatusConnected, Account: &updated}
+			if v.hooks.OnAccountUpdated != nil {
+				v.hooks.OnAccountUpdated(updated)
+			}
 		})
 	}()
 }

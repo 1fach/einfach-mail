@@ -26,6 +26,7 @@ type featurePane interface {
 	BuildNavigation()
 	Follow()
 	CanNavigateAway() bool
+	SetAccount(appaccount.ConnectedAccount)
 	Close()
 	OwnsSidebarToggle() bool
 }

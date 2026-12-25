@@ -745,10 +745,7 @@ func (v *View) composerStatusNotice(cs *composerState) (components.InfoBarSpec, 
 	case "permission":
 		if v.canReviewMailWritePermission() {
 			spec.ActionLabel = "Review Microsoft send permission…"
-			spec.OnAction = func() {
-				v.dropComposer()
-				v.requestSendPermission()
-			}
+			spec.OnAction = v.requestSendPermission
 		}
 	case "reload":
 		spec.ActionLabel = "Reload draft"
