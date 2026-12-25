@@ -105,3 +105,27 @@ func TestComposerPageSetsTheDesignedType(t *testing.T) {
 		t.Errorf("paragraphs are %v apart, want 12", gap)
 	}
 }
+
+// A list item hangs its text 24 DIPs in, after the marker.
+func TestListItemTextHangs24PixelsIn(t *testing.T) {
+	t.Parallel()
+	ui.TakeTurn(t)
+	h, tt := newRichHarness(t, "")
+	openComposer(t, h, tt, "New mail", composerNewMessage)
+	doc := h.view.composer.doc
+	doc.SetText(richtext.NewText("Plain\nItem"))
+	doc.SetSelection(6, 6)
+	doc.ToggleList(richtext.Bullets)
+	caretX := func(at int) float32 {
+		doc.SetSelection(at, at)
+		tt.Frame()
+		caret, ok := doc.CaretRect()
+		if !ok {
+			t.Fatalf("no caret at %d", at)
+		}
+		return caret.X
+	}
+	if hang := caretX(6) - caretX(0); hang < 23 || hang > 25 {
+		t.Errorf("the list text is %v in, want 24", hang)
+	}
+}

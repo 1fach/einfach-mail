@@ -109,6 +109,9 @@ const (
 	// composerParagraphGap is the room between two paragraphs, in ems of the
 	// text: 12 px at the design's 15 px.
 	composerParagraphGap = 12.0 / 15
+	// composerListIndent hangs the text of a list item 24 px in, after its
+	// marker, at the design's 15 px.
+	composerListIndent = 24.0 / 15
 )
 
 func (v *View) buildComposerBody(cs *composerState) {
@@ -173,7 +176,7 @@ func (b *composerBody) buildEditor() {
 			NoMarkdown:  !l.formatting,
 			FontSize:    l.size,
 			LineHeight:  theme.LineReading,
-			Theme:       &richtext.Theme{ParagraphSpacing: composerParagraphGap},
+			Theme:       &richtext.Theme{ParagraphSpacing: composerParagraphGap, Indent: composerListIndent},
 			// A click on a link while composing must not launch a browser.
 			OnLink:    func(string) {},
 			OnKey:     func(k ui.Key, m ui.Modifiers) bool { return b.key(l, k, m) },

@@ -13,9 +13,9 @@ import (
 )
 
 // Sizes of the popup in DIPs at the usual text size, which the placement
-// reserves. The pill is six 32 px buttons.
+// reserves. The pill is six 32 px buttons and a rule before Link.
 const (
-	popupWidth  float32 = 210
+	popupWidth  float32 = 214
 	popupHeight float32 = 34
 )
 
@@ -147,13 +147,15 @@ func (b *composerBody) popupActions() []components.GlassPillAction {
 			KeepFocus: true, OnClick: run,
 		}
 	}
+	link := pill("link", "Link", icons.Link, f.Link != "" || cs.linkOpen, b.v.act(cs.toggleLink))
+	link.DividerBefore = true
 	return []components.GlassPillAction{
 		pill("bold", "Bold", icons.TextBold, f.Bold == richtext.FormatOn, doc.ToggleBold),
 		pill("italic", "Italic", icons.TextItalic, f.Italic == richtext.FormatOn, doc.ToggleItalic),
 		pill("underline", "Underline", icons.TextUnderline, f.Underline == richtext.FormatOn, doc.ToggleUnderline),
 		pill("strike", "Strikethrough", icons.TextStrikethrough, f.Strikethrough == richtext.FormatOn, doc.ToggleStrikethrough),
 		pill("code", "Code", icons.Code, f.Code == richtext.FormatOn, doc.ToggleCode),
-		pill("link", "Link", icons.Link, f.Link != "" || cs.linkOpen, b.v.act(cs.toggleLink)),
+		link,
 	}
 }
 
