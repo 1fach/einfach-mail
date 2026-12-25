@@ -94,7 +94,7 @@ func TestReplyQuoteHTMLQuotesTheCleanedHTMLAfterTheTypedText(t *testing.T) {
 		"<br>To: Ben Example &lt;ben@example.test&gt;" +
 		"<br>Cc: cy@example.test" +
 		"<br>Subject: Quarterly plan</p>" +
-		"<blockquote><p>hello</p><p><b>world</b></p></blockquote>"
+		"<blockquote dir=\"auto\"><p>hello</p><p><b>world</b></p></blockquote>"
 	if !body.IsHTML() || body.HTML() != wantHTML {
 		t.Fatalf("html = %q, want %q", body.HTML(), wantHTML)
 	}
@@ -110,7 +110,7 @@ func TestReplyQuoteHTMLWithoutFormattedOriginalQuotesEscapedText(t *testing.T) {
 
 	body := compose(t, quote, htmlTyped(t, "<p>typed</p>", "typed"))
 
-	want := "<blockquote>a &lt;script&gt;alert(1)&lt;/script&gt; &amp; b<br>&#34;quoted&#34;</blockquote>"
+	want := "<blockquote dir=\"auto\">a &lt;script&gt;alert(1)&lt;/script&gt; &amp; b<br>&#34;quoted&#34;</blockquote>"
 	if !strings.HasSuffix(body.HTML(), want) {
 		t.Fatalf("html = %q, want suffix %q", body.HTML(), want)
 	}
@@ -176,7 +176,7 @@ func TestReplyQuoteHostileHeaderValuesCannotForgeALineOrAQuote(t *testing.T) {
 		t.Errorf("a header value forged a line: %q", body.PlainText())
 	}
 	htmlBody := compose(t, quote, htmlTyped(t, "<p>typed</p>", "typed"))
-	if got := strings.Count(htmlBody.HTML(), "<blockquote>"); got != 1 {
+	if got := strings.Count(htmlBody.HTML(), "<blockquote dir=\"auto\">"); got != 1 {
 		t.Errorf("html has %d blockquotes, want 1", got)
 	}
 }
@@ -261,7 +261,7 @@ func TestReplyQuoteWithoutBodyHasOnlyTheHeader(t *testing.T) {
 	if strings.Contains(plain.PlainText(), "\n> ") || !strings.HasSuffix(plain.PlainText(), "Subject: Quarterly plan") {
 		t.Errorf("plain = %q", plain.PlainText())
 	}
-	if strings.Contains(formatted.HTML(), "<blockquote>") || !strings.HasSuffix(formatted.HTML(), "Subject: Quarterly plan</p>") {
+	if strings.Contains(formatted.HTML(), "<blockquote dir=\"auto\">") || !strings.HasSuffix(formatted.HTML(), "Subject: Quarterly plan</p>") {
 		t.Errorf("html = %q", formatted.HTML())
 	}
 }
@@ -300,7 +300,7 @@ func TestReplyQuoteMarksAnOriginalTheApplicationAlreadyCut(t *testing.T) {
 	if !strings.HasSuffix(plain.PlainText(), "> start\n> […]") {
 		t.Errorf("plain = %q", plain.PlainText())
 	}
-	if !strings.HasSuffix(formatted.HTML(), "<blockquote><p>start</p><p>[…]</p></blockquote>") {
+	if !strings.HasSuffix(formatted.HTML(), "<blockquote dir=\"auto\"><p>start</p><p>[…]</p></blockquote>") {
 		t.Errorf("html = %q", formatted.HTML())
 	}
 }
@@ -349,7 +349,7 @@ func TestReplyQuoteCutsALongOriginalOnACharacterBoundary(t *testing.T) {
 	if len(quoted) > mail.MaxReplyQuoteBytes || len(quoted) < mail.MaxReplyQuoteBytes-64 {
 		t.Errorf("plain quote is %d bytes, want just under %d", len(quoted), mail.MaxReplyQuoteBytes)
 	}
-	htmlQuote := formatted.HTML()[strings.Index(formatted.HTML(), "<blockquote>"):]
+	htmlQuote := formatted.HTML()[strings.Index(formatted.HTML(), "<blockquote dir=\"auto\">"):]
 	if len(htmlQuote) > mail.MaxReplyQuoteBytes || len(htmlQuote) < mail.MaxReplyQuoteBytes-64 {
 		t.Errorf("html quote is %d bytes, want just under %d", len(htmlQuote), mail.MaxReplyQuoteBytes)
 	}
@@ -377,7 +377,7 @@ func TestReplyQuoteFallsBackFromTooLargeHTMLToText(t *testing.T) {
 	body := compose(t, quote, htmlTyped(t, "<p>typed</p>", "typed"))
 
 	partsWithinLimit(t, body)
-	if !strings.HasSuffix(body.HTML(), "<blockquote>"+strings.Repeat("x", 100)+"</blockquote>") {
+	if !strings.HasSuffix(body.HTML(), "<blockquote dir=\"auto\">"+strings.Repeat("x", 100)+"</blockquote>") {
 		t.Errorf("html does not quote the text instead: …%q", body.HTML()[len(body.HTML())-40:])
 	}
 }
@@ -429,7 +429,7 @@ func TestReplyQuoteHTMLQuoteOverTheQuoteLimitFallsBackToText(t *testing.T) {
 
 	body := compose(t, quote, htmlTyped(t, "<p>typed</p>", "typed"))
 
-	if strings.Contains(body.HTML(), "<blockquote><p>") || !strings.HasSuffix(body.HTML(), "[…]</blockquote>") {
+	if strings.Contains(body.HTML(), "<blockquote dir=\"auto\"><p>") || !strings.HasSuffix(body.HTML(), "[…]</blockquote>") {
 		t.Errorf("html = …%q", body.HTML()[len(body.HTML())-40:])
 	}
 	if len(body.HTML()) > mail.MaxReplyQuoteBytes+4096 || len(body.PlainText()) > mail.MaxReplyQuoteBytes+4096 {
@@ -454,7 +454,7 @@ func TestReplyQuoteHTMLDropsControlCharacters(t *testing.T) {
 
 	body := compose(t, quote, htmlTyped(t, "<p>typed</p>", "typed"))
 
-	if !strings.HasSuffix(body.HTML(), "<blockquote><p>abcdef\tg\nh</p></blockquote>") {
+	if !strings.HasSuffix(body.HTML(), "<blockquote dir=\"auto\"><p>abcdef\tg\nh</p></blockquote>") {
 		t.Errorf("html = %q", body.HTML())
 	}
 }

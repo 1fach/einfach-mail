@@ -2,6 +2,7 @@ package mail_test
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -169,6 +170,24 @@ func TestSanitizedHTMLAboveLimitFallsBackToBoundedText(t *testing.T) {
 	}
 }
 
+func TestFallbackTextOfAHugeBodyListsItemsAndLaysOutTableRows(t *testing.T) {
+	t.Parallel()
+	// The quotes grow to five bytes each, so the sanitized body passes the render
+	// limit and the reader shows its start as text.
+	raw := `<ul><li>one</li><li>two<ul><li>in</li></ul></li></ul>` +
+		`<table><tr><th>Name</th><th>Amount</th></tr><tr><td>Ana</td><td>10</td></tr></table><p>` +
+		strings.Repeat(`"`, 2*1024*1024) + `</p>`
+	display := appmail.PrepareMessageBodyForDisplay(domainmail.NewMessageBody(domainmail.BodyTypeHTML, raw))
+	if display.Kind() != appmail.DisplayPlainTextFallback {
+		t.Fatalf("Kind() = %v, want PlainTextFallback", display.Kind())
+	}
+	fallback, _ := display.HTML()
+	const want = "<pre>- one\n- two\n  - in\n\nName | Amount\nAna | 10\n\n&#34;"
+	if !strings.HasPrefix(fallback.HTML(), want) {
+		t.Errorf("fallback = %.120q, want it to start with %q", fallback.HTML(), want)
+	}
+}
+
 func TestAllowedExternalMessageURLRevalidates(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -221,6 +240,10 @@ func FuzzSanitizerNeverEmitsActiveContent(f *testing.F) {
 		`<svg><script>x</script></svg>`,
 		`<<script>script>x<</script>/script>`,
 		`<a href="java&#x09;script:x">l</a>`,
+		`<table dir="rtl" onclick="x"><tr><td dir="auto" style="x">a</td></tr></table>`,
+		`<p dir="javascript:x">a</p><span dir="rtl">b</span><a dir="rtl" href="https://example.test">c</a>`,
+		`<div dir="rtl&#x22; onclick=&#x22;x">a</div>`,
+		`<ol start="3" reversed type="a"><li value="9" start="2">a</li></ol><ul start="1"><li>b</li></ul>`,
 	} {
 		f.Add(seed)
 	}
@@ -249,6 +272,18 @@ var inertTags = map[string]bool{
 	"tr": true, "u": true, "ul": true,
 }
 
+// directionTags are the block elements that may carry dir, and directionValues
+// the only values it may hold.
+var (
+	directionTags = map[string]bool{
+		"blockquote": true, "caption": true, "dd": true, "div": true, "dl": true, "dt": true,
+		"h1": true, "h2": true, "h3": true, "h4": true, "h5": true, "h6": true, "li": true,
+		"ol": true, "p": true, "pre": true, "table": true, "td": true, "th": true, "ul": true,
+	}
+	directionValues = map[string]bool{"ltr": true, "rtl": true, "auto": true}
+	listStartValue  = regexp.MustCompile(`^[0-9]{1,6}$`)
+)
+
 func assertOnlyAllowedMarkup(t *testing.T, fragment string) {
 	t.Helper()
 	tokenizer := html.NewTokenizer(strings.NewReader(fragment))
@@ -262,11 +297,15 @@ func assertOnlyAllowedMarkup(t *testing.T, fragment string) {
 				t.Fatalf("sanitized output contains <%s>", token.Data)
 			}
 			for _, attribute := range token.Attr {
-				if token.Data != "a" || attribute.Key != "href" {
-					t.Fatalf("sanitized output contains attribute %s on <%s>", attribute.Key, token.Data)
-				}
-				if _, allowed := appmail.AllowedExternalMessageURL(attribute.Val); !allowed {
-					t.Fatal("sanitized output contains a disallowed href")
+				switch {
+				case token.Data == "a" && attribute.Key == "href":
+					if _, allowed := appmail.AllowedExternalMessageURL(attribute.Val); !allowed {
+						t.Fatal("sanitized output contains a disallowed href")
+					}
+				case attribute.Key == "dir" && directionTags[token.Data] && directionValues[strings.ToLower(attribute.Val)]:
+				case attribute.Key == "start" && token.Data == "ol" && listStartValue.MatchString(attribute.Val):
+				default:
+					t.Fatalf("sanitized output contains attribute %s=%q on <%s>", attribute.Key, attribute.Val, token.Data)
 				}
 			}
 		}
