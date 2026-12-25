@@ -1,8 +1,11 @@
 package mail
 
 import (
+	"context"
 	"errors"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -10,11 +13,12 @@ import (
 
 	"einfach-mail/internal/application/applicationtest"
 	appmail "einfach-mail/internal/application/mail"
+	appshared "einfach-mail/internal/application/shared"
 	domainmail "einfach-mail/internal/domain/mail"
 	domainshared "einfach-mail/internal/domain/shared"
 )
 
-var replyQuoteLineTexts = []string{replyQuoteAddedText, replyQuoteShortenedText, replyQuoteUnreadableText}
+var replyQuoteLineTexts = []string{replyQuoteAddedText, replyQuoteShortenedText, replyQuoteUnreadableLine, replyQuoteUnreadableText}
 
 // timesShown counts the texts on screen that read exactly text.
 func timesShown(tt *ui.Tester, text string) int {
@@ -81,33 +85,77 @@ func TestAReplyOrReplyAllSaysWhatIsQuotedOfTheOriginal(t *testing.T) {
 	}
 }
 
-func TestAReplyWhoseOriginalCannotBeReadShowsTheNoticeOnceAndStillSends(t *testing.T) {
+// An original the cache cannot give shows as a quiet line in the held row. It is
+// no notice and no alert, nothing was sent yet, and Send is never blocked by it.
+func TestAnOriginalThatCannotBeReadAtOpenShowsAQuietLineAndMovesNothing(t *testing.T) {
 	for _, tc := range quotedActions {
 		t.Run(tc.action, func(t *testing.T) {
 			h := newQuoteHarness(t, "Hello first")
 			h.read(t, firstRow, "r1")
+			h.tt.UseScreenReader()
 			h.cache.Fail("ReadMessage", errors.New("cache unavailable"))
-			openComposer(t, h.mailTestHarness, h.tt, tc.action, tc.mode)
-			waitMailUntil(t, h.tt, func() bool { return h.view.composer.quoteRead && h.tt.HasText(replyQuoteUnreadableText) }, "the notice")
+			// Without a workflow nothing answers, so this frame is the state
+			// before the answer.
+			workflow := h.workflow
+			h.view.workflow = nil
+			h.view.commit(func() { openQuotedComposer(h.view, tc.mode) })
+			h.tt.Frame()
+			before := bodyBounds(t, h)
+
+			h.view.workflow = workflow
+			h.view.loadReplyQuoteStatus(h.view.composer)
+			waitMailUntil(t, h.tt, func() bool { return h.tt.HasText(replyQuoteUnreadableLine) }, "the quiet line")
 
 			if got := quoteLinesShown(h.tt); got != 1 {
-				t.Fatalf("%d lines about the original are shown, want 1; texts=%q", got, h.tt.Texts())
+				t.Errorf("%d lines about the original are shown, want 1; texts=%q", got, h.tt.Texts())
 			}
-			// The send decides: the cache is back, so the original is read and
-			// sent, and nothing of the earlier answer is left on screen.
-			h.cache.Fail("ReadMessage", nil)
-			h.view.composer.setBodyText("Body")
-			click(t, h.tt, sendLabel(tc.mode))
-			waitMailUntil(t, h.tt, func() bool { return h.tt.HasText("Message sent.") }, "the send")
-			if got := quoteLinesShown(h.tt); got != 0 {
-				t.Errorf("%d lines about the original after the send; texts=%q", got, h.tt.Texts())
+			if after := bodyBounds(t, h); after != before {
+				t.Errorf("the message field moved from %v to %v when the answer came", before, after)
+			}
+			if alerts := h.tt.Alerts(); len(alerts) != 0 {
+				t.Errorf("an unread original raised the alerts %q", alerts)
+			}
+			if _, notice := h.view.composerStatusNotice(h.view.composer); notice {
+				t.Error("an unread original shows a notice before anything was sent")
+			}
+			for _, text := range h.tt.Texts() {
+				if strings.Contains(text, nothingSentSentence) {
+					t.Errorf("%q says nothing was sent before a send", text)
+				}
 			}
 		})
 	}
 }
 
-func sendLabel(mode composerMode) string {
-	return "Send"
+func TestASendAfterAnUnreadOriginalStillWorksOrSaysItsOwnErrorOnce(t *testing.T) {
+	for _, tc := range quotedActions {
+		for _, recovered := range []bool{true, false} {
+			t.Run(tc.action+"/recovered="+strconv.FormatBool(recovered), func(t *testing.T) {
+				h := newQuoteHarness(t, "Hello first")
+				h.read(t, firstRow, "r1")
+				h.cache.Fail("ReadMessage", errors.New("cache unavailable"))
+				openComposer(t, h.mailTestHarness, h.tt, tc.action, tc.mode)
+				waitMailUntil(t, h.tt, func() bool { return h.tt.HasText(replyQuoteUnreadableLine) }, "the quiet line")
+				if recovered {
+					h.cache.Fail("ReadMessage", nil)
+				}
+				h.view.composer.setBodyText("Body")
+
+				click(t, h.tt, "Send")
+				if recovered {
+					waitMailUntil(t, h.tt, func() bool { return h.tt.HasText("Message sent.") }, "the send")
+					if got := quoteLinesShown(h.tt); got != 0 {
+						t.Errorf("%d lines about the original after the send; texts=%q", got, h.tt.Texts())
+					}
+					return
+				}
+				waitMailUntil(t, h.tt, func() bool { return h.tt.HasText(replyQuoteUnreadableText) }, "the error of the send")
+				if got := quoteLinesShown(h.tt); got != 1 || timesShown(h.tt, replyQuoteUnreadableText) != 1 {
+					t.Errorf("want the error of the send once and no line; texts=%q", h.tt.Texts())
+				}
+			})
+		}
+	}
 }
 
 // The line was read when the composer opened. A send that then cannot read the
@@ -123,7 +171,7 @@ func TestASendThatCannotReadTheOriginalAfterAGoodLineSaysSoOnce(t *testing.T) {
 			h.cache.Fail("ReadMessage", errors.New("cache unavailable"))
 			h.view.composer.setBodyText("Body")
 
-			click(t, h.tt, sendLabel(tc.mode))
+			click(t, h.tt, "Send")
 			waitMailUntil(t, h.tt, func() bool { return h.tt.HasText(replyQuoteUnreadableText) }, "the error of the send")
 
 			if got := timesShown(h.tt, replyQuoteUnreadableText); got != 1 {
@@ -188,13 +236,7 @@ func TestTheLineTakesItsPlaceBeforeTheAnswerAndMovesNothing(t *testing.T) {
 			// before the answer.
 			workflow := h.workflow
 			h.view.workflow = nil
-			h.view.commit(func() {
-				if tc.mode == composerReply {
-					h.view.openReplyComposer(h.view.mainReader)
-				} else {
-					h.view.openReplyAllComposer(h.view.mainReader)
-				}
-			})
+			h.view.commit(func() { openQuotedComposer(h.view, tc.mode) })
 			h.tt.Frame()
 			before := bodyBounds(t, h)
 			if h.view.composer.quoteRead || !h.view.composer.replyQuoteRowShown() {
@@ -212,6 +254,14 @@ func TestTheLineTakesItsPlaceBeforeTheAnswerAndMovesNothing(t *testing.T) {
 	}
 }
 
+func openQuotedComposer(v *View, mode composerMode) {
+	if mode == composerReply {
+		v.openReplyComposer(v.mainReader)
+		return
+	}
+	v.openReplyAllComposer(v.mainReader)
+}
+
 func bodyBounds(t *testing.T, h *popoutHarness) ui.Rect {
 	t.Helper()
 	label := plainBodyLabelOf(h.view.composer.mode)
@@ -222,37 +272,51 @@ func bodyBounds(t *testing.T, h *popoutHarness) ui.Rect {
 	return field.Bounds
 }
 
-// An answer for a composer that is gone, or that belongs to another message,
-// changes nothing.
-func TestALateAnswerForAnotherComposerIsDropped(t *testing.T) {
+// countingCache counts the reads of one message, to see whether a read started.
+type countingCache struct {
+	*applicationtest.MailCache
+	reads atomic.Int32
+}
+
+func (c *countingCache) ReadMessage(ctx context.Context, folder domainmail.FolderReference, id domainshared.MessageID) (appmail.CachedMessage, bool, error) {
+	c.reads.Add(1)
+	return c.MailCache.ReadMessage(ctx, folder, id)
+}
+
+// An answer for a composer that closed before it came changes nothing, and a
+// composer that is already gone starts no read.
+func TestALateAnswerForAClosedComposerIsDroppedAndAGoneComposerReadsNothing(t *testing.T) {
 	h := newQuoteHarness(t, longOriginal)
+	counting := &countingCache{MailCache: h.cache}
+	h.view.workflow = appmail.NewMailWorkflow(h.accountID, h.provider, counting, appshared.NewReservationRegistry(), appshared.NewAccountRecovery())
 	h.read(t, firstRow, "r1")
 	openComposer(t, h.mailTestHarness, h.tt, "Reply", composerReply)
 	cs := h.view.composer
 	waitMailUntil(t, h.tt, func() bool { return cs.quoteRead }, "the answer")
+	queued := func() bool { h.view.mu.Lock(); defer h.view.mu.Unlock(); return len(h.view.results) > 0 }
 
-	stale := newComposerState(composerReply, cs.session+1)
-	stale.source = cs.source
-	h.view.loadReplyQuoteStatus(stale)
-	// The answer is queued, and no frame has taken it yet.
-	waitFor(t, func() bool { h.view.mu.Lock(); defer h.view.mu.Unlock(); return len(h.view.results) > 0 }, "the queued answer")
-	h.tt.Frame()
-
-	if stale.quoteRead {
-		t.Error("the answer reached a composer that is not open")
-	}
-	if h.view.composer != cs || cs.quote != appmail.ReplyQuoteShortened || timesShown(h.tt, replyQuoteShortenedText) != 1 {
-		t.Errorf("the open composer changed; texts=%q", h.tt.Texts())
-	}
-
-	// The composer closes before its answer comes.
+	// The composer closes before its answer comes: the cache says unreadable,
+	// and the closed composer keeps what it had.
 	h.cache.Fail("ReadMessage", errors.New("cache unavailable"))
 	h.view.loadReplyQuoteStatus(cs)
-	waitFor(t, func() bool { h.view.mu.Lock(); defer h.view.mu.Unlock(); return len(h.view.results) > 0 }, "the queued answer")
+	waitFor(t, queued, "the queued answer")
 	h.view.commit(h.view.dropComposer)
 	h.tt.Frame()
-	if h.view.composer != nil || cs.quote == appmail.ReplyQuoteUnreadable {
+	if h.view.composer != nil || cs.quote != appmail.ReplyQuoteShortened {
 		t.Errorf("an answer reached a composer that was closed: quote=%v", cs.quote)
+	}
+
+	// Asking for a composer that is gone starts no read.
+	h.cache.Fail("ReadMessage", nil)
+	before := counting.reads.Load()
+	h.view.loadReplyQuoteStatus(cs)
+	h.view.openReplyComposer(h.view.mainReader)
+	waitMailUntil(t, h.tt, func() bool { return h.view.composer != nil && h.view.composer.quoteRead }, "the new answer")
+	if reads := counting.reads.Load() - before; reads != 1 {
+		t.Errorf("%d reads started, want only the one of the open composer", reads)
+	}
+	if h.view.composer == cs || cs.quote != appmail.ReplyQuoteShortened || timesShown(h.tt, replyQuoteShortenedText) != 1 {
+		t.Errorf("the new composer or the old one changed; texts=%q", h.tt.Texts())
 	}
 }
 

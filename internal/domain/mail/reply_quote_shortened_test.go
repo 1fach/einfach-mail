@@ -15,6 +15,9 @@ func TestReplyQuoteShortenedFollowsTheCutOfTheSentBody(t *testing.T) {
 	// Escaping grows each "&" to five bytes in the HTML part, so this fits the
 	// plain part and is cut in the HTML one.
 	denseText := strings.Repeat("&", mail.MaxReplyQuoteBytes-kilobyte)
+	// Each line costs "> a\n" in the plain part and "a\n" in a pre block, so the
+	// HTML part fits where the plain part is cut.
+	shortLines := strings.Repeat("a\n", mail.MaxReplyQuoteBytes/3)
 	for _, tc := range []struct {
 		name  string
 		quote mail.ReplyQuote
@@ -26,6 +29,8 @@ func TestReplyQuoteShortenedFollowsTheCutOfTheSentBody(t *testing.T) {
 		{"cut by the application", syntheticQuote(t, "short", "").WithCutOriginal(), true},
 		{"text over the budget", syntheticQuote(t, longLines, ""), true},
 		{"text that only the html part cuts", syntheticQuote(t, denseText, ""), true},
+		{"markup that only the plain part cuts", syntheticQuote(t, shortLines, "<pre>"+shortLines+"</pre>"), true},
+		{"markup that fits both parts", syntheticQuote(t, shortLines[:len(shortLines)/4], "<pre>"+shortLines[:len(shortLines)/4]+"</pre>"), false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

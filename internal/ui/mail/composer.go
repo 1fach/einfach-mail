@@ -469,7 +469,7 @@ func (v *View) buildComposerPane(compact bool) {
 						})
 						v.buildComposerFormFields(cs)
 						v.buildReplyQuoteLine(cs)
-						ui.Column().Style(s.Padding(0, theme.SpaceXL, theme.SpaceS)).Children(func() { v.buildForwardNote(cs) })
+						v.buildForwardNote(cs)
 					})
 				})
 				status := func() (components.InfoBarSpec, bool) { return v.composerStatusNotice(cs) }
@@ -618,7 +618,7 @@ func (v *View) buildReplyAllRecipients(cs *composerState) {
 			case recipientsLoading:
 				ui.Text("Loading recipients…").Style(mutedCaption)
 			case recipientsFailed:
-				ui.Text("Recipients could not be loaded. Nothing was sent.").Style(danger)
+				ui.Text("Recipients could not be loaded.").Style(danger)
 			case recipientsEmpty:
 				ui.Text("Reply all has no recipients other than this account. Nothing can be sent.").Style(danger)
 			case recipientsReady:
@@ -686,7 +686,7 @@ func composerBodyLabels(mode composerMode) (label, placeholder string) {
 	case composerReply:
 		return "Reply message", "Write a reply"
 	case composerReplyAll:
-		return "Reply to all message", "Write a reply to all"
+		return "Reply all message", "Write a reply to all"
 	case composerForward:
 		return "Forward note", "Add a note"
 	default:
@@ -715,8 +715,10 @@ func (v *View) buildForwardNote(cs *composerState) {
 		}
 		cancel = c.After(forwardNoteDelay, func() { shown.Set(formatted()) })
 	})
-	ui.Show(shown.Get, func() {
-		ui.Text("The forwarded message is added as plain text.").Style(mutedCaption)
+	ui.Column().Style(s.Padding(0, theme.SpaceXL, theme.SpaceS)).Children(func() {
+		ui.Show(shown.Get, func() {
+			ui.Text("The forwarded message is added as plain text.").Style(mutedCaption)
+		})
 	})
 }
 
@@ -758,9 +760,6 @@ func (v *View) composerStatusDetails(cs *composerState) (msg string, tone theme.
 	}
 	switch cs.status {
 	case composerEditing:
-		if cs.quotesOriginal() && cs.quoteRead && cs.quote == appmail.ReplyQuoteUnreadable {
-			return replyQuoteUnreadableText, theme.ToneError, true, ""
-		}
 		return "", theme.ToneInfo, false, ""
 	case composerInvalidDraft:
 		return cs.validationErr, theme.ToneError, true, ""

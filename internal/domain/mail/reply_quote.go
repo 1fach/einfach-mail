@@ -113,6 +113,25 @@ func (q ReplyQuote) Compose(typed OutgoingBody) (OutgoingBody, error) {
 	return NewHTMLOutgoingBody(markup, plain)
 }
 
+// Shortened says whether a reply that quotes q ends the quote with the cut
+// marker, however little the person types. It is true for an original the
+// application already cut, and for one that does not fit the quote's budget in
+// the plain part or in the HTML part. A reply with a long typed part may be cut
+// when this is false, because the typed text takes some of the budget.
+//
+// Both parts count. The HTML part is the tighter one for a text with few line
+// starts, because its blockquote and its escapes take room. The plain part is
+// the tighter one for formatted markup that holds many short lines, because each
+// line gets a "> " there.
+func (q ReplyQuote) Shortened() bool {
+	_, plainCut, err := q.composePlain("")
+	if err != nil {
+		return false
+	}
+	_, htmlCut, err := q.composeHTML("")
+	return plainCut || (err == nil && htmlCut)
+}
+
 // composePlain and composeHTML also say whether the quote ends with the cut
 // marker.
 func (q ReplyQuote) composePlain(typed string) (string, bool, error) {

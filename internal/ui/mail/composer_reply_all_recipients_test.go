@@ -96,7 +96,7 @@ func TestReplyAllSendStaysDisabledUntilRecipientsAreKnown(t *testing.T) {
 		}, "Reply all has no recipients other than this account. Nothing can be sent."},
 		{"recipients could not be loaded", func(t *testing.T) (domainmail.ReplyContext, error) {
 			return domainmail.ReplyContext{}, appmail.ErrSendOutcomeUnknown
-		}, "Recipients could not be loaded. Nothing was sent."},
+		}, "Recipients could not be loaded."},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
