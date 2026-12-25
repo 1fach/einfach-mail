@@ -313,7 +313,7 @@ func (v *View) buildCategoryPickerModal(pane *readerPane) {
 	picker := &v.categoryPicker
 	closePicker := func() { picker.open = false }
 	v.dialog("mail-category-picker-modal", func() bool { return picker.open && v.dialogPane == pane }, closePicker, func() {
-		dialogHeading("Categories")
+		components.DialogHeading("Categories")
 		// A denied catalog is why the list is short or empty, so say it here
 		// rather than claim the mailbox has no categories.
 		denied := func() (components.InfoBarSpec, bool) {
@@ -332,16 +332,16 @@ func (v *View) buildCategoryPickerModal(pane *readerPane) {
 		if len(picker.choices) > 0 {
 			v.buildCategoryChoices(picker)
 		}
-		dialogButtons(func() {
-			ui.Button("Clear all").Key("mail-category-picker-clear").
+		components.DialogButtons(func() {
+			components.DialogCancelButton("Clear all").Key("mail-category-picker-clear").
 				Disabled(live(v, func() bool { return len(picker.selected()) == 0 })).
 				OnClick(v.act(func() {
 					for i := range picker.choices {
 						picker.choices[i].checked = false
 					}
 				}))
-			ui.Button("Cancel").Key("mail-category-picker-cancel").OnClick(v.act(closePicker))
-			ui.PrimaryButton("Apply").Key("mail-category-picker-apply").
+			components.DialogCancelButton("Cancel").Key("mail-category-picker-cancel").OnClick(v.act(closePicker))
+			components.DialogPrimaryButton("Apply").Key("mail-category-picker-apply").
 				Disabled(live(v, func() bool { return !picker.changed() })).
 				OnClick(v.act(func() {
 					if !picker.changed() {

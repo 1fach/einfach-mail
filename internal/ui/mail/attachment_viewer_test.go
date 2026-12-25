@@ -893,3 +893,57 @@ func TestViewerCsvHeaderNamesEachColumnAndNumbersAreNarrowerThanText(t *testing.
 		}
 	}
 }
+
+func TestViewerSourceKeepsEveryLineNumberQuietAndSpacesTheTextFromTheGutter(t *testing.T) {
+	for name, dark := range map[string]bool{"light": false, "dark": true} {
+		t.Run(name, func(t *testing.T) {
+			h, tt, _ := viewerHarness(t, viewerFile{"service.yaml", "text/yaml", []byte("name: ledger\nreplicas: 3\nports:\n  - 8080\n")})
+			tt.SetDark(dark)
+			openViewerOn(t, tt, "service.yaml")
+			waitViewerPhase(t, h, tt, viewerReady)
+			card, ok := tt.AccessNamed("Attachment source")
+			if !ok {
+				t.Fatalf("no source card; texts %q", tt.Texts())
+			}
+			img := tt.Image()
+			x0, y0 := int(card.Bounds.X), int(card.Bounds.Y)
+			bg := img.RGBAAt(x0+5, y0+5)
+			// ink is how far a pixel is from the card, so that the numbers compare in either theme.
+			ink := func(x, y int) int {
+				c := img.RGBAAt(x, y)
+				d := func(a, b uint8) int { return max(int(a)-int(b), int(b)-int(a)) }
+				return d(c.R, bg.R) + d(c.G, bg.G) + d(c.B, bg.B)
+			}
+			rowInk := func(y1, y2 int) (best int) {
+				for y := y1; y < y2; y++ {
+					for x := x0 + 10; x < x0+50; x++ {
+						best = max(best, ink(x, y))
+					}
+				}
+				return best
+			}
+			line1, line2 := rowInk(y0+2, y0+22), rowInk(y0+23, y0+42)
+			if line1 == 0 || line2 == 0 || max(line1-line2, line2-line1) > 12 {
+				t.Errorf("line number ink %d on the first line and %d on the second, want the same", line1, line2)
+			}
+			// The gutter's hairline is the first column past the numbers that differs from the card.
+			rule := 0
+			for x := x0 + 50; x < x0+120; x++ {
+				if ink(x, y0+300) > 0 {
+					rule = x
+					break
+				}
+			}
+			text := 0
+			for x := rule + 2; x < rule+80; x++ {
+				if ink(x, y0+12) > 0 || ink(x, y0+13) > 0 || ink(x, y0+14) > 0 {
+					text = x
+					break
+				}
+			}
+			if rule == 0 || text-rule < 16 {
+				t.Errorf("the text starts %d px past the gutter rule at x %d, want at least 16", text-rule, rule)
+			}
+		})
+	}
+}

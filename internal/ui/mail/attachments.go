@@ -224,17 +224,17 @@ func (v *View) confirmOpenSavedAttachment(pane *readerPane) {
 }
 
 func (v *View) buildOpenAttachmentConfirmDialog(pane *readerPane) {
-	v.alert(
-		func() bool { return pane.confirmOpenAttach },
-		func() { pane.confirmOpenAttach, pane.confirmOpenAttachPath = false, "" },
-		components.Fixed("Open saved attachment?"),
-		components.Fixed("Only open attachments from senders you trust. Opening a saved file launches an external application."),
-		ui.AlertButton{Label: "Cancel"},
-		ui.AlertButton{Label: "Open", OnClick: v.actIn(pane, func() {
+	v.confirm(confirmSpec{
+		open:      func() bool { return pane.confirmOpenAttach },
+		dismissed: func() { pane.confirmOpenAttach, pane.confirmOpenAttachPath = false, "" },
+		title:     components.Fixed("Open saved attachment?"),
+		message:   components.Fixed("Only open attachments from senders you trust. Opening a saved file launches an external application."),
+		cancel:    "Cancel",
+		action: confirmAction{label: "Open", onClick: v.actIn(pane, func() {
 			pane.confirmOpenAttach = false
 			v.confirmOpenSavedAttachment(pane)
 		})},
-	)
+	})
 }
 
 func (v *View) attachmentsStripVisible(pane *readerPane) bool {

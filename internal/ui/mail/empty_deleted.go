@@ -85,21 +85,22 @@ func messageCount(n int) string {
 	return fmt.Sprintf("%d messages", n)
 }
 
-// buildEmptyDeletedDialog relies on MyGo focusing the last button that is not
-// destructive, so Enter and Escape both keep the messages.
+// buildEmptyDeletedDialog starts on Cancel, so Enter and Escape both keep the
+// messages.
 func (v *View) buildEmptyDeletedDialog() {
-	v.alert(
-		func() bool { return v.emptyDeleted.confirmOpen },
-		func() { v.emptyDeleted.confirmOpen = false },
-		components.Fixed(emptyDeletedTitle), v.emptyDeletedConfirmText,
-		ui.AlertButton{Label: "Cancel"},
-		ui.AlertButton{Label: emptyDeletedConfirmLabel, Destructive: true, OnClick: v.act(func() {
+	v.confirm(confirmSpec{
+		open:      func() bool { return v.emptyDeleted.confirmOpen },
+		dismissed: func() { v.emptyDeleted.confirmOpen = false },
+		title:     components.Fixed(emptyDeletedTitle),
+		message:   v.emptyDeletedConfirmText,
+		cancel:    "Cancel",
+		action: confirmAction{label: emptyDeletedConfirmLabel, destructive: true, onClick: v.act(func() {
 			v.emptyDeleted.confirmOpen = false
 			if v.selectedFolder != nil {
 				v.startEmptyDeleted(*v.selectedFolder)
 			}
 		})},
-	)
+	})
 }
 
 func (v *View) startEmptyDeleted(folder domainmail.FolderReference) {
