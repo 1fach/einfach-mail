@@ -17,8 +17,8 @@ const (
 // list or a quote has block above and below it and item between its items. The
 // editor's theme already puts body between two body paragraphs, and a quote
 // counts as one of them. The answer for the whole text is made once for each
-// text, as the editor asks for each paragraph in view, and kept through a
-// letter typed or deleted, which cannot change it.
+// text, as the editor asks for each paragraph in view, and made again for the
+// next text, so that it never outlives a change of any paragraph's style.
 type blockSpace struct {
 	doc         *richtext.Document
 	block, item float32
@@ -37,30 +37,13 @@ func newBlockSpace(doc *richtext.Document, scale, body float32) *blockSpace {
 // Above is the room to add above paragraph p.
 func (s *blockSpace) Above(p int) float32 {
 	text := ui.Untrack(s.doc.Text)
-	switch {
-	case s.above != nil && text.Same(s.text):
-	case s.above != nil && oneLetterEdit(s.text, text, ui.Untrack(s.caret)):
-		s.text = text
-	default:
+	if s.above == nil || !text.Same(s.text) {
 		s.measure(text)
 	}
-	if p < 0 || p >= len(s.above) {
+	if p >= len(s.above) {
 		return 0
 	}
 	return s.above[p]
-}
-
-func (s *blockSpace) caret() int {
-	_, caret := s.doc.Selection()
-	return caret
-}
-
-// oneLetterEdit is true when text is old with one letter more or less in a
-// paragraph that keeps its style.
-func oneLetterEdit(old, text richtext.Text, caret int) bool {
-	step := text.Len() - old.Len()
-	return (step == 1 || step == -1) && text.ParagraphCount() == old.ParagraphCount() &&
-		text.ParagraphStyleAt(caret) == old.ParagraphStyleAt(caret)
 }
 
 func (s *blockSpace) measure(text richtext.Text) {
@@ -68,16 +51,22 @@ func (s *blockSpace) measure(text richtext.Text) {
 	s.text = text
 	s.above = make([]float32, 0, text.ParagraphCount())
 	var prev richtext.ParagraphStyle
-	// The styles are read in place, which costs a fifth of what reading the
-	// paragraphs with their runs does. The text comes back as it was.
-	text.FormatParagraphs(0, text.Len(), func(style *richtext.ParagraphStyle) {
+	add := func(style richtext.ParagraphStyle) {
 		above := float32(0)
 		if len(s.above) > 0 {
-			above = s.between(prev, *style)
+			above = s.between(prev, style)
 		}
 		s.above = append(s.above, above)
-		prev = *style
-	})
+		prev = style
+	}
+	// The styles are read in place, which costs a fifth of what reading the
+	// paragraphs with their runs does. The text comes back as it was.
+	text.FormatParagraphs(0, text.Len(), func(style *richtext.ParagraphStyle) { add(*style) })
+	// A last paragraph with no letters starts where the text ends, and the
+	// pass leaves it out.
+	if len(s.above) < text.ParagraphCount() {
+		add(text.ParagraphStyleAt(text.Len()))
+	}
 }
 
 // between is the room to add between two paragraphs, over what the theme has.

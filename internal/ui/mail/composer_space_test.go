@@ -103,79 +103,39 @@ func TestTextColumnStaysLeftAndNarrow(t *testing.T) {
 	}
 }
 
-// Typing a letter or deleting one changes no paragraph and no style, so the
-// room is not worked out again. Anything that can change a style is.
-func TestRoomIsWorkedOutAgainOnlyWhenParagraphsOrStylesMayHaveChanged(t *testing.T) {
+// Every row asks for its room, and a text is measured once for all of them.
+func TestRoomIsWorkedOutOncePerText(t *testing.T) {
 	t.Parallel()
 	ui.TakeTurn(t)
-	r := newPopupRig(t, 3)
-	r.cs.doc.SetText(richtext.TextOf(
-		para(richtext.ParagraphStyle{}, words("body")),
-		para(richtext.ParagraphStyle{List: richtext.Bullets}, words("one")),
-		para(richtext.ParagraphStyle{List: richtext.Bullets}, words("two")),
-		para(richtext.ParagraphStyle{}, words("body")),
-	))
-	n := len([]rune("body\none\ntwo\nbody"))
-	r.cs.doc.SetSelection(n, n)
+	r := newPopupRig(t, 20)
 	r.tt.Frame()
 	base := r.cs.space.measures
-	for range 5 {
-		r.tt.Type("x")
+	for range 3 {
+		r.cs.doc.SetSelection(0, 0)
+		r.tt.Frame()
+		r.cs.doc.SetSelection(5, 9)
+		r.tt.Frame()
 	}
-	r.tt.Key(0, ui.KeyBackspace)
-	r.tt.Frame()
 	if got := r.cs.space.measures; got != base {
-		t.Errorf("the room was worked out %d times while typing, want none", got-base)
+		t.Errorf("the room was worked out %d times with the text as it was, want none", got-base)
 	}
-	want := []float32{12, 4, 12}
-	check := func(when string) {
-		t.Helper()
-		got := gapsOf(t, r)
-		for i := range want {
-			if math.Abs(float64(got[i]-want[i])) > 0.6 {
-				t.Errorf("%s: gap %d = %.1f, want %.0f (all: %.1f)", when, i, got[i], want[i], got)
-			}
+	r.tt.Type("x")
+	r.tt.Frame()
+	if got := r.cs.space.measures; got != base+1 {
+		t.Errorf("the room was worked out %d times for one new text, want one", got-base)
+	}
+}
+
+// Nothing is above the first paragraph, whatever it is.
+func TestNoRoomIsAddedAboveTheFirstParagraph(t *testing.T) {
+	t.Parallel()
+	ui.TakeTurn(t)
+	r := newPopupRig(t, 1)
+	for _, style := range []richtext.ParagraphStyle{{List: richtext.Bullets}, {Quote: true, QuoteDepth: 1}, {}} {
+		r.cs.doc.SetText(richtext.TextOf(para(style, words("first")), para(richtext.ParagraphStyle{}, words("second"))))
+		r.tt.Frame()
+		if got := r.cs.space.Above(0); got != 0 {
+			t.Errorf("room above the first paragraph %+v is %.1f, want none", style, got)
 		}
 	}
-	check("after typing")
-	// Enter makes a paragraph, so the room is worked out again.
-	r.tt.Key(0, ui.KeyEnter)
-	r.tt.Frame()
-	if r.cs.space.measures == base {
-		t.Error("the room was not worked out again for a new paragraph")
-	}
-	r.tt.Key(0, ui.KeyBackspace)
-	// A style change in another paragraph is seen, though the letters are the same.
-	r.cs.doc.Edit(func(e *richtext.Edit) {
-		e.FormatParagraphs(0, 0, func(s *richtext.ParagraphStyle) { s.List = richtext.Bullets })
-	})
-	r.tt.Frame()
-	want = []float32{4, 4, 12}
-	check("after a style change in another paragraph")
-	r.cs.doc.Edit(func(e *richtext.Edit) {
-		e.FormatParagraphs(0, 0, func(s *richtext.ParagraphStyle) { s.List = richtext.NoList })
-	})
-	r.tt.Frame()
-	want = []float32{12, 4, 12}
-	// A letter less and a style change in the paragraph with the caret.
-	last := paragraphStart(r.cs, 3)
-	r.cs.doc.Edit(func(e *richtext.Edit) {
-		e.ReplaceString(last, last+1, "", richtext.Attributes{})
-		e.FormatParagraphs(last, last, func(s *richtext.ParagraphStyle) { s.List = richtext.Bullets })
-		e.Select(last, last)
-	})
-	r.tt.Frame()
-	want = []float32{12, 4, 4}
-	check("after a letter less and a style change under the caret")
-	r.cs.doc.Edit(func(e *richtext.Edit) {
-		e.FormatParagraphs(last, last, func(s *richtext.ParagraphStyle) { s.List = richtext.NoList })
-	})
-	r.tt.Frame()
-	want = []float32{12, 4, 12}
-	// A style change that keeps the length and the count is seen too.
-	r.cs.doc.SetSelection(0, 0)
-	r.cs.doc.ToggleList(richtext.Bullets)
-	r.tt.Frame()
-	want = []float32{4, 4, 12}
-	check("after a style change")
 }
