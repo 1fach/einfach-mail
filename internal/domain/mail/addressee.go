@@ -1,6 +1,7 @@
 package mail
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -12,6 +13,10 @@ import (
 // MaxListedRecipients is the most To, Cc and Bcc entries together that a
 // message keeps. It is the most an Exchange Online mailbox can send.
 const MaxListedRecipients = 1000
+
+// ErrInvalidMessageRecipients means RestoreMessageRecipients dropped an entry,
+// found more than the cap, or was given a negative unlisted count.
+var ErrInvalidMessageRecipients = errors.New("recipients are not a valid stored list")
 
 const (
 	redactedRecipientEntry    = "RecipientEntry(" + shared.Redacted + ")"
@@ -130,6 +135,22 @@ func NewMessageRecipients(to, cc, bcc []RecipientEntry) MessageRecipients {
 		}
 	}
 	return recipients
+}
+
+// RestoreMessageRecipients rebuilds recipients a cache stored. It runs the
+// entries through NewMessageRecipients, so names are sanitized and addresses
+// parsed again, and it fails with ErrInvalidMessageRecipients when any entry
+// would be dropped or counted as unlisted, which includes going over the cap,
+// or when unlisted is negative. It does not check that the result equals the
+// entries it was given. A caller that needs the exact stored text, as the
+// cache does, compares the re-encoded result itself.
+func RestoreMessageRecipients(to, cc, bcc []RecipientEntry, unlisted int) (MessageRecipients, error) {
+	recipients := NewMessageRecipients(to, cc, bcc)
+	if unlisted < 0 || recipients.unlisted != 0 {
+		return MessageRecipients{}, ErrInvalidMessageRecipients
+	}
+	recipients.unlisted = unlisted
+	return recipients, nil
 }
 
 func (r MessageRecipients) To() []Addressee { return slices.Clone(r.to) }

@@ -74,7 +74,7 @@ var (
 	)
 
 	readMessageWithBodySQL = fmt.Sprintf(
-		`SELECT message_id, %s, body_type, body_content
+		`SELECT message_id, %s, body_type, body_content, recipients_json
 		 FROM mail_messages
 		 WHERE account_id = ?1 AND folder_id = ?2 AND message_id = ?3`,
 		allMessageColumns,
@@ -82,15 +82,16 @@ var (
 
 	copyOrMergeCachedMessageSQL = fmt.Sprintf(
 		`INSERT INTO mail_messages (
-			account_id, folder_id, message_id, %s, body_type, body_content
+			account_id, folder_id, message_id, %s, body_type, body_content, recipients_json
 		)
-		SELECT account_id, ?4, ?5, %s, body_type, body_content
+		SELECT account_id, ?4, ?5, %s, body_type, body_content, recipients_json
 		FROM mail_messages
 		WHERE account_id = ?1 AND folder_id = ?2 AND message_id = ?3
 		ON CONFLICT (account_id, folder_id, message_id) DO UPDATE SET
 			%s,
 			body_type = COALESCE(mail_messages.body_type, excluded.body_type),
-			body_content = COALESCE(mail_messages.body_content, excluded.body_content)`,
+			body_content = COALESCE(mail_messages.body_content, excluded.body_content),
+			recipients_json = COALESCE(mail_messages.recipients_json, excluded.recipients_json)`,
 		allMessageColumns,
 		allMessageColumns,
 		nullableMessageColumnsSQL(func(name string) string {
@@ -140,7 +141,10 @@ func (c *Cache) ListMessages(ctx context.Context, folder domainmail.FolderRefere
 	return messages, nil
 }
 
-// ReadMessage returns a cached message and its raw body, if stored.
+// ReadMessage returns a cached message and its raw body with its recipients, if
+// stored. A body whose recipients do not decode is returned as no content, as if
+// the message was never opened, and the read writes nothing. A message row or a
+// body type that does not decode fails with appshared.ErrCacheInvalidData.
 func (c *Cache) ReadMessage(
 	ctx context.Context,
 	folder domainmail.FolderReference,
@@ -161,7 +165,7 @@ func (c *Cache) ReadMessage(
 		folder.FolderID().Value(),
 		messageID.Value(),
 	)
-	raw, bodyType, bodyContent, err := scanRawMessageWithBody(row)
+	raw, stored, err := scanRawMessageWithContent(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return appmail.CachedMessage{}, false, nil
 	}
@@ -172,11 +176,11 @@ func (c *Cache) ReadMessage(
 	if err != nil {
 		return appmail.CachedMessage{}, false, err
 	}
-	body, err := decodeMessageBody(bodyType, bodyContent)
+	content, err := decodeMessageContent(stored)
 	if err != nil {
 		return appmail.CachedMessage{}, false, err
 	}
-	return appmail.CachedMessage{Message: msg, Body: body}, true, nil
+	return appmail.CachedMessage{Message: msg, Content: content}, true, nil
 }
 
 func (c *Cache) MessageReadState(
@@ -526,19 +530,26 @@ func (c *Cache) CopyCachedMessage(
 	})
 }
 
-// StoreMessageBody stores a raw message body while the message remains cached.
-func (c *Cache) StoreMessageBody(
+// StoreMessageContent stores a raw message body and its recipients in one
+// statement while the message remains cached, so one is never stored without
+// the other.
+func (c *Cache) StoreMessageContent(
 	ctx context.Context,
 	folder domainmail.FolderReference,
 	messageID domainshared.MessageID,
-	body domainmail.MessageBody,
+	content domainmail.MessageContent,
 ) error {
 	if err := c.checkFolder(folder); err != nil {
 		return err
 	}
+	body := content.Body()
 	bodyType, ok := bodyTypeName(body.ContentType())
 	if !ok {
 		return appshared.ErrCacheInvalidData
+	}
+	recipients, err := marshalRecipients(content.Recipients())
+	if err != nil {
+		return err
 	}
 	db, err := c.db()
 	if err != nil {
@@ -548,20 +559,21 @@ func (c *Cache) StoreMessageBody(
 	res, err := db.ExecContext(
 		ctx,
 		`UPDATE mail_messages
-		 SET body_type = ?4, body_content = ?5
+		 SET body_type = ?4, body_content = ?5, recipients_json = ?6
 		 WHERE account_id = ?1 AND folder_id = ?2 AND message_id = ?3`,
 		folder.AccountID().Value(),
 		folder.FolderID().Value(),
 		messageID.Value(),
 		bodyType,
 		body.Content(),
+		recipients,
 	)
 	if err != nil {
-		return mapStorageError("store message body", err)
+		return mapStorageError("store message content", err)
 	}
 	affected, err := res.RowsAffected()
 	if err != nil {
-		return mapStorageError("inspect stored body rows", err)
+		return mapStorageError("inspect stored content rows", err)
 	}
 	if affected == 0 {
 		return appmail.ErrMessageNotCached
@@ -673,10 +685,15 @@ func scanRawMessage(scanner rowScanner) (rawMessage, error) {
 	return raw, nil
 }
 
-func scanRawMessageWithBody(row *sql.Row) (rawMessage, sql.NullString, sql.NullString, error) {
+// storedContent holds the three columns that keep a message's body and
+// recipients together.
+type storedContent struct {
+	bodyType, bodyContent, recipientsJSON sql.NullString
+}
+
+func scanRawMessageWithContent(row *sql.Row) (rawMessage, storedContent, error) {
 	var raw rawMessage
-	var bodyType sql.NullString
-	var bodyContent sql.NullString
+	var stored storedContent
 	err := row.Scan(
 		&raw.messageID,
 		&raw.subject,
@@ -694,13 +711,14 @@ func scanRawMessageWithBody(row *sql.Row) (rawMessage, sql.NullString, sql.NullS
 		&raw.inferenceClassification,
 		&raw.categoriesJSON,
 		&raw.isDraft,
-		&bodyType,
-		&bodyContent,
+		&stored.bodyType,
+		&stored.bodyContent,
+		&stored.recipientsJSON,
 	)
 	if err != nil {
-		return rawMessage{}, sql.NullString{}, sql.NullString{}, err
+		return rawMessage{}, storedContent{}, err
 	}
-	return raw, bodyType, bodyContent, nil
+	return raw, stored, nil
 }
 
 func decodeMessage(folder domainmail.FolderReference, raw rawMessage) (domainmail.Message, error) {

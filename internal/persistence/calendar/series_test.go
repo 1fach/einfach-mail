@@ -519,6 +519,7 @@ func TestSeriesCacheUpgradedFromBeforeExceptionLinksDropsGhostExceptions(t *test
 		`ALTER TABLE mail_messages DROP COLUMN importance`,
 		`DROP TABLE mail_contacts`,
 		`DROP TABLE mail_master_categories`,
+		`ALTER TABLE mail_messages DROP COLUMN recipients_json`,
 		`DROP TABLE mail_pending_draft_creation`,
 		`ALTER TABLE mail_messages DROP COLUMN is_draft`,
 		`ALTER TABLE mail_messages DROP COLUMN categories_json`,

@@ -16,7 +16,7 @@ func TestRemoveCachedFolderMessagesDeletesEveryRowBodyAndTheMarkerTogether(t *te
 	id := applicationtest.MessageID("m1")
 	folder := seedFolderWithMessage(t, env, "deleted", id, true)
 	other := applicationtest.FolderRef(env.accountID, "dest")
-	if err := env.cache.StoreMessageBody(ctx, folder, id, domainmail.NewMessageBody(domainmail.BodyTypeText, "synthetic body")); err != nil {
+	if err := env.cache.StoreMessageContent(ctx, folder, id, contentOf(domainmail.NewMessageBody(domainmail.BodyTypeText, "synthetic body"))); err != nil {
 		t.Fatal(err)
 	}
 	if err := env.cache.RequireFolderWriteSync(ctx, folder); err != nil {

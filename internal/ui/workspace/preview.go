@@ -546,7 +546,7 @@ type previewSessionCache struct {
 	folders    []domainmail.Folder
 	syncStates map[domainmail.FolderReference]appmail.SyncState
 	messages   map[domainmail.FolderReference][]domainmail.Message
-	bodies     map[domainshared.MessageID]domainmail.MessageBody
+	contents   map[domainshared.MessageID]domainmail.MessageContent
 	signature  domainmail.Signature
 	categories []domainmail.MasterCategory
 	contacts   []domainmail.Contact
@@ -594,6 +594,10 @@ func newPreviewSessionCache(
 			syncStates[ref] = state
 		}
 	}
+	contents := make(map[domainshared.MessageID]domainmail.MessageContent, len(bodies))
+	for id, body := range bodies {
+		contents[id] = domainmail.NewMessageContent(body, domainmail.MessageRecipients{})
+	}
 	return &previewSessionCache{
 		accountID:  accountID,
 		seededAt:   now,
@@ -601,7 +605,7 @@ func newPreviewSessionCache(
 		folders:    folders,
 		syncStates: syncStates,
 		messages:   messages,
-		bodies:     bodies,
+		contents:   contents,
 		categories: previewMasterCategories(),
 		contacts:   previewContacts(),
 		events:     make(map[previewViewKey][]domaincalendar.Occurrence),
@@ -791,12 +795,12 @@ func (c *previewSessionCache) ReadMessage(_ context.Context, folder domainmail.F
 	defer c.mu.Unlock()
 	for _, msg := range c.messages[folder] {
 		if msg.ID() == id {
-			body, hasBody := c.bodies[id]
-			optBody := domainshared.None[domainmail.MessageBody]()
-			if hasBody {
-				optBody = domainshared.Some(body)
+			content, hasContent := c.contents[id]
+			optContent := domainshared.None[domainmail.MessageContent]()
+			if hasContent {
+				optContent = domainshared.Some(content)
 			}
-			return appmail.CachedMessage{Message: msg, Body: optBody}, true, nil
+			return appmail.CachedMessage{Message: msg, Content: optContent}, true, nil
 		}
 	}
 	return appmail.CachedMessage{}, false, nil
@@ -883,13 +887,13 @@ func (c *previewSessionCache) CopyCachedMessage(context.Context, domainmail.Fold
 	return nil
 }
 
-func (c *previewSessionCache) StoreMessageBody(_ context.Context, _ domainmail.FolderReference, id domainshared.MessageID, body domainmail.MessageBody) error {
+func (c *previewSessionCache) StoreMessageContent(_ context.Context, _ domainmail.FolderReference, id domainshared.MessageID, content domainmail.MessageContent) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.bodies == nil {
-		c.bodies = make(map[domainshared.MessageID]domainmail.MessageBody)
+	if c.contents == nil {
+		c.contents = make(map[domainshared.MessageID]domainmail.MessageContent)
 	}
-	c.bodies[id] = body
+	c.contents[id] = content
 	return nil
 }
 

@@ -86,7 +86,7 @@ func TestMigrations_AttachmentFlagKeepsPopulatedCacheReadableAndForcesRescan(t *
 		}
 	}
 	if got[0].id != "one" || got[0].subject != "Synthetic one" || got[0].flag.String != "flagged" ||
-		got[0].preview.String != "Opening one" || got[0].body.String != "Body one" {
+		got[0].preview.String != "Opening one" || got[0].body.Valid {
 		t.Errorf("message one changed by the migration: %+v", got[0])
 	}
 

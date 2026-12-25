@@ -260,7 +260,7 @@ func TestAccountScopeMismatchRejectedAcrossAllMethods(t *testing.T) {
 		{"CopyCachedMessage foreign dest", func() error {
 			return env.cache.CopyCachedMessage(ctx, ownFolder, foreignFolder, msgID, applicationtest.MessageID("2"))
 		}},
-		{"StoreMessageBody", func() error { return env.cache.StoreMessageBody(ctx, foreignFolder, msgID, body) }},
+		{"StoreMessageContent", func() error { return env.cache.StoreMessageContent(ctx, foreignFolder, msgID, contentOf(body)) }},
 		{"LoadPendingSend", func() error { _, _, err := env.cache.LoadPendingSend(ctx, env.otherID); return err }},
 		{"StagePendingSend", func() error { return env.cache.StagePendingSend(ctx, foreignPending) }},
 		{"AdvancePendingSend", func() error {
@@ -278,4 +278,9 @@ func TestAccountScopeMismatchRejectedAcrossAllMethods(t *testing.T) {
 			}
 		})
 	}
+}
+
+// contentOf is a body with no recipients.
+func contentOf(body domainmail.MessageBody) domainmail.MessageContent {
+	return domainmail.NewMessageContent(body, domainmail.MessageRecipients{})
 }

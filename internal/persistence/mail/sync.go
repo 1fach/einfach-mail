@@ -25,7 +25,8 @@ var storeMessageMetadataSQL = fmt.Sprintf(
 		%s,
 		full_sync_generation = excluded.full_sync_generation,
 		body_type = NULL,
-		body_content = NULL`,
+		body_content = NULL,
+		recipients_json = NULL`,
 	allMessageColumns,
 	messageColumnsSQL(func(name string) string {
 		return fmt.Sprintf("%s = excluded.%s", name, name)
@@ -655,15 +656,16 @@ func reconcileFullSync(
 	); err != nil {
 		return mapStorageError("clear resync generation", err)
 	}
-	// Invalidate cached bodies on replacement scans so reopened bodies are re-fetched.
+	// Invalidate cached bodies and their recipients on replacement scans so
+	// reopened messages are re-fetched.
 	if _, err := tx.ExecContext(
 		ctx,
-		`UPDATE mail_messages SET body_type = NULL, body_content = NULL
+		`UPDATE mail_messages SET body_type = NULL, body_content = NULL, recipients_json = NULL
 		 WHERE account_id = ?1 AND folder_id = ?2`,
 		accountID,
 		folderID,
 	); err != nil {
-		return mapStorageError("invalidate bodies after replacement scan", err)
+		return mapStorageError("invalidate message content after replacement scan", err)
 	}
 	return nil
 }

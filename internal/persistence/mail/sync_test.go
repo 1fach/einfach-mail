@@ -156,13 +156,13 @@ func TestFullResyncPreservesVisibilityUntilCompletionAndInvalidatesBodies(t *tes
 	if err != nil {
 		t.Fatalf("initial CommitMessageDeltaPage failed: %v", err)
 	}
-	if err := env.cache.StoreMessageBody(
+	if err := env.cache.StoreMessageContent(
 		ctx,
 		inbox,
 		idKeep,
-		domainmail.NewMessageBody(domainmail.BodyTypeHTML, "<p>stale body</p>"),
+		contentOf(domainmail.NewMessageBody(domainmail.BodyTypeHTML, "<p>stale body</p>")),
 	); err != nil {
-		t.Fatalf("StoreMessageBody failed: %v", err)
+		t.Fatalf("StoreMessageContent failed: %v", err)
 	}
 
 	resyncState, err := env.cache.BeginMessageFullResync(
@@ -223,8 +223,65 @@ func TestFullResyncPreservesVisibilityUntilCompletionAndInvalidatesBodies(t *tes
 	if err != nil || !found {
 		t.Fatalf("ReadMessage(idKeep) = (%v, %v), want found", found, err)
 	}
-	if cachedKeep.Body.IsSome() {
+	if cachedKeep.Content.IsSome() {
 		t.Fatal("cached body survived replacement scan")
+	}
+}
+
+func TestReplacementScanClearsContentStoredWhileItRuns(t *testing.T) {
+	t.Parallel()
+	for _, isDraft := range []bool{false, true} {
+		t.Run(fmt.Sprintf("draft=%t", isDraft), func(t *testing.T) {
+			t.Parallel()
+			replacementScanClearsContentStoredWhileItRuns(t, isDraft)
+		})
+	}
+}
+
+func replacementScanClearsContentStoredWhileItRuns(t *testing.T, isDraft bool) {
+	t.Helper()
+	env := newMailTestEnv(t)
+	ctx := context.Background()
+	inbox := seedFolder(t, env, "inbox")
+	cutoff := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
+	state0, err := env.cache.EnsureFolderSyncState(ctx, inbox, cutoff)
+	if err != nil {
+		t.Fatalf("EnsureFolderSyncState failed: %v", err)
+	}
+	id := applicationtest.MessageID("keep")
+	state1, err := env.cache.CommitMessageDeltaPage(ctx, inbox, state0, domainmail.NewDeltaPage(
+		[]domainmail.DeltaChange{makeUpsert(id, "Keep", cutoff.Add(time.Hour), domainmail.ReadStateUnread, "keep")},
+		domainmail.CompletedDeltaRound(domainmail.NewDeltaLink("https://example.test/d1")),
+	), cutoff.Add(2*time.Hour))
+	if err != nil {
+		t.Fatalf("initial CommitMessageDeltaPage failed: %v", err)
+	}
+	resync, err := env.cache.BeginMessageFullResync(ctx, inbox, state1, domainmail.NewDeltaLink("https://example.test/reset"))
+	if err != nil {
+		t.Fatalf("BeginMessageFullResync failed: %v", err)
+	}
+	scanning, err := env.cache.CommitMessageDeltaPage(ctx, inbox, resync, domainmail.NewDeltaPage(
+		[]domainmail.DeltaChange{makeUpsert(id, "Keep", cutoff.Add(time.Hour), domainmail.ReadStateUnread, "keep")},
+		domainmail.NextDeltaPage(domainmail.NewDeltaLink("https://example.test/reset-2")),
+	), cutoff.Add(3*time.Hour))
+	if err != nil {
+		t.Fatalf("first resync page failed: %v", err)
+	}
+
+	if _, err := env.accountDB.DB().ExecContext(ctx, `UPDATE mail_messages SET is_draft = ?1 WHERE message_id = ?2`, isDraft, id.Value()); err != nil {
+		t.Fatalf("mark the draft flag: %v", err)
+	}
+	// The message is opened after the scan upserted it and before the scan ends.
+	if err := env.cache.StoreMessageContent(ctx, inbox, id, recipientContent("opened mid-scan", untrustedRecipients())); err != nil {
+		t.Fatalf("StoreMessageContent failed: %v", err)
+	}
+	if _, err := env.cache.CommitMessageDeltaPage(ctx, inbox, scanning, domainmail.NewDeltaPage(
+		nil, domainmail.CompletedDeltaRound(domainmail.NewDeltaLink("https://example.test/d2")),
+	), cutoff.Add(4*time.Hour)); err != nil {
+		t.Fatalf("final resync page failed: %v", err)
+	}
+	if body, recipients := env.rawRecipients(t, inbox, id.Value()); body != nil || recipients != nil {
+		t.Fatalf("after the scan, body %v and recipients %v remain, want both cleared", body != nil, recipients != nil)
 	}
 }
 

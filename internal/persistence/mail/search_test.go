@@ -251,8 +251,8 @@ func TestSearchMessagesChangesNothingInTheCache(t *testing.T) {
 		searchRow{id: "b", subject: "Report two", age: 2 * time.Hour},
 	)
 	body := domainmail.NewMessageBody(domainmail.BodyTypeText, "synthetic body")
-	if err := env.cache.StoreMessageBody(ctx, inbox, applicationtest.MessageID("a"), body); err != nil {
-		t.Fatalf("StoreMessageBody failed: %v", err)
+	if err := env.cache.StoreMessageContent(ctx, inbox, applicationtest.MessageID("a"), contentOf(body)); err != nil {
+		t.Fatalf("StoreMessageContent failed: %v", err)
 	}
 	snapshot := func() map[string][][]any { return dumpEveryTable(t, env) }
 	before := snapshot()
@@ -429,8 +429,8 @@ func TestOpeningAServerSearchHitChangesNothingInTheCache(t *testing.T) {
 		searchRow{id: "b", subject: "Report two", age: 2 * time.Hour},
 	)
 	cachedBody := domainmail.NewMessageBody(domainmail.BodyTypeText, "synthetic cached body")
-	if err := env.cache.StoreMessageBody(ctx, inbox, applicationtest.MessageID("a"), cachedBody); err != nil {
-		t.Fatalf("StoreMessageBody failed: %v", err)
+	if err := env.cache.StoreMessageContent(ctx, inbox, applicationtest.MessageID("a"), contentOf(cachedBody)); err != nil {
+		t.Fatalf("StoreMessageContent failed: %v", err)
 	}
 
 	provider := applicationtest.NewMailProvider()

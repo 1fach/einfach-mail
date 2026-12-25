@@ -56,8 +56,9 @@ func insertSyntheticMessage(
 		`INSERT INTO mail_messages (
 			account_id, folder_id, message_id, subject,
 			from_display_name, from_address,
-			received_seconds, received_nanoseconds, is_read, body_type, body_content
-		) VALUES (?1, ?2, ?3, ?4, 'Ada Lovelace', 'ada@example.test', 1800000000, 0, 0, 'text', ?5)`,
+			received_seconds, received_nanoseconds, is_read, body_type, body_content, recipients_json
+		) VALUES (?1, ?2, ?3, ?4, 'Ada Lovelace', 'ada@example.test', 1800000000, 0, 0, 'text', ?5,
+			'{"to":[],"cc":[],"bcc":[],"unlisted":0}')`,
 		accountDB.AccountID(),
 		folderID,
 		messageID,
