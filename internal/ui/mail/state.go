@@ -2,6 +2,7 @@ package mail
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"time"
 
@@ -9,6 +10,7 @@ import (
 
 	appaccount "einfach-mail/internal/application/account"
 	appmail "einfach-mail/internal/application/mail"
+	appshared "einfach-mail/internal/application/shared"
 	domainaccount "einfach-mail/internal/domain/account"
 	domainmail "einfach-mail/internal/domain/mail"
 	domainshared "einfach-mail/internal/domain/shared"
@@ -674,6 +676,9 @@ func (v *View) clearReviewOffers() {
 		if status.allowPerm {
 			*status = messageWriteStatus{}
 		}
+	}
+	if errors.Is(v.folderRead.err, appshared.ErrAccessDenied) {
+		v.folderRead = folderReadState{}
 	}
 	if v.emptyFolder.notice.canReview {
 		v.emptyFolder.notice = emptyDeletedNotice{}

@@ -4,6 +4,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	appmail "einfach-mail/internal/application/mail"
 	appshared "einfach-mail/internal/application/shared"
 	domainmail "einfach-mail/internal/domain/mail"
 	domainshared "einfach-mail/internal/domain/shared"
@@ -97,6 +98,25 @@ func TestAReviewClearsTheCategoriesNoticeOfAHiddenView(t *testing.T) {
 
 	if h.view.categoriesNotice != categoriesNoticeNone {
 		t.Errorf("categories notice = %v, want none", h.view.categoriesNotice)
+	}
+}
+
+func TestAReviewClearsTheMarkAllAsReadNoticeThatOfferedIt(t *testing.T) {
+	h := newMailTestHarness(t, allMailCapabilities())
+	h.provider.MarkFolderFn = func() (appmail.MarkFolderReadReport, error) {
+		return appmail.MarkFolderReadReport{}, appshared.ErrAccessDenied
+	}
+	tt := newTester(t, h.renderShell, 1280, 800)
+	defer h.view.Close()
+	h.waitSynced(t, tt)
+	h.view.commit(func() { h.view.startMarkFolderRead(h.inboxRef) })
+	waitMailUntil(t, tt, func() bool { return tt.HasText("Review permissions…") }, "the review offer")
+
+	h.view.SetAccount(h.account)
+	tt.Frame()
+
+	if tt.HasText("Review permissions…") || h.view.folderRead != (folderReadState{}) {
+		t.Errorf("the denied mark all as read notice is still there; texts=%q", tt.Texts())
 	}
 }
 
