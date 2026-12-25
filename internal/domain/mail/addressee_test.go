@@ -290,3 +290,124 @@ func TestRestoreMessageRecipients(t *testing.T) {
 		t.Fatalf("a list at the cap = (%d, %v), want it restored", len(full.To()), err)
 	}
 }
+
+// An address is listed for display, so one that holds a character that reorders
+// or hides text is no address. ParseRecipient still accepts it, because sending,
+// reply all and the stored recovery markers use that parser and must not change.
+func TestNewMessageRecipientsDropsAnAddressThatReordersOrHidesText(t *testing.T) {
+	t.Parallel()
+	cases := map[string]string{
+		"right-to-left override":     "\u202etset.knab@oec",
+		"left-to-right isolate":      "ceo\u2066@bank.test",
+		"pop directional isolate":    "ceo@bank\u2069.test",
+		"right-to-left mark":         "ceo\u200f@bank.test",
+		"arabic letter mark":         "ceo\u061c@bank.test",
+		"zero-width space":           "ceo\u200b@bank.test",
+		"zero-width joiner":          "ceo@bank\u200d.test",
+		"byte order mark":            "\ufeffceo@bank.test",
+		"soft hyphen":                "ceo@ba\u00adnk.test",
+		"tag character":              "ceo@bank.test\U000E0041",
+		"word joiner":                "ceo\u2060@bank.test",
+		"no-break space":             "ceo\u00a0@bank.test",
+		"ideographic space":          "ceo@bank\u3000.test",
+		"hangul filler":              "ceo\u3164@bank.test",
+		"halfwidth hangul filler":    "ceo\uffa0@bank.test",
+		"line separator":             "ceo\u2028@bank.test",
+		"next line control":          "ceo\u0085@bank.test",
+		"left-to-right embedding":    "ceo\u202a@bank.test",
+		"annotation anchor (format)": "ceo\ufff9@bank.test",
+		"quoted ASCII space":         `"john\ smith"@example.test`,
+		// Refused on purpose. They cannot reorder text, but they hide, and a
+		// later change may allow them between letters of a script that needs them.
+		"zero-width non-joiner in Persian": "می\u200cخواهم@example.test",
+		"zero-width joiner in Malayalam":   "ക്\u200dക@example.test",
+	}
+	for name, address := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			if _, err := mail.ParseRecipient(address); err != nil {
+				t.Fatalf("ParseRecipient rejects %q (%v), so the case proves nothing here", address, err)
+			}
+			named := mail.NewMessageRecipients([]mail.RecipientEntry{{Name: "Ada Lin", Address: address}}, nil, nil).To()
+			if len(named) != 1 || named[0].Name() != "Ada Lin" || named[0].Address().IsSome() {
+				t.Errorf("address %q with a name: want the name and no address", address)
+			}
+			alone := mail.NewMessageRecipients([]mail.RecipientEntry{{Address: address}}, nil, nil)
+			if len(alone.To()) != 0 || alone.Unlisted() != 1 {
+				t.Errorf("address %q without a name: listed %d, unlisted %d, want it unlisted", address, len(alone.To()), alone.Unlisted())
+			}
+		})
+	}
+}
+
+func TestNewMessageRecipientsKeepsAnAddressWithVisibleNonASCIIText(t *testing.T) {
+	t.Parallel()
+	for _, address := range []string{"jörg@example.test", "李雷@example.test", "ada@bücher.test"} {
+		got := mail.NewMessageRecipients([]mail.RecipientEntry{{Address: address}}, nil, nil).To()
+		if len(got) != 1 || !got[0].Address().IsSome() {
+			t.Errorf("address %q: want it listed", address)
+		}
+	}
+}
+
+func TestParseRecipientStillAcceptsWhatTheListDropsForDisplay(t *testing.T) {
+	t.Parallel()
+	if _, err := mail.ParseRecipient("\u202etset.knab@oec"); err != nil {
+		t.Fatalf("ParseRecipient() error = %v, want it unchanged for sending and recovery markers", err)
+	}
+}
+
+// A cache written before an address was dropped for display holds it. Reading
+// it back through RestoreMessageRecipients no longer returns what was stored,
+// which the cache's round-trip check reports as a value that does not decode, so
+// the message is read as never opened and the next online open fetches it again.
+func TestRestoreMessageRecipientsDoesNotReturnAStoredAddressThatHidesText(t *testing.T) {
+	t.Parallel()
+	const spoofed = "\u202etset.knab@oec"
+	_, err := mail.RestoreMessageRecipients([]mail.RecipientEntry{{Address: spoofed}}, nil, nil, 0)
+	if !errors.Is(err, mail.ErrInvalidMessageRecipients) {
+		t.Errorf("an address alone: error = %v, want ErrInvalidMessageRecipients", err)
+	}
+	restored, err := mail.RestoreMessageRecipients([]mail.RecipientEntry{{Name: "Ada Lin", Address: spoofed}}, nil, nil, 0)
+	if err != nil {
+		t.Fatalf("a name with the address: error = %v", err)
+	}
+	if to := restored.To(); len(to) != 1 || to[0].Address().IsSome() {
+		t.Error("a name with the address: the stored address came back, so the cache would keep showing it")
+	}
+}
+
+// A quoted local part may hold an at sign, as in "ceo@bank.test-----"@evil.test,
+// which a cut of the drawn text turns into one at bank.test. The look-alikes of
+// the at sign count too.
+func TestNewMessageRecipientsDropsAnAddressWhoseLocalPartHoldsAnAtSign(t *testing.T) {
+	t.Parallel()
+	cases := map[string]struct {
+		address string
+		kept    bool
+	}{
+		"plain at sign":               {`"ceo@bank.test-----"@evil.test`, false},
+		"full-width at sign":          {"\"ceo\uFF20bank.test\"@evil.test", false},
+		"small at sign":               {"\"ceo\uFE6Bbank.test\"@evil.test", false},
+		"at sign at the end":          {`"ceo@"@evil.test`, false},
+		"quoted without an at sign":   {`"two..dots"@example.test`, true},
+		"quoted with a space escaped": {`"john\ smith"@example.test`, false},
+		"plain address":               {"ada@example.test", true},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			if _, err := mail.ParseRecipient(tc.address); err != nil {
+				t.Fatalf("ParseRecipient rejects %q (%v), so the case proves nothing here", tc.address, err)
+			}
+			named := mail.NewMessageRecipients([]mail.RecipientEntry{{Name: "Ada Lin", Address: tc.address}}, nil, nil).To()
+			if len(named) != 1 || named[0].Name() != "Ada Lin" || named[0].Address().IsSome() != tc.kept {
+				t.Errorf("address %q with a name: kept = %v, want %v", tc.address, len(named) == 1 && named[0].Address().IsSome(), tc.kept)
+			}
+			alone := mail.NewMessageRecipients([]mail.RecipientEntry{{Address: tc.address}}, nil, nil)
+			if kept := len(alone.To()) == 1; kept != tc.kept || (!tc.kept && alone.Unlisted() != 1) {
+				t.Errorf("address %q alone: listed %d, unlisted %d, want kept = %v", tc.address, len(alone.To()), alone.Unlisted(), tc.kept)
+			}
+		})
+	}
+}

@@ -31,6 +31,8 @@ type readerPane struct {
 	renderer HTMLRenderer
 	// viewer previews the pane's attachments. It closes with the message.
 	viewer attachmentViewer
+	// recipientsOpen is which To, Cc and Bcc lines of the message are open.
+	recipientsOpen recipientsOpen
 
 	// isPopout, msgID, window and closed describe a pop-out reader window.
 	isPopout bool
@@ -80,6 +82,7 @@ func (p *readerPane) reset(next messageDetailState) {
 	p.clearRenderer()
 	p.forgetLinks()
 	p.viewer.close()
+	p.recipientsOpen = recipientsOpen{}
 	p.detail = next
 }
 

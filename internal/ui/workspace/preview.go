@@ -277,7 +277,7 @@ func (p *previewProvider) FetchMessageContent(_ context.Context, _ domainmail.Fo
 	if !ok {
 		body = domainmail.NewMessageBody(domainmail.BodyTypeText, "Synthetic preview body")
 	}
-	return domainmail.NewMessageContent(body, domainmail.MessageRecipients{}), nil
+	return domainmail.NewMessageContent(body, previewRecipients(id)), nil
 }
 
 func (p *previewProvider) ListMessageAttachments(context.Context, domainmail.FolderReference, domainshared.MessageID) ([]domainmail.Attachment, error) {
@@ -596,7 +596,7 @@ func newPreviewSessionCache(
 	}
 	contents := make(map[domainshared.MessageID]domainmail.MessageContent, len(bodies))
 	for id, body := range bodies {
-		contents[id] = domainmail.NewMessageContent(body, domainmail.MessageRecipients{})
+		contents[id] = domainmail.NewMessageContent(body, previewRecipients(id))
 	}
 	return &previewSessionCache{
 		accountID:  accountID,
@@ -1214,6 +1214,59 @@ func previewContacts() []domainmail.Contact {
 		entry("preview-contact-elena", "Elena Example", "elena@example.test", "elena.alt@example.test"),
 		entry("preview-contact-finance", "Finance Team", "finance@example.test"),
 	}
+}
+
+// previewRecipients gives each seeded message the lines the reader shows: a
+// short list with a Cc, a long one, one with a lookalike name, a name-only person
+// and an unlisted count, and a sent message with a Bcc. The newsletter has none.
+func previewRecipients(id domainshared.MessageID) domainmail.MessageRecipients {
+	entry := func(name, address string) domainmail.RecipientEntry {
+		return domainmail.RecipientEntry{Name: name, Address: address}
+	}
+	switch id.Value() {
+	case "msg-inbox-1":
+		return domainmail.NewMessageRecipients(
+			[]domainmail.RecipientEntry{entry("Preview Account", "preview@example.test"), entry("Elena Example", "elena@example.test")},
+			[]domainmail.RecipientEntry{entry("Samira Patel", "samira.patel@example.test")},
+			nil,
+		)
+	case "msg-inbox-2":
+		names := []string{
+			"Ada Lin", "Elena Rostova", "Priya Nair", "Jonas Berg", "Lucia Moreno", "Tomás Silva", "Mei Tanaka",
+			"Omar Haddad", "Ines Duarte", "Felix Wagner", "Hana Kim", "Noah Brooks", "Zara Ahmed", "Leo Martin",
+			"Ruth Okafor", "Aiko Sato", "Ben Carter", "Chloe Dubois", "Dev Mehta", "Emil Novak", "Farah Aziz",
+			"Gus Lindqvist", "Hugo Ferreira", "Ivy Chen", "Jamal Wright", "Kira Ivanova", "Liam Byrne", "Maya Cohen",
+		}
+		to := make([]domainmail.RecipientEntry, len(names))
+		for i, name := range names {
+			to[i] = entry(name, strings.ToLower(strings.ReplaceAll(name, " ", "."))+"@example.test")
+		}
+		return domainmail.NewMessageRecipients(to, []domainmail.RecipientEntry{entry("Samira Patel", "samira.patel@example.test")}, nil)
+	case "msg-inbox-3":
+		recipients, err := domainmail.RestoreMessageRecipients(
+			[]domainmail.RecipientEntry{
+				entry("Preview Account", "preview@example.test"),
+				entry("finance@example.test", "accounts.payable@example.test"),
+				entry("Jordan Reyes", ""),
+				entry("שרה כהן", "sara.cohen@example.test"),
+				entry("", "no.name@example.test"),
+			},
+			nil,
+			nil,
+			2,
+		)
+		if err != nil {
+			panic(err)
+		}
+		return recipients
+	case "msg-sent-1":
+		return domainmail.NewMessageRecipients(
+			[]domainmail.RecipientEntry{entry("Claire Example", "claire@example.test")},
+			nil,
+			[]domainmail.RecipientEntry{entry("Priya Nair", "priya.nair@example.test")},
+		)
+	}
+	return domainmail.MessageRecipients{}
 }
 
 func withPreviewClassification(msg domainmail.Message, classification domainmail.InferenceClassification) domainmail.Message {
