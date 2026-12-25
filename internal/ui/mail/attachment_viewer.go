@@ -13,6 +13,7 @@ import (
 	domainmail "einfach-mail/internal/domain/mail"
 	domainshared "einfach-mail/internal/domain/shared"
 	"einfach-mail/internal/ui/components"
+	"einfach-mail/internal/ui/theme"
 )
 
 type viewerPhase int
@@ -70,6 +71,9 @@ type shownPreview struct {
 	stage ui.Element
 }
 
+// sourceLineHeight puts the lines of a source 21 px apart at its 13 px font.
+const sourceLineHeight = 1.6
+
 func newShownPreview(decoded decodedPreview, name string) *shownPreview {
 	shown := &shownPreview{decodedPreview: decoded}
 	if decoded.kind != domainmail.PreviewImage {
@@ -78,7 +82,7 @@ func newShownPreview(decoded decodedPreview, name string) *shownPreview {
 		shown.source = &editor.State{
 			Buffer: buf, ReadOnly: true, Label: "Attachment source",
 			// Nothing here is edited, so no line stands out and no guide draws.
-			NoActiveLine: true, NoIndentGuides: true,
+			NoActiveLine: true, NoIndentGuides: true, LineHeight: sourceLineHeight, GutterPadding: theme.SpaceL,
 		}
 	}
 	// A table that did not parse has only its source to show.

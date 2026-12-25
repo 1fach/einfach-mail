@@ -425,16 +425,16 @@ func (v *View) askDiscardDraft() {
 	}
 }
 
-// buildDiscardDraftDialog names no subject or address. MyGo focuses the last
-// button that is not destructive, so Enter and Escape both keep the draft.
+// buildDiscardDraftDialog names no subject or address. Keep editing has the
+// focus, so Enter and Escape both keep the draft.
 func (v *View) buildDiscardDraftDialog() {
-	v.alert(
-		func() bool { return v.composer != nil && v.composer.confirmDiscard },
-		func() { v.composer.confirmDiscard = false },
-		components.Fixed("Discard this draft?"),
-		components.Fixed("The draft is deleted from the server. This cannot be undone."),
-		ui.AlertButton{Label: "Keep editing"},
-		ui.AlertButton{Label: "Discard draft", Destructive: true, OnClick: v.act(func() {
+	v.confirm(confirmSpec{
+		open:      func() bool { return v.composer != nil && v.composer.confirmDiscard },
+		dismissed: func() { v.composer.confirmDiscard = false },
+		title:     components.Fixed("Discard this draft?"),
+		message:   components.Fixed("The draft is deleted from the server. This cannot be undone."),
+		cancel:    "Keep editing",
+		action: confirmAction{label: "Discard draft", destructive: true, onClick: v.act(func() {
 			cs := v.composer
 			if cs == nil || !cs.confirmDiscard {
 				return
@@ -442,7 +442,7 @@ func (v *View) buildDiscardDraftDialog() {
 			cs.confirmDiscard = false
 			v.discardDraft(cs)
 		})},
-	)
+	})
 }
 
 func (v *View) discardDraft(cs *composerState) {

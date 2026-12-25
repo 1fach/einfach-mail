@@ -56,13 +56,15 @@ func dialogButtonLook(weight s.Weight, pad float32) s.Attr {
 	)
 }
 
-// DialogCancelButton is the button that keeps everything as it is.
-func DialogCancelButton(label string) ui.Element {
+// DialogCancelButton is the button that keeps everything as it is. A label that
+// follows state is a function, as for [ui.Button].
+func DialogCancelButton[T ui.StringValue](label T) ui.Element {
 	return ui.Button(label).Style(dialogButtonLook(s.Medium, theme.SpaceM), s.BorderColor(theme.Of().HairlineStrong))
 }
 
-// DialogPrimaryButton is the action of a confirmation.
-func DialogPrimaryButton(label string) ui.Element {
+// DialogPrimaryButton is the action of a confirmation. A label that follows
+// state is a function, as for [ui.PrimaryButton].
+func DialogPrimaryButton[T ui.StringValue](label T) ui.Element {
 	return ui.PrimaryButton(label).Style(dialogButtonLook(s.Semibold, theme.SpaceL))
 }
 

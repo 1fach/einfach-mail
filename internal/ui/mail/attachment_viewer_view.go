@@ -428,14 +428,14 @@ func (v *View) buildViewerPreview(pane *readerPane, sp *shownPreview) {
 	}
 }
 
-// buildSourcePreview draws the source on the card, its line numbers quiet and
-// a hairline between them and the text. MyGo's editor has no fill for the
+// buildSourcePreview draws the source on the card, its line numbers all quiet
+// and a hairline between them and the text. MyGo's editor has no fill for the
 // gutter, so that stays the card's.
 func buildSourcePreview(sp *shownPreview) {
 	p := theme.Of()
 	code := editor.DefaultTheme(p.UITheme())
 	code.Background, code.Text = p.Card, p.Text
-	code.LineNumber, code.GutterBorder = p.TextSubtle, p.Divider
+	code.LineNumber, code.ActiveLineNumber, code.GutterBorder = p.TextSubtle, p.TextSubtle, p.Divider
 	sp.source.Theme = code
 	editor.View(sp.source).Key("attachment-viewer-source").
 		Style(s.Grow(1), s.Basis(0), s.MinHeight(0), s.Width(s.Fill), s.Background(theme.Of().Card))

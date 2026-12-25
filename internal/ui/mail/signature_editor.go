@@ -180,6 +180,7 @@ func (e *SignatureEditor) buildFooter() {
 			})
 			ui.PrimaryButton("Save").Key("signature-save").
 				Label("Save signature").
+				Style(s.Height(theme.Length(theme.ControlHeight)), s.Padding(0, theme.Space5), s.FontWeight(s.Semibold)).
 				Disabled(e.live(func() bool { return e.status != signatureReady || !e.changed() })).
 				OnClick(e.save)
 		})
