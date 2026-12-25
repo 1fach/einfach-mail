@@ -220,6 +220,17 @@ func TestTypedMarkIsNotTakenByPasteComposingOrPlainText(t *testing.T) {
 			t.Fatalf("a committed composition formatted the paragraph: %q", cs.bodyText())
 		}
 	})
+	t.Run("a mark typed over a selected letter", func(t *testing.T) {
+		// The text is one rune longer and ends in the mark, but one edit made
+		// it, and the person did not type the space of a mark.
+		_, tt, cs := formattingComposer(t)
+		typeLines(tt, "x")
+		cs.doc.SetSelection(0, 1)
+		tt.Type("- ")
+		if got := cs.bodyText(); got != "- " || hasRichFormatting(cs.doc.Text()) {
+			t.Fatalf("text = %q formatted=%v", got, hasRichFormatting(cs.doc.Text()))
+		}
+	})
 	t.Run("send as plain text", func(t *testing.T) {
 		h, tt, cs := formattingComposer(t)
 		h.view.commit(cs.togglePlainOnly)
