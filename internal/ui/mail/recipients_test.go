@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/richtext"
 
 	"einfach-mail/internal/application/applicationtest"
 	domainaccount "einfach-mail/internal/domain/account"
@@ -485,15 +486,15 @@ func TestNewMailFromANameKeepsAMessageBeingWritten(t *testing.T) {
 	if composer == nil {
 		t.Fatal("no message being written")
 	}
-	composer.body.Set("Words I wrote")
+	composer.doc.SetText(richtext.NewText("Words I wrote"))
 	if err := win.tester().RightClick("Ada Lin, ada.lin@example.test"); err != nil {
 		t.Fatal(err)
 	}
 	if err := win.tester().Click("New mail"); err != nil {
 		t.Fatal(err)
 	}
-	if h.view.composer != composer || composer.to.Peek() != "keep@example.test" || composer.body.Peek() != "Words I wrote" {
-		t.Errorf("the message being written changed: to %q, body %q", composer.to.Peek(), composer.body.Peek())
+	if h.view.composer != composer || composer.to.Peek() != "keep@example.test" || composer.bodyText() != "Words I wrote" {
+		t.Errorf("the message being written changed: to %q, body %q", composer.to.Peek(), composer.bodyText())
 	}
 }
 
