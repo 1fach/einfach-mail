@@ -43,7 +43,7 @@ func DialogBody[T ui.StringValue](text T) ui.Element {
 
 // DialogButtons is the row of a confirmation's buttons, the action last.
 func DialogButtons(build func()) {
-	ui.Row().Style(s.Gap(theme.SpaceS), s.Justify(s.End), s.PaddingTop(theme.SpaceS)).Children(build)
+	ui.Row().Style(s.Gap(theme.SpaceS), s.Wrap(true), s.Justify(s.End), s.PaddingTop(theme.SpaceS)).Children(build)
 }
 
 // dialogButtonLook gives the buttons of a confirmation one height, so Cancel and
