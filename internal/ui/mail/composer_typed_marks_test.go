@@ -262,3 +262,54 @@ func TestTypedCheckboxMarkIsTextInABullet(t *testing.T) {
 		t.Fatalf("text = %q style = %+v", got, cs.doc.Text().ParagraphStyleAt(0))
 	}
 }
+
+// The editor has keys of formatting the message does not offer. They do
+// nothing, and never reach another action of the app, as Ctrl+R does as Reply.
+func TestKeysOfFormattingThatIsNotOfferedDoNothing(t *testing.T) {
+	t.Parallel()
+	ui.TakeTurn(t)
+	for _, k := range []struct {
+		name string
+		mods ui.Modifiers
+		key  ui.Key
+	}{
+		{"Ctrl+L", ui.Cmd, ui.KeyL}, {"Ctrl+R", ui.Cmd, ui.KeyR}, {"Ctrl+]", ui.Cmd, ui.KeyBracketRight},
+		{"Ctrl+[", ui.Cmd, ui.KeyBracketLeft}, {"Ctrl+Shift+L", ui.Cmd | ui.Shift, ui.KeyL},
+	} {
+		t.Run(k.name, func(t *testing.T) {
+			h, tt, cs := formattingComposer(t)
+			typeLines(tt, "centered")
+			before := h.view.composer
+			tt.Key(k.mods, k.key)
+			if hasRichFormatting(cs.doc.Text()) || cs.bodyText() != "centered" || h.view.composer != before {
+				t.Fatalf("%s changed the message: %q formatted=%v", k.name, cs.bodyText(), hasRichFormatting(cs.doc.Text()))
+			}
+			body, msg := cs.outgoingBody(true)
+			if msg != "" || body.IsHTML() {
+				t.Fatalf("sent html=%v (%s)", body.IsHTML(), msg)
+			}
+		})
+	}
+	for _, name := range []string{"alignLeft", "alignCenter", "alignRight", "tasks", "indent", "outdent"} {
+		t.Run("command "+name, func(t *testing.T) {
+			_, tt, cs := formattingComposer(t)
+			typeLines(tt, "centered")
+			tt.Command(name)
+			if hasRichFormatting(cs.doc.Text()) {
+				t.Fatalf("%s formatted the message", name)
+			}
+		})
+	}
+}
+
+// In a list the indentation keys nest an item, which the message does offer.
+func TestIndentationStillNestsAListItem(t *testing.T) {
+	t.Parallel()
+	ui.TakeTurn(t)
+	_, tt, cs := formattingComposer(t)
+	typeLines(tt, "- one\ntwo")
+	tt.Key(ui.Cmd, ui.KeyBracketRight)
+	if got := cs.doc.Text().ParagraphStyleAt(6).Indent; got != 1 {
+		t.Fatalf("indent of the second item = %d, want 1", got)
+	}
+}
