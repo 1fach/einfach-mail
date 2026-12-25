@@ -168,6 +168,20 @@ func (h *harness) waitFor(desc string, cond func() bool) {
 	h.t.Fatalf("timed out waiting for %s; texts=%q", desc, h.tt.Texts())
 }
 
+// settleMotion runs frames until nothing animates, so that a control that slides
+// or fades in is whole and in place before a click. The tester's frames advance
+// its own clock, so it takes no wall time.
+func (h *harness) settleMotion() {
+	h.t.Helper()
+	for range 600 {
+		h.tt.Frame()
+		if !h.tt.FrameRequested() {
+			return
+		}
+	}
+	h.t.Fatalf("the window never stopped moving; texts=%q", h.tt.Texts())
+}
+
 func (h *harness) waitSynced() {
 	h.t.Helper()
 	h.waitFor("week synced", func() bool { return h.cal.status == statusUpToDate })
@@ -473,6 +487,8 @@ func TestAccessDeniedOffersCalendarPermissionReview(t *testing.T) {
 	h.cal.composer.subject = "Synthetic denied"
 	h.click("Create event")
 	h.waitFor("review offer", func() bool { return h.tt.HasText(permissionReview) })
+	// The offer slides in, and a click on its middle finds it covered until it stops.
+	h.settleMotion()
 	h.click(permissionReview)
 	if len(h.permissions) != 1 || h.permissions[0] != appaccount.PermissionCalendarReadWrite {
 		t.Fatalf("permission requests = %v", h.permissions)
