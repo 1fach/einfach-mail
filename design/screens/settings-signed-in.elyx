@@ -1,5 +1,6 @@
 import "design/tokens/colors.elyx" as palette
 import "design/tokens/lengths.elyx" as metrics
+import "design/tokens/typography.elyx" as typo
 import "design/screens/settings-accounts.elyx" as accounts
 import "design/blocks/account-settings.elyx" as accountCards
 import "internal/ui/icons/assets/x-circle.svg" as errorGlyph
@@ -319,5 +320,27 @@ export settingsSignOutConfirm = frame : accounts.settingsAccountsConnected {
     left: 0px,
     top: 0px,
     ignore-stack: .true
+  }
+}
+
+export settingsSignOutConfirmUnsaved = frame : settingsSignOutConfirm {
+  doc: "Sign out while a message is being written: the same question adds one sentence.",
+  left: 3680px,
+  top: 1300px,
+
+  signOutOverlay {
+    confirm {
+      overrides: [
+        insert(unsavedNote, after = accountCards.confirmDialog.confirmBody)
+      ]
+    }
+  }
+
+  unsavedNote = text {
+    width: 100%,
+    fill: palette.colors.text-primary,
+    contents: "The message you are writing is closed and not saved.",
+    font-size: typo.typeScale.body,
+    line-height: typo.typeScale.line-body
   }
 }
