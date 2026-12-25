@@ -25,6 +25,31 @@ in `design/assets/icons`.
 | [`screens/`](screens/README.md) | Mail, Calendar, Address Book, Settings, context menus and the flow overview |
 | [`assets/`](assets/README.md) | Icons the Phosphor set in the app does not ship |
 
+## Motion
+
+Four timings, in `internal/ui/theme/motion.go`. None bounces or overshoots.
+A feature view names the timing and never writes a number.
+
+| Name | Time | Curve | Used for |
+| --- | --- | --- | --- |
+| Quick | 120 ms | ease-out | Hover, pressed and selected colors |
+| Move | 180 ms | ease-in-out | A selection moving between choices |
+| Open | 200 ms | ease-out | Something appearing |
+| Close | 150 ms | ease-in-out | Something going away |
+
+- The sidebar opens and closes with Open and Close. Its edge is clipped at the
+  rail, and the list and reader move with it as one.
+- The narrow-window drawer is uncovered from the rail the same way, and its
+  scrim fades.
+- The pill switch slides one selected background to the new choice with Move,
+  and the background takes the new segment's width.
+- A state applies at once. Reversing halfway goes on from where it is.
+- What leaves takes no input and no focus.
+- These are instant: the saved sidebar state at start, the first paint, a theme
+  or text-size change made in the app, a window resize and a pane with no
+  sidebar.
+- Reduced motion shows the end state at once.
+
 ## Working with it
 
 ```sh
