@@ -707,6 +707,8 @@ func draftErrorMessage(err error, fallback string) string {
 		return "An earlier draft save needs review. Use Check Drafts before saving again."
 	case errors.Is(err, appmail.ErrDraftNotEditable):
 		return "This draft can't be edited here because it has parts the app would lose. Open it in another mail app."
+	case errors.Is(err, appmail.ErrMailboxFull):
+		return mailboxFullDraftMessage
 	case errors.Is(err, appmail.ErrDraftSaveRejected):
 		return "The mail service rejected the draft. Nothing was changed. Check the recipients and subject."
 	case errors.Is(err, appmail.ErrDraftDiscardRejected):

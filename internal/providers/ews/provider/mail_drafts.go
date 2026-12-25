@@ -391,6 +391,9 @@ func singleWrittenItem(resp wire.ItemResponse, unknown, rejected error) (wire.It
 		return wire.ItemID{}, unknown
 	}
 	if err := msg.Err(); err != nil {
+		if wire.HasCode(err, mailboxFullCode) {
+			return wire.ItemID{}, fmt.Errorf("%w: %w", appmail.ErrMailboxFull, err)
+		}
 		return wire.ItemID{}, mapDraftResponseError(err, rejected)
 	}
 	if len(msg.Items.Items) != 1 || msg.Items.Items[0].ItemID.ID == "" || msg.Items.Items[0].ItemID.ChangeKey == "" {

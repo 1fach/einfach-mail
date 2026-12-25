@@ -685,10 +685,24 @@ func messageSenderName(msg domainmail.Message) string {
 	if !ok {
 		return "Unknown sender"
 	}
-	if dn, hasDN := mb.DisplayName().Get(); hasDN && strings.TrimSpace(dn) != "" {
-		return strings.TrimSpace(dn)
+	if dn := senderDisplayName(mb); dn != "" {
+		return dn
 	}
-	return mb.Address()
+	return senderDisplayAddress(mb)
+}
+
+// senderDisplayName is the name the server gave, cleaned of control and
+// direction characters. The mailbox keeps the raw name, which a forward quotes.
+func senderDisplayName(mb domainmail.Mailbox) string {
+	dn, _ := mb.DisplayName().Get()
+	return domainmail.SanitizeDisplayName(dn)
+}
+
+// senderDisplayAddress is the address cleaned the way the name is, so that a
+// direction character in it cannot reorder what is drawn. The mailbox keeps the
+// raw address, which replies and forwards use.
+func senderDisplayAddress(mb domainmail.Mailbox) string {
+	return domainmail.SanitizeDisplayName(mb.Address())
 }
 
 func messageSenderFull(msg domainmail.Message) string {
@@ -696,8 +710,8 @@ func messageSenderFull(msg domainmail.Message) string {
 	if !ok {
 		return "Unknown sender"
 	}
-	if dn, hasDN := mb.DisplayName().Get(); hasDN && strings.TrimSpace(dn) != "" {
-		return fmt.Sprintf("%s <%s>", strings.TrimSpace(dn), mb.Address())
+	if dn := senderDisplayName(mb); dn != "" {
+		return fmt.Sprintf("%s <%s>", dn, senderDisplayAddress(mb))
 	}
-	return mb.Address()
+	return senderDisplayAddress(mb)
 }

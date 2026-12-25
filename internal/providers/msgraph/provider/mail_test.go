@@ -346,6 +346,7 @@ func TestProvider_401InvalidatesAndRefreshesWhile403PreservesToken(t *testing.T)
 			w.WriteHeader(int(createFolderStatus.Load()))
 		case r.Method == http.MethodPost && r.URL.Path == "/v1.0/me/sendMail":
 			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte(`{"error":{"code":"ErrorAccessDenied","message":"synthetic"}}`))
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}

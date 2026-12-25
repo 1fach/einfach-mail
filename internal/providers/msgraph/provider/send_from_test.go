@@ -105,7 +105,9 @@ func TestProvider_RefusedSenderIsDistinctFromMissingPermission(t *testing.T) {
 	}{
 		{"send as denied", http.StatusForbidden, "ErrorSendAsDenied", appmail.ErrSenderRejected},
 		{"invalid sender", http.StatusBadRequest, "ErrorInvalidSender", appmail.ErrSenderRejected},
-		{"missing permission", http.StatusForbidden, "", appmail.ErrSendPermissionRequired},
+		{"missing permission", http.StatusForbidden, "ErrorAccessDenied", appmail.ErrSendPermissionRequired},
+		{"blocked account", http.StatusForbidden, "ErrorAccountSuspend", appmail.ErrSendBlocked},
+		{"unknown refusal", http.StatusForbidden, "", appmail.ErrSendRefused},
 		{"other rejection", http.StatusBadRequest, "ErrorInvalidRecipients", appmail.ErrSendRejected},
 		{"timeout", http.StatusRequestTimeout, "ErrorSendAsDenied", appmail.ErrSendOutcomeUnknown},
 	}
