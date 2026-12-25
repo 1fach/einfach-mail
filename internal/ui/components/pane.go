@@ -74,6 +74,9 @@ type PaneActionSpec struct {
 	Label    func() string
 	Icon     *ui.SVG
 	IconOnly bool
+	// Compact makes the button as tall as a plain control, for one that sits
+	// in a form or on a card and not in a toolbar.
+	Compact  bool
 	Disabled func() bool
 	Focus    *FocusTarget
 	OnClick  func()
@@ -92,6 +95,9 @@ func PaneAction(spec PaneActionSpec) ui.Element {
 				s.BoxShadow{Y: 4, Blur: 12, Color: p.AccentSoft},
 			),
 		)
+	if spec.Compact {
+		btn.Style(s.Height(theme.Length(theme.ControlHeight)))
+	}
 	if spec.IconOnly {
 		btn.Tooltip(orZero(spec.Label))
 	}

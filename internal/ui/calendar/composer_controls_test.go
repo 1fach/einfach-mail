@@ -314,3 +314,55 @@ func TestAnAttendeeChipShowsItsAddressInATooltip(t *testing.T) {
 	}
 	t.Fatalf("no chip for the attendee; texts=%q", h.tt.Texts())
 }
+
+// The editor's and the response's switches are the Settings switch: a 40 by 24
+// track, not the stock 36 by 20 one.
+func TestEveryCalendarSwitchIsTheSharedFortyByTwentyFourTrack(t *testing.T) {
+	h := newHarness(t, domainaccount.FullCalendarCapabilities(), func(h *harness) { h.seedInvitationAndMeeting(t) })
+	h.waitSynced()
+	h.click("New event")
+	h.waitMeetingSupport(meetingSupportAllowed)
+	for _, name := range []string{"All day", "Online meeting"} {
+		if b := h.mustHave(ui.RoleSwitch, name).Bounds; b.W != 40 || b.H != 24 {
+			t.Errorf("%s is %vx%v, want 40x24", name, b.W, b.H)
+		}
+	}
+	h.click("Cancel")
+	h.openResponse(t, "Accept")
+	if b := h.mustHave(ui.RoleSwitch, "Tell organizer").Bounds; b.W != 40 || b.H != 24 {
+		t.Errorf("Tell organizer is %vx%v, want 40x24", b.W, b.H)
+	}
+}
+
+// inkWidth is how far apart the first and last marks inside r are, against
+// the color at its top left corner.
+func (h *harness) inkWidth(r ui.Rect) float32 {
+	img := h.tt.Image()
+	bg := pixelOf(img, r.X+1, r.Y+1)
+	first, last := float32(-1), float32(-1)
+	for x := r.X + 1; x < r.X+r.W-1; x++ {
+		for y := r.Y + 1; y < r.Y+r.H-1; y++ {
+			if pixelOf(img, x, y) != bg {
+				if first < 0 {
+					first = x
+				}
+				last = x
+				break
+			}
+		}
+	}
+	return last - first
+}
+
+// The design's attendee entry is set in 14 px, as are the other rows' texts. At
+// 13 px the same placeholder is about 7 percent narrower, 126 against 136.
+func TestTheAttendeePlaceholderIsSetIn14Pixels(t *testing.T) {
+	h := newHarness(t, domainaccount.FullCalendarCapabilities(), nil)
+	h.waitSynced()
+	h.click("New event")
+	field := h.mustHave(ui.RoleTextField, "Attendee email address").Bounds
+	got := h.inkWidth(field)
+	if got < 131 {
+		t.Errorf("the placeholder is %.0f px wide, which is a 13 px text", got)
+	}
+}

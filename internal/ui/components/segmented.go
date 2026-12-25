@@ -68,7 +68,7 @@ func PillSegmented(spec PillSegmentedSpec) ui.Element {
 		).
 		Children(func() {
 			eachPlace(spec.Segments, func(_ int, segment func() PillSegment) {
-				pillSegment(parts.Segment(), segment, spec.SegmentWidth)
+				pillSegment(parts.Segment(), segment, spec)
 			})
 		})
 }
@@ -87,7 +87,16 @@ func roomy(spec PillSegmentedSpec) s.Attr {
 	return s.Of(s.Height(theme.Length(pillRoomyHeight)), s.Padding(pillRoomyPadding))
 }
 
-func pillSegment(el ui.Element, segment func() PillSegment, width float32) {
+// segmentHeight fills the track: a roomy track of 38 with 3 px of padding holds
+// a thumb of 32.
+func segmentHeight(spec PillSegmentedSpec) func() float32 {
+	if spec.Roomy {
+		return theme.Length(theme.ControlHeight)
+	}
+	return theme.Length(theme.ControlHeightSmall)
+}
+
+func pillSegment(el ui.Element, segment func() PillSegment, spec PillSegmentedSpec) {
 	p := theme.Of()
 	iconOnly := func() bool { return segment().Icon != nil }
 	el.
@@ -95,8 +104,8 @@ func pillSegment(el ui.Element, segment func() PillSegment, width float32) {
 		Tooltip(func() string { return segment().tooltip() }).
 		Disabled(func() bool { return segment().Disabled }).
 		Style(
-			s.Height(theme.Length(theme.ControlHeightSmall)), s.Radius(theme.RadiusPill),
-			s.Align(s.Center), s.Justify(s.Center), s.Padding(0, theme.SpaceM), sharedWidth(width),
+			s.Height(segmentHeight(spec)), s.Radius(theme.RadiusPill),
+			s.Align(s.Center), s.Justify(s.Center), s.Padding(0, theme.SpaceM), sharedWidth(spec.SegmentWidth),
 			s.FontSize(theme.Label), s.FontWeight(s.Medium), s.TextColor(p.TextMuted),
 			s.Dynamic(func() s.Attr {
 				if iconOnly() {

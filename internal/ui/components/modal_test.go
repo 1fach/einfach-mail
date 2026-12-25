@@ -39,18 +39,26 @@ func TestModalFrameStoresOnlyPlacementsInsideTheWindowAtLeastTheMinimumSize(t *t
 func TestModalFrameFitClampsEveryWayItCanBePlaced(t *testing.T) {
 	natural := ui.Size{Width: 840, Height: 640}
 	var f ModalFrame
-	if r := f.fit(natural, 300, 200, 1); r.w != 300 || r.h != 200 || r.x != 0 || r.y != 0 {
+	if r := f.fit(natural, 300, 200, 0, 1); r.w != 300 || r.h != 200 || r.x != 0 || r.y != 0 {
 		t.Fatalf("a window below the least size holds the panel at its own size: %+v", r)
 	}
-	if r := f.fit(natural, 1280, 800, 1); r != (modalRect{220, 80, 840, 640}) {
+	if r := f.fit(natural, 1280, 800, 0, 1); r != (modalRect{220, 80, 840, 640}) {
 		t.Fatalf("an unplaced panel is centered at its natural size: %+v", r)
 	}
+	// Below a 44 px title bar the panel is centered on the whole window, as
+	// long as that leaves the title bar free.
+	if r := f.fit(natural, 1440, 856, 44, 1); r.y+44 != 130 || r.x != 300 {
+		t.Fatalf("an unplaced panel is centered on the whole window: %+v", r)
+	}
+	if r := f.fit(natural, 1000, 400, 44, 1); r.y != 0 {
+		t.Fatalf("a panel too tall to clear the title bar sits at the room's top: %+v", r)
+	}
 	f.set(modalRect{x: -50, y: -50, w: 5000, h: 5000})
-	if r := f.fit(natural, 1000, 700, 1); r != (modalRect{0, 0, 1000, 700}) {
+	if r := f.fit(natural, 1000, 700, 0, 1); r != (modalRect{0, 0, 1000, 700}) {
 		t.Fatalf("an oversized frame fits the window: %+v", r)
 	}
 	f.set(modalRect{x: 900, y: 600, w: 600, h: 400})
-	if r := f.fit(natural, 1000, 700, 1); r.x != 400 || r.y != 300 {
+	if r := f.fit(natural, 1000, 700, 0, 1); r.x != 400 || r.y != 300 {
 		t.Fatalf("an off screen frame is pulled in: %+v", r)
 	}
 }

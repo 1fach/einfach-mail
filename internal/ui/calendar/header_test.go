@@ -287,21 +287,47 @@ func overlap(a, b ui.Rect) float32 {
 	return w * height
 }
 
-func TestRangeTitleNamesTheYearOnBothEndsWhenTheRangeCrossesIt(t *testing.T) {
+func TestRangeTitleShortensMonthsAcrossMonthsAndNamesTheYearOnBothEndsAcrossYears(t *testing.T) {
 	account := applicationtest.AccountID("calendar")
 	for _, tc := range []struct {
 		kind  PeriodKind
 		start components.Date
 		want  string
 	}{
-		{PeriodWeek, date(2029, time.December, 31), "December 31, 2029 – January 6, 2030"},
-		{PeriodWeek, date(2030, time.January, 28), "January 28 – February 3, 2030"},
+		{PeriodWeek, date(2029, time.December, 31), "Dec 31, 2029 – Jan 6, 2030"},
+		{PeriodWeek, date(2030, time.January, 28), "Jan 28 – Feb 3, 2030"},
 		{PeriodWeek, date(2030, time.January, 7), "January 7 – 13, 2030"},
+		{PeriodWeek, date(2026, time.November, 30), "Nov 30 – Dec 6, 2026"},
+		{PeriodWeek, date(2026, time.December, 28), "Dec 28, 2026 – Jan 3, 2027"},
 		{PeriodDay, date(2030, time.January, 9), "January 9, 2030"},
 	} {
 		got := periodRangeLabel(periodForZone(tc.kind, account, tc.start, time.UTC, time.Monday))
 		if got != tc.want {
 			t.Errorf("%v from %v reads %q, want %q", tc.kind, tc.start, got, tc.want)
 		}
+	}
+}
+
+// A week across two months has the longer title. With the details open it must
+// still fit the strip beside the rest of the controls, on one row.
+func TestAWeekAcrossMonthsKeepsTheHeaderOnOneRowBesideOpenDetails(t *testing.T) {
+	const offsite = "Synthetic offsite"
+	h := newHarness(t, domainaccount.FullCalendarCapabilities(), nil)
+	h.waitSynced()
+	h.seedAllDayDelta("offsite", offsite, domainDateOf(t, 2030, time.January, 30), domainDateOf(t, 2030, time.January, 31))
+	h.cal.ChangePeriod(3)
+	h.waitSynced()
+	h.waitFor("the event", func() bool { return h.tt.HasText(offsite) })
+	h.click(offsite)
+	h.mustHave(ui.RoleRegion, "Event details")
+
+	title := h.mustHave(ui.RoleHeading, h.cal.headerTitle())
+	grid := h.mustHave(ui.RoleGroup, "Week grid").Bounds
+	sync := h.mustHave(ui.RoleButton, "Sync").Bounds
+	if sync.Y+sync.H > theme.PaneHeaderHeight || title.Bounds.Y+title.Bounds.H > theme.PaneHeaderHeight {
+		t.Errorf("the strip wraps: Sync %+v, title %+v, in a %v px strip", sync, title.Bounds, theme.PaneHeaderHeight)
+	}
+	if grid.Y > theme.PaneHeaderHeight+1 {
+		t.Errorf("the grid starts at y=%v, below the %v px strip", grid.Y, theme.PaneHeaderHeight)
 	}
 }

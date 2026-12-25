@@ -236,6 +236,135 @@ func TestPolicyRefusalOfAnOnlineMeetingIsExplainedAndLeavesNothingPending(t *tes
 	}
 }
 
+func TestTheServersRefusalStripIsInViewInAShortWindow(t *testing.T) {
+	account := domainaccount.NewCapabilities(domainaccount.FullMailCapabilities(), domainaccount.FullCalendarCapabilities())
+	h := newHarnessSized(t, regionDE, account, 1400, 400, ui.TesterOptions{}, func(h *harness) {
+		h.provider.CreateFn = func(domaincalendar.EventCreation) (domaincalendar.Occurrence, error) {
+			return domaincalendar.Occurrence{}, fmt.Errorf("%w: %w", appcalendar.ErrEventCreationRejected, appcalendar.ErrOnlineMeetingRejected)
+		}
+	})
+	h.waitSynced()
+	h.click("New event")
+	h.waitMeetingSupport(meetingSupportAllowed)
+	h.clickSwitch("Online meeting")
+	h.cal.composer.subject = "Synthetic planning"
+	h.click("Create event")
+	h.waitFor("explained", func() bool { return h.tt.HasText(meetingRefusedCreation) })
+	h.tt.Advance(time.Second)
+	h.tt.Frame()
+	strip := h.mustHave(ui.RoleText, meetingRefusedCreation).Bounds
+	if strip.H == 0 || strip.Y < 0 || strip.Y+strip.H > 400 {
+		t.Errorf("the refusal strip %+v is outside the 400 px window", strip)
+	}
+}
+
+// refusedInAShortWindow edits an event in a window too short for the whole
+// form, has the server refuse the change and waits for the strip. An edit
+// stays open for another try, where a refused new event does not.
+func refusedInAShortWindow(t *testing.T) *harness {
+	t.Helper()
+	account := domainaccount.NewCapabilities(domainaccount.FullMailCapabilities(), domainaccount.FullCalendarCapabilities())
+	h := newHarnessSized(t, regionDE, account, 1400, 400, ui.TesterOptions{}, func(h *harness) {
+		h.seedDeltaWithDetails("e", "Synthetic review", 15, domaincalendar.OnlineMeetingProviderTeamsForBusiness)
+		h.provider.UpdateFn = func(domaincalendar.EventUpdate) (domaincalendar.Occurrence, error) {
+			return domaincalendar.Occurrence{}, appcalendar.ErrEventUpdateRejected
+		}
+	})
+	h.openEditor("Synthetic review")
+	h.typeInto(ui.RoleTextField, "Title", "Synthetic review moved")
+	h.click("Save changes")
+	h.waitRefusal()
+	h.settle()
+	return h
+}
+
+// waitRefusal returns in the frame the refusal shows in, before the form
+// finished scrolling to it.
+func (h *harness) waitRefusal() {
+	h.t.Helper()
+	h.waitFor("refused", func() bool { return h.cal.composer.phase == phaseUpdateFailed })
+}
+
+func (h *harness) settle() {
+	h.tt.Advance(time.Second)
+	h.tt.Frame()
+}
+
+func (h *harness) refusalNote() string { return h.cal.composer.statusText() }
+
+// refusalStripInView reports whether the strip shows above the dialog's
+// buttons, which stay where they are as the form scrolls.
+func (h *harness) refusalStripInView() bool {
+	strip := h.mustHave(ui.RoleText, h.refusalNote()).Bounds
+	buttons := h.mustHave(ui.RoleButton, "Save changes").Bounds
+	return strip.H > 0 && strip.Y >= 0 && strip.Y+strip.H <= buttons.Y
+}
+
+// scrollFormUp scrolls the composer back to its first row and returns where
+// the Reminder picker sits, which only the scroll position moves.
+func (h *harness) scrollFormUp() float32 {
+	h.t.Helper()
+	dialog := h.mustHave(ui.RoleDialog, "").Bounds
+	h.tt.Scroll(ui.Point{X: dialog.X + dialog.W/2, Y: dialog.Y + dialog.H/2}, 0, -5000)
+	h.settle()
+	return h.mustHave(ui.RolePopUpButton, "Reminder").Bounds.Y
+}
+
+func TestTheRefusalStripDoesNotPullTheFormBackWhileSomeoneEdits(t *testing.T) {
+	for name, edit := range map[string]func(h *harness){
+		"turning off the online meeting": func(h *harness) { h.clickSwitch("Online meeting") },
+		// The form grows without the focus moving, which would scroll by itself.
+		"adding an attendee": func(h *harness) {
+			h.change(func() {
+				h.cal.composer.attendees.input = "ada@example.test"
+				h.cal.composer.attendees.add(nil)
+			})
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := refusedInAShortWindow(t)
+			if !h.refusalStripInView() {
+				t.Fatal("the refusal strip is not in view")
+			}
+			top := h.scrollFormUp()
+			edit(h)
+			h.settle()
+			if got := h.mustHave(ui.RolePopUpButton, "Reminder").Bounds.Y; got != top {
+				t.Errorf("Reminder picker moved from %v to %v: the form scrolled away from the person editing", top, got)
+			}
+		})
+	}
+}
+
+func TestTheFormStaysPutOnceTheRefusalStripCameIntoView(t *testing.T) {
+	h := refusedInAShortWindow(t)
+	anchor := h.mustHave(ui.RolePopUpButton, "Reminder").Bounds.Y
+	h.change(func() {
+		h.cal.composer.attendees.input = "ada@example.test"
+		h.cal.composer.attendees.add(nil)
+	})
+	h.settle()
+	if got := h.mustHave(ui.RolePopUpButton, "Reminder").Bounds.Y; got != anchor {
+		t.Errorf("Reminder picker moved from %v to %v: the form kept following its end", anchor, got)
+	}
+}
+
+// A form that fits shows the strip without scrolling, so the follow has not
+// reached the end when the person takes over.
+func TestTheSameRefusalComesIntoViewAgain(t *testing.T) {
+	h := refusedInAShortWindow(t)
+	h.scrollFormUp()
+	if h.refusalStripInView() {
+		t.Fatal("the strip is still in view after scrolling to the top")
+	}
+	h.click("Save changes")
+	h.waitRefusal()
+	h.settle()
+	if !h.refusalStripInView() {
+		t.Error("a second, identical refusal did not bring the strip into view")
+	}
+}
+
 func TestServerThatDeclinesTheOnlineMeetingStillCreatesTheEventAndSaysSo(t *testing.T) {
 	h := newHarness(t, domainaccount.FullCalendarCapabilities(), func(h *harness) {
 		h.provider.CreateFn = func(creation domaincalendar.EventCreation) (domaincalendar.Occurrence, error) {

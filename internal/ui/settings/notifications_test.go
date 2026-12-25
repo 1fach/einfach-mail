@@ -227,3 +227,28 @@ func TestNotificationsSectionFitsCompactRail(t *testing.T) {
 		}
 	}
 }
+
+// The design's choice rows are 44 tall, and the heading is 8 px over the group.
+func TestNotificationChoiceRowsAre44TallUnderAHeading8PixelsAbove(t *testing.T) {
+	h := newSettingsHarness(NewMemoryStore(AppearanceSettings{}))
+	tt := openNotifications(t, h, 1440, 900)
+	var rows []ui.Rect
+	for _, name := range []string{"Private", "Sender and subject", "Off"} {
+		row, ok := tt.AccessByRole(ui.RoleRadio, name)
+		if !ok {
+			t.Fatalf("no %q choice; texts %q", name, tt.Texts())
+		}
+		if row.Bounds.H < 43.5 || row.Bounds.H > 44.5 {
+			t.Errorf("%q is %.1f tall, want 44", name, row.Bounds.H)
+		}
+		rows = append(rows, row.Bounds)
+	}
+	heading, ok := tt.AccessByRole(ui.RoleText, "New mail notifications")
+	group, groupOK := tt.AccessByRole(ui.RoleGroup, "New mail notifications")
+	if !ok || !groupOK {
+		t.Fatalf("heading or group missing; texts %q", tt.Texts())
+	}
+	if gap := group.Bounds.Y - (heading.Bounds.Y + heading.Bounds.H); gap < 7.5 || gap > 8.5 {
+		t.Errorf("the heading is %.1f px over the group, want 8", gap)
+	}
+}

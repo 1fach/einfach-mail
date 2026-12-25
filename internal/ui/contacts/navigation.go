@@ -23,7 +23,7 @@ const (
 func (v *View) BuildNavigation() {
 	v.attach()
 	ui.Column().Key("contacts-navigation").
-		Style(s.Grow(1), s.MinHeight(0), s.Padding(theme.SpaceS), s.Gap(theme.SpaceXXS)).
+		Style(s.Grow(1), s.MinHeight(0), s.Padding(theme.SpaceL, theme.SpaceM), s.Gap(theme.SpaceXXS)).
 		Children(func() {
 			components.NavItem(components.NavItemSpec{
 				ID:           "contacts-all",
