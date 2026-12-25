@@ -351,3 +351,34 @@ export messageListPane = frame {
     }
   }
 }
+
+export readOnlyMessageList = frame : messageListPane {
+  doc: "A read-only account. The badge takes its room from search.",
+  left: 692px,
+  top: 0px,
+
+  listHeader {
+    overrides: [
+      insert(readOnlyBadge, after = messageListPane.listHeader.search)
+    ],
+
+    search {
+      width: 221px
+    }
+  }
+
+  readOnlyBadge = frame {
+    meta: {code: "internal/ui/mail/header.go"},
+    layout: {stack: {align-items: .center}},
+    fill: {color: palette.colors.text-primary, opacity: 0.1},
+    corner-radius: metrics.lengths.radius-pill,
+    padding: [0px, 6px],
+    children: readOnlyLabel,
+
+    readOnlyLabel = text {
+      fill: palette.colors.text-muted,
+      contents: "Read-only",
+      font-size: typo.typeScale.caption
+    }
+  }
+}

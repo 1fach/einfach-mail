@@ -11,7 +11,7 @@ shadow, a 1 px hairline on the edge they share with the next pane.
   `mailSidebar`.
 - `message-list.elyx`: a header strip of sidebar toggle, search and Sync,
   then Focused / Other and date-grouped rows with inline chips and
-  attachment pills.
+  attachment pills. `readOnlyMessageList` adds the Read-only badge.
 - `reading-pane.elyx`: a header strip of glass pill groups over the opaque
   reading surface; its Pop out pill opens the message in its own
   window. `readingPlaceholder` is the pane with nothing to show, laid out
