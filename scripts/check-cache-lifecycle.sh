@@ -4,7 +4,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd -P)"
 
-SYNC_COMMIT="d1eb314"
+SYNC_COMMIT="11fba9e"
 TLA2TOOLS_URL="https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar"
 TLA2TOOLS_SHA256="936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88"
 
@@ -18,6 +18,9 @@ COVERED_PATHS=(
   "internal/persistence/store/store.go"
   "internal/persistence/store/flock.go"
   "internal/persistence/store/paths.go"
+  "internal/persistence/store/rollback.go"
+  "internal/persistence/store/migrations.go"
+  "internal/persistence/store/compatibility.go"
   "internal/persistence/crypto/key.go"
 )
 
