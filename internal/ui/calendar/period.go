@@ -3,6 +3,7 @@ package calendar
 import (
 	"fmt"
 	"os"
+	"sort"
 	"strings"
 	"time"
 
@@ -247,8 +248,22 @@ func noonUTC(date components.Date) time.Time {
 	return time.Date(date.Year, date.Month, date.Day, 12, 0, 0, 0, time.UTC)
 }
 
+// localMidnight is the first instant of the local day of date. Every view and
+// the range it asks for take the start of a day from here. A clock change at
+// midnight moves it. The day starts at 01:00 when 00:00 is skipped, and at the
+// first 00:00 when it comes twice. A day that is skipped whole starts where the
+// next one does.
 func localMidnight(date components.Date, zone *time.Location) time.Time {
-	return time.Date(date.Year, date.Month, date.Day, 0, 0, 0, 0, zone)
+	// time.Date cannot say it. For a repeated 00:00 it may name the second one,
+	// and for a skipped 00:00 an instant of the day before. No zone is a day
+	// away from UTC, so the day starts within a day of its UTC midnight.
+	from := time.Date(date.Year, date.Month, date.Day, 0, 0, 0, 0, time.UTC).Add(-24 * time.Hour)
+	const searched = 48 * 60 * 60
+	seconds := sort.Search(searched, func(i int) bool {
+		local := components.DateOf(from.Add(time.Duration(i) * time.Second).In(zone))
+		return compareDates(local, date) >= 0
+	})
+	return from.Add(time.Duration(seconds) * time.Second).In(zone)
 }
 
 func compareDates(a, b components.Date) int { return noonUTC(a).Compare(noonUTC(b)) }
