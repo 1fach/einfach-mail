@@ -1,8 +1,6 @@
 package calendar
 
 import (
-	"math"
-
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
@@ -163,9 +161,10 @@ func (v *View) buildComposerBody(comp *composer) {
 	ui.Column().Key("composer-body").Style(s.Width(width), s.MaxHeight(maxHeight)).Children(func() {
 		v.buildComposerHeader(comp)
 		v.buildScopeNote(comp)
-		scroll := ui.NewScrollState()
-		ui.ScrollView().Key("composer-scroll").TrackScroll(scroll).Style(s.Grow(1), s.MinHeight(0)).Children(func() {
-			v.buildComposerForm(comp, scroll)
+		follow := &endFollow{scroll: ui.NewScrollState()}
+		follow.yieldTo(ui.ScrollView().Key("composer-scroll").TrackScroll(follow.scroll)).
+			Style(s.Grow(1), s.MinHeight(0)).Children(func() {
+			v.buildComposerForm(comp, follow)
 		})
 		v.buildComposerButtons(comp)
 	})
@@ -273,8 +272,8 @@ func composerNotice(key string, content func()) {
 	ui.Column().Key(key).Style(s.NoShrink(true), s.Gap(theme.SpaceM), s.Padding(theme.SpaceL, composerPadX)).Children(content)
 }
 
-// buildComposerForm fills scroll, the state of the dialog's scroll container.
-func (v *View) buildComposerForm(comp *composer, scroll *ui.ScrollState) {
+// buildComposerForm fills the dialog's scroll container, which follow scrolls.
+func (v *View) buildComposerForm(comp *composer, follow *endFollow) {
 	p := theme.Of()
 	ui.Column().Key("composer-form").Style(s.NoShrink(true)).Children(func() {
 		ui.Show(v.when(func() bool { return comp.phase == phaseChooseScope }), func() { questionNotice("composer-scope", func() { v.buildScopeChoice(comp) }) })
@@ -297,20 +296,21 @@ func (v *View) buildComposerForm(comp *composer, scroll *ui.ScrollState) {
 			})
 		})
 		ui.Show(v.when(comp.statusStrip), func() {
-			components.InfoBar(live(v, func() components.InfoBarSpec {
+			strip := components.InfoBar(live(v, func() components.InfoBarSpec {
 				return components.InfoBarSpec{
 					ID: "composer-status", Tone: comp.statusTone(), Message: comp.statusText(),
 					Alert: comp.statusTone() == theme.ToneError, Flush: true,
 				}
 			}))
 			// The strip is the outcome of a write and ends the form, so a short
-			// window scrolls to the end, as a refused draft shows its row. The
-			// end moves while the strip lays out, so the scroll follows it.
-			status := live(v, comp.statusText)
+			// window scrolls to it once for each outcome. A strip that shows
+			// again with the same words is a new outcome, as the form was
+			// rebuilt for it.
+			status, size, shown := live(v, comp.statusText), strip.Size(), ""
 			ui.Effect(func() {
-				status()
-				scroll.MaxY()
-				scroll.ScrollTo(0, math.MaxFloat32)
+				text := status()
+				follow.step(text != shown, size.Get().Height > 0)
+				shown = text
 			})
 		})
 		ui.Show(v.when(comp.needsPermissionReview), func() { components.InfoBar(live(v, v.permissionNotice)) })
