@@ -1,6 +1,7 @@
 package mail
 
 import (
+	"strings"
 	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
@@ -38,7 +39,8 @@ type markState struct {
 // afterEdit runs after each edit the person makes in the message. Where the
 // edit typed the space that finishes a mark at the start of a body paragraph,
 // the paragraph becomes its block, as a step of undo of its own, so that
-// Ctrl+Z brings the typed mark back as text.
+// Ctrl+Z brings the typed mark back as text. In an empty item of a list, the
+// mark of the list's own kind is taken as the item's marker in the same way.
 func (cs *composerState) afterEdit(convert bool) {
 	text := ui.Untrack(cs.doc.Text)
 	prev := cs.marks.text
@@ -50,12 +52,53 @@ func (cs *composerState) afterEdit(convert bool) {
 	if anchor != caret {
 		return
 	}
+	if !onlySpaceTyped(prev, text, caret) {
+		return
+	}
 	for _, mark := range typedMarks {
-		if start, ok := typedMarkStart(text, caret, mark); ok && onlySpaceTyped(prev, text, caret) {
-			cs.convertMark(mark, start, caret)
+		if start, ok := typedMarkStart(text, caret, mark); ok {
+			cs.convert(start, caret, mark.set)
 			return
 		}
 	}
+	if start, ok := ownListMarkStart(text, caret); ok {
+		cs.convert(start, caret, nil)
+	}
+}
+
+// ownListMarkStart is where an empty item of a bulleted or numbered list
+// starts when all it holds is the mark of its own kind, typed as the person
+// writes a list in Markdown. The item already is what the mark would make, so
+// the mark is taken as its marker.
+func ownListMarkStart(text richtext.Text, caret int) (int, bool) {
+	start, end := text.ParagraphRange(caret)
+	style := text.ParagraphStyleAt(caret)
+	style.ID, style.List, style.Indent = "", richtext.NoList, 0
+	if end != caret || style != (richtext.ParagraphStyle{}) {
+		return 0, false
+	}
+	typed := text.Slice(start, end).String()
+	switch text.ParagraphStyleAt(caret).List {
+	case richtext.Bullets:
+		return start, typed == "- "
+	case richtext.Numbers:
+		return start, isNumberMark(typed)
+	}
+	return 0, false
+}
+
+// isNumberMark is true for digits and ". ", as 12. is typed.
+func isNumberMark(typed string) bool {
+	digits, ok := strings.CutSuffix(typed, ". ")
+	if !ok || digits == "" {
+		return false
+	}
+	for _, r := range digits {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 // typedMarkStart is where the paragraph starts when mark ends at caret and
@@ -80,10 +123,15 @@ func onlySpaceTyped(prev, text richtext.Text, caret int) bool {
 	return text.Len() == prev.Len()+1 && text.Slice(caret-1, caret).String() == " " && text.Delete(caret-1, caret).Equal(prev)
 }
 
-func (cs *composerState) convertMark(mark typedMark, start, caret int) {
+// convert takes the typed mark between start and caret out of the text, as a
+// step of undo of its own, and has format change the style of its paragraph
+// when there is one to change.
+func (cs *composerState) convert(start, caret int, format func(*richtext.ParagraphStyle)) {
 	cs.doc.Edit(func(e *richtext.Edit) {
 		e.ReplaceString(start, caret, "", richtext.Attributes{})
-		e.FormatParagraphs(start, start, mark.set)
+		if format != nil {
+			e.FormatParagraphs(start, start, format)
+		}
 		e.Select(start, start)
 	})
 	cs.marks.text = ui.Untrack(cs.doc.Text)

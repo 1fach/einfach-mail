@@ -164,25 +164,33 @@ func TestTypedMarkAtTheStartOfAnExistingParagraphKeepsItsText(t *testing.T) {
 	}
 }
 
-// The marks are not taken in a list, a quote, a heading or code.
+// The marks are not taken in a quote, a heading or code, and a list takes only
+// the mark of its own kind (see TestListItemTakesTheMarkOfItsOwnKind).
 func TestTypedMarkIsNotTakenInsideABlock(t *testing.T) {
 	t.Parallel()
 	ui.TakeTurn(t)
 	for _, tc := range []struct {
-		name string
-		make func(cs *composerState, tt *ui.Tester)
+		name, typed string
+		make        func(cs *composerState, tt *ui.Tester)
 	}{
-		{"list", func(cs *composerState, _ *ui.Tester) { cs.doc.ToggleList(richtext.Bullets) }},
-		{"quote", func(cs *composerState, _ *ui.Tester) { cs.doc.ToggleQuote() }},
-		{"heading", func(cs *composerState, _ *ui.Tester) { cs.doc.SetHeading(composerHeadingLevel) }},
-		{"code", func(cs *composerState, tt *ui.Tester) { tt.Command("codeBlock") }},
+		{"quote", "- x", func(cs *composerState, _ *ui.Tester) { cs.doc.ToggleQuote() }},
+		{"heading", "- x", func(cs *composerState, _ *ui.Tester) { cs.doc.SetHeading(composerHeadingLevel) }},
+		{"code", "- x", func(cs *composerState, tt *ui.Tester) { tt.Command("codeBlock") }},
+		{"bulleted item, mark of the other kind", "1. x", func(cs *composerState, _ *ui.Tester) { cs.doc.ToggleList(richtext.Bullets) }},
+		{"numbered item, mark of the other kind", "- x", func(cs *composerState, _ *ui.Tester) { cs.doc.ToggleList(richtext.Numbers) }},
+		{"bulleted item, quote mark", "> x", func(cs *composerState, _ *ui.Tester) { cs.doc.ToggleList(richtext.Bullets) }},
+		{"bulleted item, heading mark", "# x", func(cs *composerState, _ *ui.Tester) { cs.doc.ToggleList(richtext.Bullets) }},
+		{"bulleted item in a quote", "- x", func(cs *composerState, _ *ui.Tester) {
+			cs.doc.ToggleList(richtext.Bullets)
+			cs.doc.ToggleQuote()
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, tt, cs := formattingComposer(t)
 			tc.make(cs, tt)
 			before := cs.doc.Text().ParagraphStyleAt(0)
-			typeLines(tt, "- x")
-			if got := cs.bodyText(); got != "- x" {
+			typeLines(tt, tc.typed)
+			if got := cs.bodyText(); got != tc.typed {
 				t.Fatalf("text = %q, want the mark kept", got)
 			}
 			if after := cs.doc.Text().ParagraphStyleAt(0); after != before {
@@ -323,4 +331,164 @@ func TestIndentationStillNestsAListItem(t *testing.T) {
 	if got := cs.doc.Text().ParagraphStyleAt(6).Indent; got != 1 {
 		t.Fatalf("indent of the second item = %d, want 1", got)
 	}
+}
+
+// bodyHTML is the HTML of the message as it would go out.
+func bodyHTML(t *testing.T, h *mailTestHarness, cs *composerState) (html, plain string) {
+	t.Helper()
+	body, msg := cs.outgoingBody(h.view.richTextAvailable())
+	if msg != "" || !body.IsHTML() {
+		t.Fatalf("sent html=%v (%s)", body.IsHTML(), msg)
+	}
+	return body.HTML(), body.PlainText()
+}
+
+// A list typed the Markdown way: in an empty item, the mark of the item's own
+// kind is the item's marker. The item stays and the typed mark goes.
+func TestListItemTakesTheMarkOfItsOwnKind(t *testing.T) {
+	t.Parallel()
+	ui.TakeTurn(t)
+	for _, tc := range []struct {
+		name, typed, text, plain string
+		list                     richtext.ListKind
+		html                     []string
+	}{
+		{"bullets", "- one\n- two\n- three", "one\ntwo\nthree", "- one\n- two\n- three", richtext.Bullets,
+			[]string{"<li>one</li>", "<li>two</li>", "<li>three</li>"}},
+		{"numbers", "1. a\n2. b\n3. c", "a\nb\nc", "1. a\n2. b\n3. c", richtext.Numbers,
+			[]string{"<li>a</li>", "<li>b</li>", "<li>c</li>"}},
+		{"any number", "1. a\n7. b\n42. c", "a\nb\nc", "1. a\n2. b\n3. c", richtext.Numbers,
+			[]string{"<li>a</li>", "<li>b</li>", "<li>c</li>"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, tt, cs := formattingComposer(t)
+			typeLines(tt, tc.typed)
+			if got := cs.bodyText(); got != tc.text {
+				t.Fatalf("text = %q, want %q", got, tc.text)
+			}
+			for i := range strings.Count(tc.text, "\n") + 1 {
+				if got := cs.doc.Text().ParagraphStyleAt(paragraphStart(cs, i)).List; got != tc.list {
+					t.Errorf("item %d is %v, want %v", i, got, tc.list)
+				}
+			}
+			html, plain := bodyHTML(t, h, cs)
+			if plain != tc.plain {
+				t.Errorf("plain part = %q, want %q", plain, tc.plain)
+			}
+			for _, want := range tc.html {
+				if !strings.Contains(html, want) {
+					t.Errorf("html %q lacks %q", html, want)
+				}
+			}
+			if strings.Contains(html, "- ") || strings.Contains(html, ". ") {
+				t.Errorf("html %q keeps a typed mark", html)
+			}
+		})
+	}
+}
+
+// paragraphStart is the rune paragraph i of the message starts at.
+func paragraphStart(cs *composerState, i int) int {
+	at := 0
+	text := cs.doc.Text()
+	for range i {
+		_, end := text.ParagraphRange(at)
+		at = end + 1
+	}
+	return at
+}
+
+func TestNestedListItemTakesTheMarkOfItsOwnKind(t *testing.T) {
+	t.Parallel()
+	ui.TakeTurn(t)
+	h, tt, cs := formattingComposer(t)
+	typeLines(tt, "- one\n")
+	tt.Key(0, ui.KeyTab)
+	typeLines(tt, "- sub")
+	if got := cs.bodyText(); got != "one\nsub" {
+		t.Fatalf("text = %q", got)
+	}
+	style := cs.doc.Text().ParagraphStyleAt(paragraphStart(cs, 1))
+	if style.List != richtext.Bullets || style.Indent != 1 {
+		t.Errorf("the second item is %+v, want a bullet at level 1", style)
+	}
+	if _, plain := bodyHTML(t, h, cs); plain != "- one\n  - sub" {
+		t.Errorf("plain part = %q", plain)
+	}
+}
+
+// The conversion is a step of its own, as for the four marks.
+func TestListMarkTakenAsMarkerUndoesToTheTypedText(t *testing.T) {
+	t.Parallel()
+	ui.TakeTurn(t)
+	for _, undo := range []struct {
+		name string
+		do   func(tt *ui.Tester)
+	}{
+		{"Ctrl+Z", func(tt *ui.Tester) { tt.Key(ui.Cmd, ui.KeyZ) }},
+		{"Backspace", func(tt *ui.Tester) { tt.Key(0, ui.KeyBackspace) }},
+	} {
+		for _, tc := range []struct{ name, typed, taken, mark string }{
+			{"bullet", "- one\n- ", "one\n", "- "}, {"number", "1. a\n5. ", "a\n", "5. "},
+		} {
+			t.Run(undo.name+" "+tc.name, func(t *testing.T) {
+				h, tt, cs := formattingComposer(t)
+				typeLines(tt, tc.typed)
+				second := paragraphStart(cs, 1)
+				if got := cs.bodyText(); got != tc.taken {
+					t.Fatalf("text = %q, want the mark taken: %q", got, tc.taken)
+				}
+				undo.do(tt)
+				if got := cs.bodyText(); !strings.HasSuffix(got, "\n"+tc.mark) {
+					t.Fatalf("after %s: %q, want the typed mark back", undo.name, got)
+				}
+				if a, z := cs.doc.Selection(); a != second+len(tc.mark) || z != a {
+					t.Errorf("caret at %d..%d, want after the mark", a, z)
+				}
+				if got := cs.doc.Text().ParagraphStyleAt(second).List; got == richtext.NoList {
+					t.Error("undo took the item out of its list")
+				}
+				typeLines(tt, "x")
+				if got := cs.bodyText(); !strings.HasSuffix(got, "\n"+tc.mark+"x") {
+					t.Fatalf("typing on gave %q, want it not converted again", got)
+				}
+				if _, plain := bodyHTML(t, h, cs); !strings.Contains(plain, tc.mark+"x") {
+					t.Errorf("plain part %q lacks the typed text", plain)
+				}
+			})
+		}
+	}
+}
+
+// Nothing else converts in a list.
+func TestListItemTakesNoMarkButItsOwnInAnEmptyItem(t *testing.T) {
+	t.Parallel()
+	ui.TakeTurn(t)
+	t.Run("item with text", func(t *testing.T) {
+		_, tt, cs := formattingComposer(t)
+		typeLines(tt, "- one\nx")
+		cs.doc.SetSelection(paragraphStart(cs, 1), paragraphStart(cs, 1))
+		tt.Frame()
+		typeLines(tt, "- ")
+		if got := cs.bodyText(); got != "one\n- x" {
+			t.Fatalf("text = %q, want the mark kept in an item with text", got)
+		}
+	})
+	t.Run("pasted text", func(t *testing.T) {
+		_, tt, cs := formattingComposer(t)
+		typeLines(tt, "- one\n")
+		tt.SetClipboard("- ")
+		tt.Key(ui.Cmd, ui.KeyV)
+		if got := cs.bodyText(); got != "one\n- " {
+			t.Fatalf("text = %q, want the pasted mark kept", got)
+		}
+	})
+	t.Run("a task item", func(t *testing.T) {
+		_, tt, cs := formattingComposer(t)
+		cs.doc.ToggleList(richtext.Tasks)
+		typeLines(tt, "- ")
+		if got := cs.bodyText(); got != "- " {
+			t.Fatalf("text = %q", got)
+		}
+	})
 }
