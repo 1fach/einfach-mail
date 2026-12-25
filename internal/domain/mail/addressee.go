@@ -50,7 +50,8 @@ type Addressee struct {
 // that ParseRecipient rejects, such as a legacy Exchange distinguished name,
 // counts as no address, so it is never shown or used to address mail. So does
 // an address that holds a character that reorders or hides text (see
-// hasHiddenRune). ParseRecipient accepts those, because sending and the stored
+// hasHiddenRune) or whose local part holds an at sign (see
+// localPartHoldsAtSign). ParseRecipient accepts those, because sending and the stored
 // recovery markers use it, so the check is only here, where an address is
 // listed for display.
 func newAddressee(entry RecipientEntry) (Addressee, bool) {
@@ -59,7 +60,7 @@ func newAddressee(entry RecipientEntry) (Addressee, bool) {
 		name = ""
 	}
 	address, err := ParseRecipient(entry.Address)
-	if err != nil || hasHiddenRune(address.Value()) {
+	if err != nil || hasHiddenRune(address.Value()) || localPartHoldsAtSign(address.Value()) {
 		address = Recipient{}
 	}
 	if name == "" && address.address == "" {
@@ -83,15 +84,37 @@ func hasVisibleRune(name string) bool {
 }
 
 // hasHiddenRune reports whether text holds a character that a reader cannot
-// see or that reorders what is next to it: a character the display name
-// sanitizer replaces (control, line and paragraph separator, and bidirectional
-// characters), a Unicode format character (Cf, which covers zero-width spaces,
-// joiners, byte order marks and tag characters), a space other than the ASCII
-// one, or a letter that draws nothing (isBlankGlyph).
+// see, that reorders what is next to it, or that pads it: a character the
+// display name sanitizer replaces (control, line and paragraph separator, and
+// bidirectional characters), a Unicode format character (Cf, which covers
+// zero-width spaces, joiners, byte order marks and tag characters), any space
+// (Z, the ASCII one too, so a quoted local part such as "john\ smith" is no
+// address here) or a letter that draws nothing (isBlankGlyph). The zero-width
+// non-joiner and joiner are refused on purpose, although some Persian and
+// Malayalam addresses need them: they cannot reorder text, but they hide, and
+// a later change may allow them between letters.
 func hasHiddenRune(text string) bool {
 	return strings.IndexFunc(text, func(r rune) bool {
 		return isForbiddenTextRune(r) || isBlankGlyph(r) || unicode.In(r, unicode.Cf, unicode.Z)
 	}) >= 0
+}
+
+// atSigns are the characters that read as "@": the ASCII one and the two whose
+// compatibility form (Unicode NFKC and NFKD) holds one, the full-width U+FF20
+// and the small U+FE6B. The standard library has no such folding, and a scan of
+// every code point finds no other, so a short fixed list is enough.
+const atSigns = "@\uFF20\uFE6B"
+
+// HasAtSign reports whether text holds an at sign or a look-alike of one.
+func HasAtSign(text string) bool { return strings.ContainsAny(text, atSigns) }
+
+// localPartHoldsAtSign reports whether the local part of an address, which is
+// what comes before the last "@", holds an at sign or a look-alike. A quoted
+// local part may hold one, as in "ceo@bank.test-----"@evil.test, so that a cut
+// of the drawn text shows another domain than the real one.
+func localPartHoldsAtSign(address string) bool {
+	at := strings.LastIndex(address, "@")
+	return at > 0 && HasAtSign(address[:at])
 }
 
 // isBlankGlyph reports the letters and symbols that draw nothing.

@@ -737,9 +737,32 @@ func TestSenderAddressesLoseDirectionCharacters(t *testing.T) {
 	m := domainmail.NewMessage(h.inboxRef, applicationtest.MessageID("x1"), meta)
 	h.cache.SeedMessageContent(m, domainshared.Some(domainmail.NewMessageContent(
 		domainmail.NewMessageBody(domainmail.BodyTypeText, "Body for x1"), domainmail.MessageRecipients{})))
+	named := makeTestMessage(h.inboxRef, "x2", "Bo Roe", "\u2067x@evil.test", "Second plan", "p", h.now.Add(-2*time.Hour),
+		domainmail.ReadStateRead, domainshared.None[domainmail.FollowUpFlagStatus]())
+	h.cache.SeedMessageContent(named, domainshared.Some(domainmail.NewMessageContent(
+		domainmail.NewMessageBody(domainmail.BodyTypeText, "Body for x2"), domainmail.MessageRecipients{})))
 	tt := newTester(t, h.renderShell, 1440, 900)
 	t.Cleanup(h.view.Close)
 	h.waitSynced(t, tt)
+	// The list row is read to a screen reader with the sender too.
+	rowLabels := 0
+	for _, info := range tt.AccessAll() {
+		if strings.Contains(info.Name+info.Description, "tset.knab@oec") {
+			rowLabels++
+		}
+		if strings.ContainsAny(info.Name+info.Description, "\u202e\u2066\u2069") {
+			t.Errorf("the %v %q holds a direction character in its accessible text", info.Role, info.Name)
+		}
+	}
+	if rowLabels == 0 {
+		t.Error("no list row names the cleaned sender address")
+	}
+	// A row with a name reads "name <address>".
+	if !slices.ContainsFunc(tt.AccessAll(), func(info ui.AccessInfo) bool {
+		return strings.Contains(info.Name+info.Description, "Bo Roe <x@evil.test>")
+	}) {
+		t.Error("no list row reads the sender as the name and the cleaned address")
+	}
 	if err := tt.Click(recipientsSubject); err != nil {
 		t.Fatal(err)
 	}

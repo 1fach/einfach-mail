@@ -66,12 +66,6 @@ type shownRecipient struct {
 	address string
 }
 
-// atSigns are the characters that read as "@" in a name: the ASCII one and the
-// two whose compatibility form (Unicode NFKC and NFKD) holds one, the full-width
-// U+FF20 and the small U+FE6B. The standard library has no such folding, and a
-// scan of every code point finds no other, so a short fixed list is enough.
-const atSigns = "@\uFF20\uFE6B"
-
 // showRecipient picks the text of a name. A name that holds an at sign and is
 // not the address is a lookalike, so the real address replaces it. A name equal
 // to the address shows once, and a missing name shows the address.
@@ -82,7 +76,7 @@ func showRecipient(a domainmail.Addressee) shownRecipient {
 		return shownRecipient{text: name}
 	}
 	address := recipient.Value()
-	if name == "" || (strings.ContainsAny(name, atSigns) && !strings.EqualFold(name, address)) {
+	if name == "" || (domainmail.HasAtSign(name) && !strings.EqualFold(name, address)) {
 		name = address
 	}
 	return shownRecipient{text: name, address: address}
