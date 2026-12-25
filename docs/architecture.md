@@ -983,6 +983,21 @@ Every domain, application, wire, and transport type holding attachment names, ID
 - No change to the stored settings, the EWS transport or authentication, or the write-safety contracts. Only the form, the state machine, the shared normalizer and the identity check change.
 - **Not verified live:** Exchange Server sign-in with the simplified setup has **not** been tested against a real Exchange host and must not be claimed as live-verified. The behavior rests on Microsoft documentation, read-only reference inspection and synthetic fixtures.
 
+## Mail Kept While Another Destination Shows (issue #769)
+
+**Decision.** Leaving Mail for Calendar or the Address Book no longer closes the Mail pane. The workspace keeps it hidden in `Workspace.kept` and brings the same pane back on return. The message being written (text, undo steps, caret, recipients, attachments, From), the folder, the open message and a compose window all survive. The pane opts in through the optional `HideablePane` interface (`Hide`, `Show(composeTo)`). Calendar and the Address Book do not opt in and close on leaving, as before. Only one pane waits at a time.
+
+**Why not move the composer out of the view.** The composer depends on the view's workflow, its pending-send and pending-draft state, its signature and its pop-out windows. Splitting it from them would split the ownership of write safety across two layers.
+
+**What a hidden pane does.**
+- It is not mounted. It draws nothing, runs no frames and holds no web view. `Hide` returns the main reader to text, closes the attachment viewer that sits over the pane and stops the search debounce. A search that was waiting on its pause runs on return. A viewer that has a window of its own, a reader window and a compose window stay open.
+- It starts no sync. A sync, an open or a write that already runs carries on and commits to the state as usual, and a send or save started in a compose window finishes and reports as usual.
+- On return `Show` starts one sync unless one runs, as a pane made anew did. A message that is still being fetched holds its folder and would refuse the sync, so the sync starts when the open ends. Hiding again drops that request. The list may start at the top, and the focus goes back to the composer field that had it.
+- The workspace swaps the pane in only while the connected account is the one it was made for. A changed account closes it and builds a new one, so permissions never come from an old snapshot.
+- A new message asked for by the Address Book is not applied to an open message. Mail shows the open one, as every compose command already does.
+
+**No pane outlives its session.** Every path that ends the panes of a session closes the hidden pane with the mounted one, before the session. They are sign-out, restore, a permission review, an account change and `Close`. `releaseSession` closes both panes first, so the rule holds for every caller. A cache removal then meets no live handle (`ErrCacheInUse`). The sign-out order below is unchanged. The unsaved-message sentence reads both panes, so the confirmation still names a message while Calendar shows.
+
 ## Security & Reliability Contracts
 
 1. **Dependency direction:** Enforced by `internal/` package layout and verified automatically in `scripts/check-linux-local.sh`. `internal/app` is the composition root and may import `domain`, `application`, `persistence`, `providers`, and `ui`; root `main.go` may import only `internal/app`; no other layer may import `internal/app` or the root package.
@@ -1006,4 +1021,4 @@ Every domain, application, wire, and transport type holding attachment names, ID
    - A confirmed sign-out first runs a read-only check of the unresolved-send and unresolved-calendar-creation markers, off the main thread (`Hooks.SignOutBlock`). A refusal at this point is said on the account card and leaves every pane, composer and pop-out window open with its content.
    - Only when the check passes does the workspace close the panes. From then on nothing reads or writes the cache, and the removal runs under the account reservation. The cache's own check under its lock (`verifyRemovable`) stays the one that counts, so a marker that appeared after the read-only check still refuses the removal.
    - The Settings dialog is modal, so no send or event creation can start between the two checks. A send already running has its marker, and the read-only check refuses it.
-   - The confirmation adds "The message you are writing is closed and not saved." while the Mail pane's composer holds input a draft would not keep (`View.HasUnsavedComposer`).
+   - The confirmation adds "The message you are writing is closed and not saved." while the Mail pane's composer holds input a draft would not keep (`View.HasUnsavedComposer`). The hidden Mail pane counts, inline or in its compose window ([Mail Kept While Another Destination Shows](#mail-kept-while-another-destination-shows-issue-769)).

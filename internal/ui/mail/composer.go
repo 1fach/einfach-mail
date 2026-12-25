@@ -134,6 +134,9 @@ type composerState struct {
 	// bccFocus asks the Bcc row to take the focus when it is built: the Bcc
 	// button was pressed, and it is gone with its row open.
 	bccFocus bool
+	// lastFocus is the field that held the keyboard last. refocus asks that field
+	// to take it back when the form is built next: the view was out of sight.
+	lastFocus, refocus composerField
 
 	// doc is the message, the only copy of its text. A message with no
 	// formatting goes out as plain text, one with formatting as HTML.

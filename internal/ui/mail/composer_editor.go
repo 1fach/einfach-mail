@@ -149,6 +149,7 @@ func (v *View) buildComposerBody(cs *composerState) {
 	size := b.area.Size()
 	ui.Watch(size.Get, func(now, _ ui.Size) { b.areaWidth.Set(now.Width) })
 	b.followFocus()
+	v.trackFocus(cs, fieldBody, b.area)
 }
 
 // composerBody is the message field and what floats over it. The area is the
@@ -227,7 +228,8 @@ func (b *composerBody) buildEditor() {
 			).
 			OnPointer(cs.gate.pointer).
 			OnKeyUp(func(ui.KeyEvent) bool { cs.gate.keyUp(); return false })
-		if (cs.mode == composerReply || cs.mode == composerReplyAll) && v.composerMayFocus() {
+		replying := cs.mode == composerReply || cs.mode == composerReplyAll
+		if v.composerMayFocus() && cs.takesFocus(fieldBody, replying) {
 			b.editor.AutoFocus()
 		}
 	})

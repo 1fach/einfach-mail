@@ -24,9 +24,9 @@ const (
 // composerRow is one hairline row of the form: a label, then what it edits.
 // Everything on a row aligns with the rows above it, so each row of a composer
 // takes the same label width.
-func composerRow(key, label string, labelWidth float32, content func()) {
+func composerRow(key, label string, labelWidth float32, content func()) ui.Element {
 	p := theme.Of()
-	ui.Row().Key(key).
+	return ui.Row().Key(key).
 		Style(
 			s.MinHeight(theme.Length(composerRowHeight)), s.NoShrink(true), s.Align(s.Center), s.Gap(theme.SpaceS),
 			s.Padding(theme.SpaceS, theme.SpaceXL), s.BorderWidth(0, 0, 1, 0), s.BorderColor(p.Divider),
@@ -37,6 +37,37 @@ func composerRow(key, label string, labelWidth float32, content func()) {
 			).AccessHidden(true)
 			content()
 		})
+}
+
+// composerField is a field of the form that holds the keyboard.
+type composerField int
+
+const (
+	fieldNone composerField = iota
+	fieldTo
+	fieldCc
+	fieldBcc
+	fieldSubject
+	fieldBody
+)
+
+// trackFocus keeps which field held the keyboard last.
+func (v *View) trackFocus(cs *composerState, field composerField, row ui.Element) {
+	ui.Watch(row.FocusWithin, func(in, _ bool) {
+		if in {
+			v.apply(func() { cs.lastFocus = field })
+		}
+	})
+}
+
+// takesFocus says whether field asks for the keyboard as the form is built. A
+// view that was out of sight names the field that had it. Otherwise it is the
+// default one, as a new message has it.
+func (cs *composerState) takesFocus(field composerField, byDefault bool) bool {
+	if cs.refocus != fieldNone {
+		return cs.refocus == field
+	}
+	return byDefault
 }
 
 // composerInput is a text input with no box of its own, for a composerRow.
@@ -56,6 +87,7 @@ type recipientRow struct {
 	id, label string
 	value     *ui.Signal[string]
 	multi     bool
+	field     composerField
 	focus     bool
 	// trailing ends the row after the input.
 	trailing func()
@@ -65,6 +97,9 @@ func (v *View) buildComposerFormFields(cs *composerState) {
 	disabled := live(v, v.composerFieldsDisabled)
 	draftsEnabled := v.draftWritesSupported()
 	autoFocus := v.composerMayFocus()
+	// wants says whether which asks for the keyboard as the form is built.
+	wants := func(which composerField, byDefault bool) bool { return autoFocus && cs.takesFocus(which, byDefault) }
+	v.settleRefocus(cs)
 	// A new message opened with To filled starts in Subject. It reads To as it
 	// stands when the form is built, so a pop-out after the user cleared To
 	// starts there.
@@ -74,7 +109,7 @@ func (v *View) buildComposerFormFields(cs *composerState) {
 		labelWidth = composerForwardLabelWidth
 	}
 	recipients := func(r recipientRow) {
-		composerRow(fmt.Sprintf("%s-row-%d", r.id, cs.session), r.label, labelWidth, func() {
+		row := composerRow(fmt.Sprintf("%s-row-%d", r.id, cs.session), r.label, labelWidth, func() {
 			components.RecipientInput(components.RecipientInputSpec{
 				ID:          fmt.Sprintf("%s-%d", r.id, cs.session),
 				Label:       r.label,
@@ -90,6 +125,7 @@ func (v *View) buildComposerFormFields(cs *composerState) {
 				r.trailing()
 			}
 		})
+		v.trackFocus(cs, r.field, row)
 	}
 	// The notice of contacts that cannot be read is shown once, under the first
 	// recipient row.
@@ -97,7 +133,7 @@ func (v *View) buildComposerFormFields(cs *composerState) {
 		ui.Column().Style(s.Padding(0, theme.SpaceXL)).Children(v.buildContactsNotice)
 	}
 	field := func(id, label string, value *ui.Signal[string], focus bool) {
-		composerRow(fmt.Sprintf("%s-row-%d", id, cs.session), label, labelWidth, func() {
+		row := composerRow(fmt.Sprintf("%s-row-%d", id, cs.session), label, labelWidth, func() {
 			input := composerInput(value).
 				Key(fmt.Sprintf("%s-%d", id, cs.session)).
 				Label(label).
@@ -106,24 +142,25 @@ func (v *View) buildComposerFormFields(cs *composerState) {
 				input.AutoFocus()
 			}
 		})
+		v.trackFocus(cs, fieldSubject, row)
 	}
 	v.buildComposerFromRow(cs, labelWidth, disabled)
 	switch cs.mode {
 	case composerNewMessage:
-		recipients(recipientRow{id: "mail-recipient-input", label: "To", value: cs.to, multi: draftsEnabled, focus: autoFocus && !focusSubject})
+		recipients(recipientRow{id: "mail-recipient-input", label: "To", value: cs.to, multi: draftsEnabled, field: fieldTo, focus: wants(fieldTo, !focusSubject)})
 		contactsNotice()
 		// Cc and Bcc take several recipients whether or not the account saves
 		// drafts, as their text always has.
-		recipients(recipientRow{id: "mail-cc-input", label: "Cc", value: cs.cc, multi: true, trailing: func() { v.buildBccReveal(cs, disabled) }})
+		recipients(recipientRow{id: "mail-cc-input", label: "Cc", value: cs.cc, multi: true, field: fieldCc, focus: wants(fieldCc, false), trailing: func() { v.buildBccReveal(cs, disabled) }})
 		v.show(func() bool { return cs.bccShown || strings.TrimSpace(cs.bcc.Get()) != "" }, func() {
 			v.keepBccRow(cs)
 			focus := cs.bccFocus
-			recipients(recipientRow{id: "mail-bcc-input", label: "Bcc", value: cs.bcc, multi: true, focus: focus})
+			recipients(recipientRow{id: "mail-bcc-input", label: "Bcc", value: cs.bcc, multi: true, field: fieldBcc, focus: focus || wants(fieldBcc, false)})
 			if focus {
 				v.settleBccFocus(cs)
 			}
 		})
-		field("mail-subject-input", "Subject", cs.subject, autoFocus && focusSubject)
+		field("mail-subject-input", "Subject", cs.subject, wants(fieldSubject, focusSubject))
 	case composerReply:
 		composerRow("mail-reply-context", "To", labelWidth, func() {
 			ui.Text("The mail service will use the original message's reply recipients, including Reply-To when present.").
@@ -135,7 +172,7 @@ func (v *View) buildComposerFormFields(cs *composerState) {
 		buildComposerSourceNote("mail-reply-all-context", labelWidth, "Reply all goes to exactly the recipients shown above.")
 		buildComposerSourceSubject("mail-reply-all-subject", labelWidth, cs.sourceSubject, cs.hasSourceSubj)
 	case composerForward:
-		recipients(recipientRow{id: "mail-forward-recipient-input", label: "Forward to", value: cs.to, multi: true, focus: autoFocus})
+		recipients(recipientRow{id: "mail-forward-recipient-input", label: "Forward to", value: cs.to, multi: true, field: fieldTo, focus: wants(fieldTo, true)})
 		contactsNotice()
 		buildComposerSourceSubject("mail-forward-subject", labelWidth, cs.sourceSubject, cs.hasSourceSubj)
 		buildComposerSourceNote("mail-forward-context", labelWidth, "Forward the original message.")
@@ -194,6 +231,22 @@ func (v *View) keepBccRow(cs *composerState) {
 	ui.Watch(cs.bcc.Get, func(text, _ string) {
 		if strings.TrimSpace(text) != "" && !cs.bccShown {
 			v.commit(func() { cs.bccShown = true })
+		}
+	})
+}
+
+// settleRefocus ends the request that a field takes the keyboard back once the
+// form is up, so a later build of it, as a pop-out does, leaves the focus to the
+// form.
+func (v *View) settleRefocus(cs *composerState) {
+	if cs.refocus == fieldNone {
+		return
+	}
+	settled := false
+	ui.AfterFrame(func() {
+		if !settled {
+			settled = true
+			v.apply(func() { cs.refocus = fieldNone })
 		}
 	})
 }
