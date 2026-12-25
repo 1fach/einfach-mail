@@ -274,6 +274,29 @@ func TestTheFocusGoesBackToTheFieldThatHadIt(t *testing.T) {
 	}
 }
 
+func TestTheMessageDoesNotTakeTheKeyboardBackWhenItDidNotHaveIt(t *testing.T) {
+	f := newKeepFixture(t)
+	f.compose()
+	f.click("Search messages")
+	if !f.tt.Focused("Search messages") {
+		t.Fatal("the search field did not take the click")
+	}
+
+	f.goTo(DestinationCalendar)
+	f.goTo(DestinationMail)
+
+	for _, field := range []string{"To", "Subject", "Message"} {
+		if f.tt.Focused(field) {
+			t.Errorf("%s took the keyboard though the search field had it", field)
+		}
+	}
+	// What is typed goes nowhere in the message.
+	f.tt.Type("plan")
+	if f.field("Message") != "Alpha beta" || f.field("Subject") != "Synthetic plan" {
+		t.Errorf("the typing went into the message: %q %q", f.field("Subject"), f.field("Message"))
+	}
+}
+
 func TestHiddenMailDrawsNothingAndStartsNoSync(t *testing.T) {
 	f := newKeepFixture(t)
 	f.compose()
@@ -352,9 +375,34 @@ func TestQuickSwitchingBackAndForthEndsWhereTheUserIs(t *testing.T) {
 	settleWindow(t, f.tt)
 }
 
+// brightness is the mean of the red, green and blue of the window's pixels.
+func (f *keepFixture) brightness() float64 {
+	f.t.Helper()
+	img := f.tt.Image()
+	var sum, n float64
+	for y := img.Rect.Min.Y; y < img.Rect.Max.Y; y += 4 {
+		for x := img.Rect.Min.X; x < img.Rect.Max.X; x += 4 {
+			c := img.RGBAAt(x, y)
+			sum += float64(c.R) + float64(c.G) + float64(c.B)
+			n += 3
+		}
+	}
+	return sum / n
+}
+
+func (f *keepFixture) subjectHeight() float32 {
+	f.t.Helper()
+	info, ok := f.tt.AccessNamed("Subject")
+	if !ok {
+		f.t.Fatal("no Subject field")
+	}
+	return info.Bounds.H
+}
+
 func TestTheWindowThemeAndTextSizeMayChangeWhileMailIsHidden(t *testing.T) {
 	f := newKeepFixture(t)
 	f.compose()
+	lightBrightness, normalHeight := f.brightness(), f.subjectHeight()
 	f.goTo(DestinationCalendar)
 
 	f.tt.Resize(560, 900)
@@ -366,9 +414,15 @@ func TestTheWindowThemeAndTextSizeMayChangeWhileMailIsHidden(t *testing.T) {
 	if f.field("Subject") != "Synthetic plan" || f.field("Message") != "Alpha beta" {
 		t.Errorf("the message changed: %q %q", f.field("Subject"), f.field("Message"))
 	}
+	if dark := f.brightness(); dark >= lightBrightness-30 {
+		t.Errorf("the dark theme does not show: brightness %.0f, was %.0f", dark, lightBrightness)
+	}
+	if got := f.subjectHeight(); got <= normalHeight {
+		t.Errorf("the larger text does not show: Subject is %.1f high, was %.1f", got, normalHeight)
+	}
 	f.tt.Resize(1400, 900)
 	f.settle()
-	if !f.tt.HasText("Q4 release checklist") && !f.tt.HasText("Synthetic plan") {
+	if !f.tt.HasText("Synthetic plan") && !f.tt.HasText("Q4 release checklist") {
 		t.Errorf("Mail is not drawn after the window came back: %q", f.tt.Texts())
 	}
 }
@@ -390,6 +444,9 @@ func TestAddressBookNewMailShowsTheOpenMessageAndOtherwiseOpensOne(t *testing.T)
 		}
 		if f.tt.HasText("zed@example.test") {
 			t.Error("the address was applied to the open message")
+		}
+		if !f.tt.HasText("Finish or discard the open message first.") {
+			t.Errorf("nothing says why the address is not there: %q", f.tt.Texts())
 		}
 	})
 	t.Run("none is open", func(t *testing.T) {

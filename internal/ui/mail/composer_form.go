@@ -49,14 +49,23 @@ const (
 	fieldBcc
 	fieldSubject
 	fieldBody
+	// fieldElsewhere asks that no field of the form takes the keyboard: the
+	// search field or the list held it.
+	fieldElsewhere
 )
 
-// trackFocus keeps which field held the keyboard last.
+// trackFocus keeps which field of the form holds the keyboard, and none once it
+// leaves the form for the search field or the list.
 func (v *View) trackFocus(cs *composerState, field composerField, row ui.Element) {
 	ui.Watch(row.FocusWithin, func(in, _ bool) {
-		if in {
-			v.apply(func() { cs.lastFocus = field })
-		}
+		v.apply(func() {
+			switch {
+			case in:
+				cs.lastFocus = field
+			case cs.lastFocus == field:
+				cs.lastFocus = fieldNone
+			}
+		})
 	})
 }
 

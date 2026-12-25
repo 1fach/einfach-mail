@@ -320,6 +320,9 @@ type View struct {
 	syncGen        uint64
 	// syncDue is set by Show, and kept until the sync it owes starts.
 	syncDue bool
+	// hidden is set from Hide to Show. Only windows are left to act, so what
+	// they open or move goes where the person can see it.
+	hidden bool
 
 	pendingSendLoaded bool
 	pendingSend       *domainmail.PendingSend
@@ -520,6 +523,14 @@ func (v *View) Hide() {
 		}
 		v.search.pause()
 		v.syncDue = false
+		v.hidden = true
+		if cs := v.composer; cs != nil {
+			// A return that no frame has served yet still owes its field.
+			cs.hiddenFocus = cs.lastFocus
+			if cs.refocus != fieldNone {
+				cs.hiddenFocus = cs.refocus
+			}
+		}
 	})
 }
 
@@ -530,9 +541,16 @@ func (v *View) Hide() {
 // open one is shown, and the address is not applied.
 func (v *View) Show(composeTo string) {
 	v.commit(func() {
+		v.hidden = false
 		v.search.resume(v.runSearch)
-		if cs := v.composer; cs != nil && cs.open && v.composerWindow == nil {
-			cs.refocus = cs.lastFocus
+		if cs := v.composer; cs != nil {
+			if cs.open && v.composerWindow == nil {
+				cs.refocus = cs.hiddenFocus
+				if cs.refocus == fieldNone {
+					cs.refocus = fieldElsewhere
+				}
+			}
+			cs.hiddenFocus = fieldNone
 		}
 		v.pendingComposeTo = composeTo
 		v.syncDue = true
@@ -542,9 +560,10 @@ func (v *View) Show(composeTo string) {
 }
 
 // startDueSync runs the sync a return owes. A message that is being fetched
-// holds its folder, so the sync would be refused: it starts when the open ends.
+// holds its folder, and a write holds the account, so the sync would be
+// refused: it starts when they end.
 func (v *View) startDueSync() {
-	if v.syncDue && v.mainReader.detail.kind != detailLoading {
+	if v.syncDue && v.mainReader.detail.kind != detailLoading && !v.messageUpdateInProgress() {
 		v.syncDue = false
 		v.Refresh()
 	}

@@ -117,7 +117,7 @@ func (v *View) buildViewerWindow(controls PopoutWindowControls, pane *readerPane
 		components.TitleBar(popoutTitleBar("attachment-viewer-title-bar", controls))
 		v.show(pane.viewer.open, func() {
 			v.buildViewerContent(pane, nil, func() {
-				viewerWindowAction("attachment-viewer-dock", dockBackLabel, icons.DockIn, v.actIn(pane, pane.viewer.dock))
+				viewerWindowAction("attachment-viewer-dock", dockBackLabel, icons.DockIn, v.actIn(pane, v.dockViewer(pane)), live(v, func() bool { return v.dockHidden(pane) }))
 			})
 		})
 	})
@@ -200,7 +200,7 @@ func (v *View) buildViewerHeader(pane *readerPane, drag func(ui.Element), window
 
 func (v *View) buildOverlayButtons(pane *readerPane) {
 	if v.opts.PopoutHost != nil {
-		viewerWindowAction("attachment-viewer-pop-out", popOutLabel, icons.PopOut, v.actIn(pane, func() { v.popOutViewer(pane) }))
+		viewerWindowAction("attachment-viewer-pop-out", popOutLabel, icons.PopOut, v.actIn(pane, func() { v.popOutViewer(pane) }), nil)
 	}
 	closeViewer := v.actIn(pane, pane.viewer.close)
 	ui.ButtonBase().Key("attachment-viewer-close").
@@ -224,9 +224,13 @@ var viewerPill = components.GlassPillOptions{Plain: true}
 
 // viewerWindowAction is the pill of one button that moves the viewer between
 // the window it shows in and a window of its own.
-func viewerWindowAction(id, label string, icon *ui.SVG, run func()) {
+func viewerWindowAction(id, label string, icon *ui.SVG, run func(), disabled func() bool) {
 	components.GlassPillGroupWith(id+"-group", label, viewerPill, func() []components.GlassPillAction {
-		return []components.GlassPillAction{{ID: id, Label: label, Icon: icon, OnClick: run}}
+		action := components.GlassPillAction{ID: id, Label: label, Icon: icon, OnClick: run}
+		if disabled != nil && disabled() {
+			action.Disabled, action.Tooltip = true, dockHiddenReason
+		}
+		return []components.GlassPillAction{action}
 	})
 }
 

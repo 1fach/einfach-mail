@@ -183,26 +183,26 @@ func TestHidingClosesTheDockedAttachmentViewerAndLeavesItsWindowOpen(t *testing.
 }
 
 func TestASearchThatWaitedOnItsPauseRunsOnShowAndNotWhileHidden(t *testing.T) {
-	h := newHideHarness(t, 30*time.Millisecond)
+	// The pause is an hour, so that no clock but the harness's moves the test.
+	h := newHideHarness(t, time.Hour)
 	if err := h.tt.Click(searchField); err != nil {
 		t.Fatalf("focus the search field: %v", err)
 	}
 	h.tt.Type("Original")
 	h.tt.Frame()
-	if h.view.search.timer == nil {
+	if h.view.search.timer == nil || h.view.search.active {
 		t.Fatal("the search is not waiting on its pause")
 	}
 
 	h.hide()
-	time.Sleep(120 * time.Millisecond)
-	h.tt.Frame()
-	if h.view.search.active || h.view.search.timer != nil {
-		t.Fatalf("a search ran or a timer is set while hidden: %v", h.view.search.active)
+	if h.view.search.timer != nil || !h.view.search.paused || h.view.search.active {
+		t.Fatalf("the pause still runs while hidden: timer %v, paused %v, active %v",
+			h.view.search.timer != nil, h.view.search.paused, h.view.search.active)
 	}
 
 	h.show()
 	waitMailUntil(t, h.tt, func() bool { return h.view.search.shown && h.view.search.phase != searchRunningLocal }, "the search to run")
-	if h.view.search.paused {
+	if h.view.search.paused || h.view.search.timer != nil {
 		t.Error("the pause is still held")
 	}
 }
@@ -280,7 +280,7 @@ func TestAnOpenThatEndsWhileMailIsHiddenAgainStartsNoSync(t *testing.T) {
 	waitMailUntil(t, h.tt, func() bool { return h.syncs() == syncs+1 && !h.view.syncTaskActive }, "the sync of the return")
 }
 
-func TestMemoryDoesNotGrowWithEachSwitch(t *testing.T) {
+func TestEverySwitchLeavesTheSameWindowsAndNoResultWaiting(t *testing.T) {
 	h := newHideHarness(t, 0)
 	h.read(t, firstRow, "r1")
 	var windows []int
@@ -336,4 +336,57 @@ func TestASendStartedInTheWindowFinishesWhileMailIsHidden(t *testing.T) {
 		wt.Frame()
 		return h.view.CanNavigateAway() && wt.HasText("Message sent.")
 	}, "the send to be reported")
+	// The return that came during the send owed a sync, which starts once, as
+	// the send ends.
+	waitMailUntil(t, h.tt, func() bool { return h.syncs() == syncs+1 && !h.view.syncTaskActive }, "the one sync the return owes")
+	if h.view.syncDue {
+		t.Error("the sync is still owed")
+	}
+}
+
+func TestAFormBuiltAgainAfterAReturnLeavesTheFocusToTheForm(t *testing.T) {
+	h := newHideHarness(t, 0)
+	openComposer(t, h.mailTestHarness, h.tt, "New mail", composerNewMessage)
+	click(t, h.tt, "Message")
+	if !h.tt.Focused("Message") {
+		t.Fatal("the message did not take the click")
+	}
+	h.hide()
+	h.show()
+	waitMailUntil(t, h.tt, func() bool { return h.tt.Focused("Message") }, "the focus to go back")
+	for range 3 {
+		h.tt.Frame()
+	}
+	if h.view.composer.refocus != fieldNone {
+		t.Fatal("the request to take the focus back outlives the form it served")
+	}
+
+	// A window builds the form again: its first field takes the keyboard, not
+	// the one the return named.
+	click(t, h.tt, "Pop out")
+	ct := h.host.only().tester()
+	ct.Frame()
+	if !ct.Focused("To") || ct.Focused("Message") {
+		t.Errorf("the form built again keeps the earlier request: To %v, Message %v", ct.Focused("To"), ct.Focused("Message"))
+	}
+}
+
+func TestAViewerWindowOfTheMainPaneDoesNotDockIntoAHiddenPane(t *testing.T) {
+	h := newHideHarness(t, 0)
+	h.read(t, firstRow, "r1")
+	win := &stubWindow{}
+	viewer := &h.view.mainReader.viewer
+	h.view.commit(func() { viewer.phase, viewer.window = viewerLoading, win })
+
+	h.hide()
+	h.view.dockViewer(h.view.mainReader)()
+	if win.closed != 0 || viewer.window == nil || !h.view.dockHidden(h.view.mainReader) {
+		t.Fatalf("the viewer docked into the hidden pane: closes %d", win.closed)
+	}
+
+	h.show()
+	h.view.dockViewer(h.view.mainReader)()
+	if win.closed != 1 {
+		t.Errorf("the viewer does not dock once Mail shows: closes %d", win.closed)
+	}
 }

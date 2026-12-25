@@ -7,7 +7,9 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	appaccount "einfach-mail/internal/application/account"
+	domainaccount "einfach-mail/internal/domain/account"
 	uiaccount "einfach-mail/internal/ui/account"
+	"einfach-mail/internal/ui/components"
 )
 
 // heldPane is a hideable pane that keeps a cache handle of its own while it
@@ -19,6 +21,18 @@ type heldPane struct {
 	lease        appaccount.SessionCache
 	hides, shows int
 	composeTo    string
+	// unsaved is a message the pane holds, as the test sets it. It sits in a
+	// plain field, as in the Mail pane, so only Follow tells a binding.
+	unsaved bool
+	rev     components.Revision
+}
+
+func (p *heldPane) Follow()                  { p.rev.Follow() }
+func (p *heldPane) HasUnsavedComposer() bool { return p.unsaved }
+
+func (p *heldPane) setUnsaved(unsaved bool) {
+	p.unsaved = unsaved
+	p.rev.Bump()
 }
 
 func (p *heldPane) Hide()                 { p.hides++ }
@@ -114,18 +128,72 @@ func TestReturningToHiddenMailShowsTheKeptPaneAndHandsItTheAddress(t *testing.T)
 	}
 }
 
-func TestAHiddenPaneMadeForAnotherAccountStateIsNotBroughtBack(t *testing.T) {
+func TestAHiddenPaneMadeForAnotherAccountStateIsBuiltAgainUnlessItHoldsAMessage(t *testing.T) {
+	for name, unsaved := range map[string]bool{"nothing is written": false, "a message is written": true} {
+		t.Run(name, func(t *testing.T) {
+			f := newHeldFixture(t)
+			pane := f.pane()
+			pane.setUnsaved(unsaved)
+			// The same account, with new permissions, as after a review.
+			changed := f.w.kept.account
+			changed.ProviderKind = appaccount.ProviderExchangeEws
+			f.w.Account().SetConnectedAccountForPreview(changed)
+
+			f.w.NavigateTo(DestinationMail)
+			waitWorkspaceUntil(t, f.tt, func() bool { return f.w.Destination() == DestinationMail && f.w.activePane != nil }, "Mail")
+
+			if unsaved {
+				if pane.closed.Load() || len(f.panes) != 1 || pane.shows != 1 || f.w.activePane != FeaturePane(pane) {
+					t.Errorf("the message was dropped: closed %v, panes %d, shows %d", pane.closed.Load(), len(f.panes), pane.shows)
+				}
+				if !sameAccount(f.w.paneAccount, changed) {
+					t.Error("the workspace does not hold the account it shows")
+				}
+				return
+			}
+			if !pane.closed.Load() || len(f.panes) != 2 || pane.shows != 0 {
+				t.Errorf("the stale pane was shown again: closed %v, panes %d, shows %d", pane.closed.Load(), len(f.panes), pane.shows)
+			}
+		})
+	}
+}
+
+func TestTheSignOutNoticeFollowsTheMessageOfAHiddenPane(t *testing.T) {
 	f := newHeldFixture(t)
-	pane := f.pane()
-	// The same account, with new permissions, as after a review.
-	changed := f.w.kept.account
-	changed.ProviderKind = appaccount.ProviderExchangeEws
-	f.w.Account().SetConnectedAccountForPreview(changed)
+	f.pane().setUnsaved(true)
+	f.w.NavigateTo(DestinationSettings)
+	f.tt.Frame()
+	if err := f.tt.Click("Sign out"); err != nil {
+		t.Fatalf("click Sign out: %v", err)
+	}
+	waitWorkspaceUntil(t, f.tt, func() bool { return f.tt.HasText(removalBodyText) && f.tt.HasText(unsavedNoticeText) }, "the question with the notice")
 
-	f.w.NavigateTo(DestinationMail)
-	waitWorkspaceUntil(t, f.tt, func() bool { return f.w.Destination() == DestinationMail && f.w.activePane != nil }, "Mail")
+	f.pane().setUnsaved(false)
+	waitWorkspaceUntil(t, f.tt, func() bool { return !f.tt.HasText(unsavedNoticeText) }, "the notice to go with the message")
+}
 
-	if !pane.closed.Load() || len(f.panes) != 2 || pane.shows != 0 {
-		t.Errorf("the stale pane was shown again: closed %v, panes %d, shows %d", pane.closed.Load(), len(f.panes), pane.shows)
+func TestAccountsAreTheSameWhenAPaneWouldReadTheSame(t *testing.T) {
+	base := otherPreviewAccount(t)
+	build := func(name string, caps domainaccount.Capabilities, kind appaccount.ProviderKind) appaccount.ConnectedAccount {
+		profile, err := domainaccount.NewProfile(base.Profile.ID(), domainaccount.Identity{
+			DisplayName: name, MailboxAddress: "second@example.test", UserPrincipalName: "second@example.test",
+		}, caps)
+		if err != nil {
+			t.Fatalf("profile: %v", err)
+		}
+		return appaccount.ConnectedAccount{Profile: profile, ProviderKind: kind}
+	}
+	full, graph := domainaccount.FullAccessCapabilities(), appaccount.ProviderMicrosoftGraph
+	if !sameAccount(base, build("Second Account", full, graph)) {
+		t.Error("an account built twice differs")
+	}
+	for name, other := range map[string]appaccount.ConnectedAccount{
+		"name":         build("Renamed", full, graph),
+		"capabilities": build("Second Account", domainaccount.ReadOnlyMailCapabilities(), graph),
+		"provider":     build("Second Account", full, appaccount.ProviderExchangeEws),
+	} {
+		if sameAccount(base, other) {
+			t.Errorf("a changed %s is the same account", name)
+		}
 	}
 }

@@ -2,7 +2,7 @@ package workspace
 
 import (
 	"context"
-	"reflect"
+	"slices"
 	"sync"
 
 	s "github.com/egoist/mygo/style"
@@ -319,14 +319,16 @@ func (w *Workspace) leaveActivePane() {
 
 // restoreKeptPane puts the hidden pane of target back, and is false when there is
 // none that is still current. A pane made for an account that has since changed
-// is closed, so it never shows its old permissions.
+// is closed, so it never shows its old permissions, unless it holds a message
+// that is not saved: that comes back as it is, as Mail on screen does through a
+// review, and a later change hands it the new account.
 func (w *Workspace) restoreKeptPane(target Destination, acc appaccount.ConnectedAccount) bool {
 	kept := w.kept
 	if kept == nil || kept.dest != target {
 		return false
 	}
 	w.kept = nil
-	if !reflect.DeepEqual(kept.account, acc) {
+	if !sameAccount(kept.account, acc) && !holdsUnsavedInput(kept.pane) {
 		kept.pane.Close()
 		return false
 	}
@@ -1049,4 +1051,17 @@ func destinationIcon(dest Destination) *ui.SVG {
 	default:
 		return icons.Settings
 	}
+}
+
+// sameAccount says whether a pane made for a would show b the same: the profile
+// values a pane reads, and the provider.
+func sameAccount(a, b appaccount.ConnectedAccount) bool {
+	pa, pb := a.Profile, b.Profile
+	return a.ProviderKind == b.ProviderKind &&
+		pa.ID() == pb.ID() &&
+		pa.DisplayName() == pb.DisplayName() &&
+		pa.UserPrincipalName() == pb.UserPrincipalName() &&
+		pa.Mailbox() == pb.Mailbox() &&
+		pa.Capabilities() == pb.Capabilities() &&
+		slices.Equal(pa.SenderAliases(), pb.SenderAliases())
 }
