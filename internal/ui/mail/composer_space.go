@@ -50,15 +50,19 @@ func (s *blockSpace) measure(text richtext.Text) {
 	// The styles are read in place, which costs a fifth of what reading the
 	// paragraphs with their runs does. The text comes back as it was.
 	text.FormatParagraphs(0, text.Len(), func(style *richtext.ParagraphStyle) {
-		s.above = append(s.above, s.between(prev, *style, len(s.above) > 0))
+		above := float32(0)
+		if len(s.above) > 0 {
+			above = s.between(prev, *style)
+		}
+		s.above = append(s.above, above)
 		prev = *style
 	})
 }
 
 // between is the room to add between two paragraphs, over what the theme has.
-func (s *blockSpace) between(prev, cur richtext.ParagraphStyle, hasPrev bool) float32 {
+func (s *blockSpace) between(prev, cur richtext.ParagraphStyle) float32 {
 	a, b := blockOf(prev), blockOf(cur)
-	if !hasPrev || a == b && a == noBlock || a == noBlock && b == noBlock {
+	if a == noBlock && b == noBlock {
 		return 0
 	}
 	want := s.block
