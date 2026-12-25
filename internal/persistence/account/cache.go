@@ -141,6 +141,8 @@ func mapStoreError(op string, err error) error {
 		return appaccount.ErrPendingCalendarEventCreation
 	case errors.Is(err, store.ErrMissingEncryptionKey):
 		return appshared.ErrCacheMissingEncryptionKey
+	case errors.Is(err, store.ErrNewerSchema):
+		return appshared.ErrCacheNewerSchema
 	case errors.Is(err, store.ErrInvalidData):
 		return appshared.ErrCacheInvalidData
 	default:

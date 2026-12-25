@@ -1,6 +1,7 @@
 package store
 
 import (
+	"errors"
 	"fmt"
 	"sync"
 )
@@ -171,6 +172,77 @@ func (r *LifecycleRegistry) AcquireRemovalGate(lease *SharedLease) (*LifecycleGa
 	}, nil
 }
 
+// AcquireOpenExclusiveGate upgrades the lease's shared lock to exclusive while
+// Open migrates or rolls back the cache. No handle is open yet, so a failure
+// releases the lease and never seals the account.
+func (r *LifecycleRegistry) AcquireOpenExclusiveGate(lease *SharedLease) (*LifecycleGate, error) {
+	if lease == nil {
+		return nil, fmt.Errorf("nil shared lease: %w", ErrUnavailable)
+	}
+	if err := r.beginRemoval(lease.key, 1); err != nil {
+		_ = lease.Release()
+		return nil, err
+	}
+
+	lifecycleLock, err := lockFileExclusive(lease.paths.LifecycleLockPath)
+	if err != nil {
+		_ = lease.Release()
+		r.endRemoval(lease.key)
+		return nil, err
+	}
+
+	if err := lease.accountLock.tryUpgradeExclusive(); err != nil {
+		_ = lease.Release()
+		r.endRemoval(lease.key)
+		_ = lifecycleLock.unlock()
+		return nil, err
+	}
+
+	return &LifecycleGate{
+		registry:      r,
+		key:           lease.key,
+		lease:         lease,
+		lifecycleLock: lifecycleLock,
+		active:        true,
+	}, nil
+}
+
+// TryAcquireOpenExclusiveGate reserves optional maintenance without losing a
+// valid shared lease on contention. No SQLite handle exists for this lease.
+func (r *LifecycleRegistry) TryAcquireOpenExclusiveGate(lease *SharedLease) (*LifecycleGate, bool, error) {
+	if lease == nil {
+		return nil, false, fmt.Errorf("nil shared lease: %w", ErrUnavailable)
+	}
+	if err := r.beginRemoval(lease.key, 1); err != nil {
+		return nil, false, nil
+	}
+
+	lifecycleLock, err := lockFileExclusive(lease.paths.LifecycleLockPath)
+	if err != nil {
+		r.endRemoval(lease.key)
+		if errors.Is(err, ErrInUse) {
+			return nil, false, nil
+		}
+		return nil, false, err
+	}
+
+	gate := &LifecycleGate{
+		registry:      r,
+		key:           lease.key,
+		lease:         lease,
+		lifecycleLock: lifecycleLock,
+		active:        true,
+	}
+	if err := lease.accountLock.tryUpgradeExclusive(); err != nil {
+		if errors.Is(err, ErrInUse) {
+			return nil, false, gate.RestoreSharedForOpen()
+		}
+		_ = gate.AbortForOpen()
+		return nil, false, err
+	}
+	return gate, true, nil
+}
+
 func (r *LifecycleRegistry) AcquireUnopenedRemoval(paths AccountPaths) (*LifecycleGate, error) {
 	if err := r.beginRemoval(paths.AccountDir, 0); err != nil {
 		return nil, err
@@ -213,6 +285,43 @@ func (g *LifecycleGate) RestoreShared() error {
 	}
 	g.registry.endRemoval(g.key)
 	return lifecycleLock.unlock()
+}
+
+// RestoreSharedForOpen downgrades a gate from AcquireOpenExclusiveGate back to
+// the shared lease. If the OS cannot restore the shared lock, it releases the
+// lease instead of sealing the account, because no handle is open. It is
+// idempotent.
+func (g *LifecycleGate) RestoreSharedForOpen() error {
+	lease, _, lifecycleLock, active := g.deactivate()
+	if !active {
+		return nil
+	}
+	restoreErr := lease.accountLock.restoreShared()
+	if restoreErr != nil {
+		_ = lease.Release()
+	}
+	g.registry.endRemoval(g.key)
+	unlockErr := lifecycleLock.unlock()
+	if restoreErr != nil {
+		return restoreErr
+	}
+	return unlockErr
+}
+
+// AbortForOpen releases the lease and the locks of a gate from
+// AcquireOpenExclusiveGate that was not restored. It is idempotent and does
+// nothing after RestoreSharedForOpen.
+func (g *LifecycleGate) AbortForOpen() error {
+	lease, _, lifecycleLock, active := g.deactivate()
+	if !active {
+		return nil
+	}
+	leaseErr := lease.Release()
+	g.registry.endRemoval(g.key)
+	if err := lifecycleLock.unlock(); err != nil && leaseErr == nil {
+		leaseErr = err
+	}
+	return leaseErr
 }
 
 // CompleteRemoval releases the locks after the database handle has closed.

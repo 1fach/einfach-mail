@@ -40,6 +40,9 @@ var (
 	ErrCacheMissingEncryptionKey = errors.New("the local cache encryption key is unavailable")
 	ErrCacheInvalidData          = errors.New("the local cache contains invalid data")
 	ErrCacheAccountMismatch      = errors.New("the local cache belongs to another account")
+	// ErrCacheNewerSchema reports a cache that a newer version of the app updated
+	// and this version cannot roll back. Updating the app is the only way to open it.
+	ErrCacheNewerSchema = errors.New("the local cache was updated by a newer version")
 )
 
 var (
