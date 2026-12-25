@@ -752,6 +752,7 @@ export mailComposerReply = frame : mailComposerInline {
       subjectField {
         subjectValue {
           doc: "The original subject. It cannot be changed, and Re: is added when the reply is sent.",
+          contents: "Q4 planning review",
           font-style: "Regular"
         }
       }
@@ -808,7 +809,7 @@ export mailComposerReply = frame : mailComposerInline {
   }
 
   quoteNote = frame {
-    doc: "Only Reply and Reply all have this line. It sits where the original will go.",
+    doc: "Only Reply and Reply all have this line. It sits where the original will go. If the original cannot be read when the composer opens, it says only “The original could not be read.” in the same place, with no notice, and Send still works.",
     width: 100%,
     layout: {stack: {align-items: .center}},
     padding: [metrics.lengths.space-2, metrics.lengths.space-6],

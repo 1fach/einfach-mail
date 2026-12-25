@@ -69,7 +69,7 @@ func TestReplyAllComposerShowsTheRecipientsThatWillBeSent(t *testing.T) {
 		}
 	}
 
-	if err := tt.Click("Send reply all"); err != nil {
+	if err := tt.Click("Send"); err != nil {
 		t.Fatalf("submit: %v", err)
 	}
 	waitMailUntil(t, tt, func() bool { return tt.HasText("Message sent.") }, "accepted")
@@ -96,7 +96,7 @@ func TestReplyAllSendStaysDisabledUntilRecipientsAreKnown(t *testing.T) {
 		}, "Reply all has no recipients other than this account. Nothing can be sent."},
 		{"recipients could not be loaded", func(t *testing.T) (domainmail.ReplyContext, error) {
 			return domainmail.ReplyContext{}, appmail.ErrSendOutcomeUnknown
-		}, "Recipients could not be loaded. Nothing was sent."},
+		}, "Recipients could not be loaded."},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -109,7 +109,7 @@ func TestReplyAllSendStaysDisabledUntilRecipientsAreKnown(t *testing.T) {
 			if h.view.canComposerSend() {
 				t.Error("Send must stay disabled")
 			}
-			_ = tt.Click("Send reply all")
+			_ = tt.Click("Send")
 			for _, call := range []string{"CreateReplyAllDraft", "SetReplyAllDraftRecipients", "SendDraft"} {
 				if n := h.provider.Count(call); n != 0 {
 					t.Errorf("%s called %d times", call, n)
@@ -147,7 +147,7 @@ func TestReplyAllReportsASavedDraftThatWasNotSent(t *testing.T) {
 		t.Fatalf("open Reply all composer: %v", err)
 	}
 	waitMailUntil(t, tt, func() bool { return h.view.canComposerSend() }, "recipients loaded")
-	if err := tt.Click("Send reply all"); err != nil {
+	if err := tt.Click("Send"); err != nil {
 		t.Fatalf("submit: %v", err)
 	}
 	waitMailUntil(t, tt, func() bool { return containsText(tt, "Reply all was not sent") }, "draft not sent message")

@@ -98,6 +98,12 @@ type composerState struct {
 	inFlight       bool
 	session        uint64
 
+	// quote is what a reply says of its original, read once when the composer
+	// opened. quoteRead is false until the answer is in. The send decides what
+	// is quoted, so this only describes it.
+	quote     appmail.ReplyQuoteStatus
+	quoteRead bool
+
 	// verifiedSenders is the mailbox address followed by its aliases, set only
 	// when the provider can send from an alias. fromChoice is the From picker's
 	// address. The first entry is the default and sends with no chosen sender.
@@ -241,6 +247,7 @@ func (v *View) openReplyComposer(pane *readerPane) {
 	cs.source = domainmail.NewReplySource(msg.Folder(), msg.ID())
 	cs.sourceSubject, cs.hasSourceSubj = subj, hasSubj
 	v.openComposerState(cs)
+	v.loadReplyQuoteStatus(cs)
 }
 
 func (v *View) openReplyAllComposer(pane *readerPane) {
@@ -274,6 +281,9 @@ func (v *View) openDraftReplyOrForward(pane *readerPane, mode composerMode, acti
 	cs.sourceSubject, cs.hasSourceSubj = subj, hasSubj
 	v.openComposerState(cs)
 	v.loadReplyContext(cs)
+	if cs.quotesOriginal() {
+		v.loadReplyQuoteStatus(cs)
+	}
 }
 
 func (v *View) loadReplyContext(cs *composerState) {
@@ -367,9 +377,9 @@ func (c *composerState) title(hasPending bool) string {
 	}
 	switch c.mode {
 	case composerReply:
-		return "Reply to message"
+		return "Reply"
 	case composerReplyAll:
-		return "Reply to all"
+		return "Reply all"
 	case composerForward:
 		return "Forward message"
 	default:
@@ -382,10 +392,8 @@ func (c *composerState) sendButtonLabel() string {
 		return "Sending…"
 	}
 	switch c.mode {
-	case composerReply:
-		return "Send reply"
-	case composerReplyAll:
-		return "Send reply all"
+	case composerReply, composerReplyAll:
+		return "Send"
 	case composerForward:
 		return "Send forward"
 	default:
@@ -460,7 +468,8 @@ func (v *View) buildComposerPane(compact bool) {
 							})
 						})
 						v.buildComposerFormFields(cs)
-						ui.Column().Style(s.Padding(0, theme.SpaceXL, theme.SpaceS)).Children(func() { v.buildForwardNote(cs) })
+						v.buildReplyQuoteLine(cs)
+						v.buildForwardNote(cs)
 					})
 				})
 				status := func() (components.InfoBarSpec, bool) { return v.composerStatusNotice(cs) }
@@ -609,7 +618,7 @@ func (v *View) buildReplyAllRecipients(cs *composerState) {
 			case recipientsLoading:
 				ui.Text("Loading recipients…").Style(mutedCaption)
 			case recipientsFailed:
-				ui.Text("Recipients could not be loaded. Nothing was sent.").Style(danger)
+				ui.Text("Recipients could not be loaded.").Style(danger)
 			case recipientsEmpty:
 				ui.Text("Reply all has no recipients other than this account. Nothing can be sent.").Style(danger)
 			case recipientsReady:
@@ -677,7 +686,7 @@ func composerBodyLabels(mode composerMode) (label, placeholder string) {
 	case composerReply:
 		return "Reply message", "Write a reply"
 	case composerReplyAll:
-		return "Reply to all message", "Write a reply to all"
+		return "Reply all message", "Write a reply to all"
 	case composerForward:
 		return "Forward note", "Add a note"
 	default:
@@ -706,8 +715,10 @@ func (v *View) buildForwardNote(cs *composerState) {
 		}
 		cancel = c.After(forwardNoteDelay, func() { shown.Set(formatted()) })
 	})
-	ui.Show(shown.Get, func() {
-		ui.Text("The forwarded message is added as plain text.").Style(mutedCaption)
+	ui.Column().Style(s.Padding(0, theme.SpaceXL, theme.SpaceS)).Children(func() {
+		ui.Show(shown.Get, func() {
+			ui.Text("The forwarded message is added as plain text.").Style(mutedCaption)
+		})
 	})
 }
 

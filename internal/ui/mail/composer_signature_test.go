@@ -70,8 +70,8 @@ var composerModes = []struct {
 	submit string
 }{
 	{"new message", "New mail", composerNewMessage, "Send"},
-	{"reply", "Reply", composerReply, "Send reply"},
-	{"reply all", "Reply all", composerReplyAll, "Send reply all"},
+	{"reply", "Reply", composerReply, "Send"},
+	{"reply all", "Reply all", composerReplyAll, "Send"},
 	{"forward", "Forward", composerForward, "Send forward"},
 }
 

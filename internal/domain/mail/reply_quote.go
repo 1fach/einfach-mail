@@ -99,21 +99,42 @@ func (q ReplyQuote) Format(state fmt.State, _ rune) { shared.WriteFormatted(stat
 // is none. The plain companion is always the plain quote. The result still
 // needs the outgoing sanitizer.
 func (q ReplyQuote) Compose(typed OutgoingBody) (OutgoingBody, error) {
-	plain, err := q.composePlain(typed.plain)
+	plain, _, err := q.composePlain(typed.plain)
 	if err != nil {
 		return OutgoingBody{}, err
 	}
 	if !typed.IsHTML() {
 		return NewPlainOutgoingBody(plain), nil
 	}
-	markup, err := q.composeHTML(typed.html)
+	markup, _, err := q.composeHTML(typed.html)
 	if err != nil {
 		return OutgoingBody{}, err
 	}
 	return NewHTMLOutgoingBody(markup, plain)
 }
 
-func (q ReplyQuote) composePlain(typed string) (string, error) {
+// Shortened says whether a reply that quotes q ends the quote with the cut
+// marker, however little the person types. It is true for an original the
+// application already cut, and for one that does not fit the quote's budget in
+// the plain part or in the HTML part. A reply with a long typed part may be cut
+// when this is false, because the typed text takes some of the budget.
+//
+// Both parts count. The HTML part is the tighter one for a text with few line
+// starts, because its blockquote and its escapes take room. The plain part is
+// the tighter one for formatted markup that holds many short lines, because each
+// line gets a "> " there.
+func (q ReplyQuote) Shortened() bool {
+	_, plainCut, err := q.composePlain("")
+	if err != nil {
+		return false
+	}
+	_, htmlCut, err := q.composeHTML("")
+	return plainCut || (err == nil && htmlCut)
+}
+
+// composePlain and composeHTML also say whether the quote ends with the cut
+// marker.
+func (q ReplyQuote) composePlain(typed string) (string, bool, error) {
 	var head strings.Builder
 	if typed = strings.TrimRight(typed, "\r\n"); typed != "" {
 		head.WriteString(typed)
@@ -128,16 +149,16 @@ func (q ReplyQuote) composePlain(typed string) (string, error) {
 		head.WriteByte('\n')
 	}
 	if head.Len() > MaxOutgoingHTMLBytes {
-		return "", ErrOutgoingBodyTooLarge
+		return "", false, ErrOutgoingBodyTooLarge
 	}
-	quoted, err := q.fit(plainQuoteStyle, min(MaxOutgoingHTMLBytes-head.Len(), MaxReplyQuoteBytes))
+	quoted, cut, err := q.fit(plainQuoteStyle, min(MaxOutgoingHTMLBytes-head.Len(), MaxReplyQuoteBytes))
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
-	return strings.TrimRight(head.String()+quoted, "\n"), nil
+	return strings.TrimRight(head.String()+quoted, "\n"), cut, nil
 }
 
-func (q ReplyQuote) composeHTML(typed string) (string, error) {
+func (q ReplyQuote) composeHTML(typed string) (string, bool, error) {
 	var head strings.Builder
 	head.WriteString(typed)
 	if lines := q.headers.lines(); len(lines) > 0 {
@@ -151,10 +172,10 @@ func (q ReplyQuote) composeHTML(typed string) (string, error) {
 		head.WriteString("</p>")
 	}
 	if head.Len() > MaxOutgoingHTMLBytes {
-		return "", ErrOutgoingBodyTooLarge
+		return "", false, ErrOutgoingBodyTooLarge
 	}
 	if !q.hasBody() {
-		return head.String(), nil
+		return head.String(), false, nil
 	}
 	if q.html != "" {
 		inner := q.html
@@ -163,26 +184,26 @@ func (q ReplyQuote) composeHTML(typed string) (string, error) {
 		}
 		formatted := replyQuoteHTMLStart + inner + replyQuoteHTMLEnd
 		if len(formatted) <= MaxReplyQuoteBytes && head.Len()+len(formatted) <= MaxOutgoingHTMLBytes {
-			return head.String() + formatted, nil
+			return head.String() + formatted, q.cut, nil
 		}
 	}
 	wrapper := len(replyQuoteHTMLStart) + len(replyQuoteHTMLEnd)
-	quoted, err := q.fit(htmlQuoteStyle, min(MaxOutgoingHTMLBytes-head.Len(), MaxReplyQuoteBytes)-wrapper)
+	quoted, cut, err := q.fit(htmlQuoteStyle, min(MaxOutgoingHTMLBytes-head.Len(), MaxReplyQuoteBytes)-wrapper)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
-	return head.String() + replyQuoteHTMLStart + quoted + replyQuoteHTMLEnd, nil
+	return head.String() + replyQuoteHTMLStart + quoted + replyQuoteHTMLEnd, cut, nil
 }
 
 func (q ReplyQuote) hasBody() bool { return q.text != "" || q.html != "" || q.cut }
 
 // fit renders the text, or its longest start that fits the budget with the cut
-// marker as the last line. A text that fits costs one render. A cut costs one
-// scan of at most budget bytes, which measures each character as the style
-// renders it.
-func (q ReplyQuote) fit(style quoteStyle, budget int) (string, error) {
+// marker as the last line, and says whether the marker ends it. A text that
+// fits costs one render. A cut costs one scan of at most budget bytes, which
+// measures each character as the style renders it.
+func (q ReplyQuote) fit(style quoteStyle, budget int) (string, bool, error) {
 	if q.text == "" && !q.cut {
-		return "", nil
+		return "", false, nil
 	}
 	whole := q.text
 	if q.cut {
@@ -190,14 +211,14 @@ func (q ReplyQuote) fit(style quoteStyle, budget int) (string, error) {
 	}
 	if len(whole) <= budget {
 		if rendered := style.render(whole); len(rendered) <= budget {
-			return rendered, nil
+			return rendered, q.cut, nil
 		}
 	}
 	room := budget - len(style.render(withCutMarker("x"))) + len(style.render("x"))
 	if room < 0 {
-		return "", ErrOutgoingBodyTooLarge
+		return "", false, ErrOutgoingBodyTooLarge
 	}
-	return style.render(withCutMarker(q.text[:style.cutIndex(q.text, room)])), nil
+	return style.render(withCutMarker(q.text[:style.cutIndex(q.text, room)])), true, nil
 }
 
 // quoteStyle is one way to write a quote: how it renders text, and how many
