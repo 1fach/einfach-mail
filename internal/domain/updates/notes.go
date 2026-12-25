@@ -86,11 +86,29 @@ func stripNoteMarkup(source string, removeUnstableAngles bool) string {
 	delimiters := matchNoteDelimiters(source)
 	html := noteHTML{source: source}
 	var clean strings.Builder
+	blockStart := 0
 	for i := 0; i < len(source); {
 		if i == 0 || source[i-1] == '\n' {
+			if source[i] == '\n' {
+				blockStart = clean.Len()
+			}
+			if end := noteFencedBlockEnd(source[i:]); end != 0 {
+				clean.WriteString(source[i : i+end])
+				blockStart = clean.Len()
+				i += end
+				continue
+			}
 			if end := referenceDefinitionEnd(source[i:]); end != 0 {
 				i += end
 				continue
+			}
+			if noteHTMLBlockHasTail(source[i:]) {
+				// Stripping the tag can expose text to a later delimiter pass.
+				previous := clean.String()[blockStart:]
+				if strings.Contains(previous, "![") || strings.ContainsRune(previous, '`') {
+					clean.WriteByte('\n')
+				}
+				blockStart = clean.Len()
 			}
 		}
 		end := i + 1
@@ -185,6 +203,13 @@ func matchNoteDelimiters(source string) noteDelimiters {
 	var stack noteDelimiterStack
 	for start := 0; start < len(source); {
 		end := nextNoteBlock(source, start)
+		if _, width, _ := noteFenceOpening(source[start:end]); width != 0 {
+			if d.code != nil {
+				clear(d.code[start:end])
+			}
+			start = end
+			continue
+		}
 		stack.reset()
 		for i := start; i < end; i++ {
 			switch source[i] {
@@ -263,13 +288,16 @@ func (s *noteDelimiterStack) match(source string, i int, ends []int32) {
 }
 
 func nextNoteBlock(source string, start int) int {
+	if end := noteFencedBlockEnd(source[start:]); end != 0 {
+		return start + end
+	}
 	line, following, _ := strings.Cut(source[start:], "\n")
 	if following == "" {
 		return len(source)
 	}
 	end := start + len(line) + 1
 	line = strings.TrimSpace(line)
-	if line == "" || noteFence(line) || line[0] == '#' && noteATXHeading.MatchString(line) {
+	if line == "" || line[0] == '#' && noteATXHeading.MatchString(line) {
 		return end
 	}
 	for end < len(source) {
@@ -292,20 +320,64 @@ var (
 	noteReferenceLabel = regexp.MustCompile(`^ {0,3}\[(?:\\.|[^\[\]\\])+\]:`)
 )
 
-func noteFence(line string) bool {
-	line = strings.TrimLeft(line, " ")
-	return strings.HasPrefix(line, "```") || strings.HasPrefix(line, "~~~")
+func noteFenceRun(line string) (marker byte, width int, tail string) {
+	indent := 0
+	for indent < len(line) && indent < 4 && line[indent] == ' ' {
+		indent++
+	}
+	if indent == 4 || indent == len(line) || line[indent] != '`' && line[indent] != '~' {
+		return 0, 0, ""
+	}
+	marker = line[indent]
+	end := indent + 1
+	for end < len(line) && line[end] == marker {
+		end++
+	}
+	return marker, end - indent, line[end:]
+}
+
+func noteFenceOpening(source string) (marker byte, width int, body int) {
+	marker, width, tail := noteFenceRun(source)
+	if width < 3 {
+		return 0, 0, 0
+	}
+	info, _, newline := strings.Cut(tail, "\n")
+	if marker == '`' && strings.ContainsRune(info, '`') {
+		return 0, 0, 0
+	}
+	return marker, width, len(source) - len(tail) + noteLineEnd(info, newline)
+}
+
+func noteFencedBlockEnd(source string) int {
+	marker, width, end := noteFenceOpening(source)
+	if width == 0 {
+		return 0
+	}
+	for end < len(source) {
+		line, _, newline := strings.Cut(source[end:], "\n")
+		closing, length, tail := noteFenceRun(line)
+		end += noteLineEnd(line, newline)
+		if closing == marker && length >= width && strings.Trim(tail, " ") == "" {
+			break
+		}
+	}
+	return end
 }
 
 func noteBlockBoundary(line string) bool {
+	if _, width, _ := noteFenceOpening(line); width != 0 {
+		return true
+	}
 	line = strings.TrimSpace(line)
-	if line == "" || line[0] == '>' || noteFence(line) {
+	if line == "" || line[0] == '>' {
 		return true
 	}
 	if strings.ContainsRune("-+*", rune(line[0])) && (len(line) == 1 || line[1] == ' ') {
 		return true
 	}
 	switch line[0] {
+	case '<':
+		return (&noteHTML{source: line}).markupEnd(0) != 0
 	case '#':
 		return noteATXHeading.MatchString(line)
 	case '-', '*', '_':
@@ -313,6 +385,16 @@ func noteBlockBoundary(line string) bool {
 	default:
 		return line[0] >= '0' && line[0] <= '9' && noteOrderedList.MatchString(line)
 	}
+}
+
+func noteHTMLBlockHasTail(source string) bool {
+	source = strings.TrimLeftFunc(source, func(r rune) bool { return r != '\n' && unicode.IsSpace(r) })
+	if source == "" || source[0] != '<' {
+		return false
+	}
+	line, _, _ := strings.Cut(source, "\n")
+	end := (&noteHTML{source: line}).markupEnd(0)
+	return end != 0 && strings.TrimSpace(line[end:]) != ""
 }
 
 func referenceDefinitionEnd(source string) int {
@@ -328,11 +410,11 @@ func referenceDefinitionEnd(source string) int {
 	destination := strings.TrimSpace(line[label[1]:])
 	if destination == "" {
 		line, next, newline = strings.Cut(next, "\n")
-		if noteBlockBoundary(line) {
+		destination = strings.TrimSpace(line)
+		if !strings.HasPrefix(destination, "<") && noteBlockBoundary(line) {
 			return 0
 		}
 		end += noteLineEnd(line, newline)
-		destination = strings.TrimSpace(line)
 	}
 	tail, valid := afterReferenceDestination(destination)
 	if !valid {
@@ -359,7 +441,7 @@ func noteLineEnd(line string, newline bool) int {
 }
 
 func afterReferenceDestination(destination string) (tail string, valid bool) {
-	if noteBlockBoundary(destination) {
+	if destination == "" {
 		return "", false
 	}
 	end := strings.IndexFunc(destination, unicode.IsSpace)
@@ -372,7 +454,7 @@ func afterReferenceDestination(destination string) (tail string, valid bool) {
 			return "", false
 		}
 		end = close + 2
-	} else if !validBareReferenceDestination(destination[:end]) {
+	} else if noteBlockBoundary(destination) || !validBareReferenceDestination(destination[:end]) {
 		return "", false
 	}
 	if end == len(destination) {

@@ -98,11 +98,17 @@ func TestSanitizeReleaseNotes(t *testing.T) {
 		{"reference definition fragment", "[ref]: #fix\nbody", "body"},
 		{"reference definition invalid destination", "[ref]: img(unfinished.png\nbody", "[ref]: img(unfinished.png\nbody"},
 		{"reference definition angle destination", "[ref]: <image.png> 'Title'\nbody", "body"},
+		{"reference definition HTML-shaped destination", "[ref]:\n  <img>\nbody", "body"},
 		{"reference definition title and prose", "[ref]: img.png\n  \"Title\" and more\nbody", "  \"Title\" and more\nbody"},
 		{"image inside heading", "# A ![alt\nImportant fix ]", "# A ![alt\nImportant fix ]"},
 		{"image before ordered list", "A ![alt\n11) Important fix ]", "A ![alt\n11) Important fix ]"},
 		{"image before thematic break", "A ![alt\n- - -\nImportant fix ]", "A ![alt\n- - -\nImportant fix ]"},
 		{"image before fence", "A ![alt\n```text\nImportant fix ]\n```", "A ![alt\n```text\nImportant fix ]\n```"},
+		{"image before HTML block", "A ![broken\n<div>Important fix ]</div>", "A ![broken\n\nImportant fix ]"},
+		{"backtick fence", "```text\n<img src=x>\n![alt](url)\n[ref]: url\n```\nfix<img src=y>", "```text\n<img src=x>\n![alt](url)\n[ref]: url\n```\nfix"},
+		{"tilde fence", "   ~~~~text`\n~~~\n<img src=x>\n````\n![alt](url)\n~~~~ trailing info\n[ref]: url\n  ~~~~~  \n![outside](url)fix", "   ~~~~text`\n~~~\n<img src=x>\n````\n![alt](url)\n~~~~ trailing info\n[ref]: url\n  ~~~~~  \nfix"},
+		{"invalid backtick fence", "```text`\nfix<img src=x>", "```text`\nfix"},
+		{"four-space fence indent", "    ~~~\nfix<img src=x>", "    ~~~\nfix"},
 		{"HTML tags", "a<p title='a > b'>text</p><img src=x><!-- comment -->b", "atextb"},
 		{"unclosed image label", "A ![broken\n- Important fix ]", "A ![broken\n- Important fix ]"},
 		{"unclosed image destination", "A ![label](broken\n- Important fix )", "A ![label](broken\n- Important fix )"},
@@ -166,6 +172,22 @@ func TestSanitizeReleaseNotesAdversarial(t *testing.T) {
 				t.Errorf("sanitized %d bytes in %s, want under 500 ms", len(raw), elapsed)
 			}
 		})
+	}
+}
+
+func TestSanitizeReleaseNotesUnclosedFence(t *testing.T) {
+	t.Parallel()
+	const opening = "````text\n"
+	const line = "```\n<img src=x> ![alt](url) ![broken\n[ref]: url\n"
+	raw := opening + strings.Repeat(line, (MaxReleaseNotesBytes-len(opening))/len(line))
+	raw += strings.Repeat("[", MaxReleaseNotesBytes-len(raw))
+	start := time.Now()
+	notes := SanitizeReleaseNotes(raw)
+	if elapsed := time.Since(start); elapsed >= 500*time.Millisecond {
+		t.Errorf("sanitized %d bytes in %s, want under 500 ms", len(raw), elapsed)
+	}
+	if notes.Text() != raw || notes.Truncated() {
+		t.Fatal("sanitizer changed the unclosed 64 KiB fenced block")
 	}
 }
 

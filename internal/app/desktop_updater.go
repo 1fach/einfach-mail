@@ -13,7 +13,6 @@ import (
 	"runtime"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -32,6 +31,7 @@ type mygoUpdaterAPI interface {
 	Check(context.Context) (*mygo.Update, error)
 	Install(context.Context, *mygo.Update, func(downloaded, total int64)) error
 	Relaunch()
+	OnBeforeQuit(func(*mygo.QuitEvent)) (off func())
 	OnWillQuit(func(*mygo.QuitEvent)) (off func())
 	OnQuitCanceled(func()) (off func())
 	OnQuit(func()) (off func())
@@ -114,30 +114,72 @@ func (d *desktopUpdater) Check(ctx context.Context) (appupdates.PendingRelease, 
 }
 
 func (d *desktopUpdater) Relaunch(onCanceled func()) error {
-	var willQuit, exited atomic.Bool
-	offWill := d.api.OnWillQuit(func(*mygo.QuitEvent) { willQuit.Store(true) })
-	offCancel := d.api.OnQuitCanceled(func() { willQuit.Store(false) })
-	offQuit := d.api.OnQuit(func() { exited.Store(true) })
-	removeHooks := func() {
-		offWill()
-		offCancel()
-		offQuit()
+	var mu sync.Mutex
+	var inBeforeQuit, willQuit, canceled, exited, probeRan, settled bool
+	var off [4]func()
+	settle := func(invokeCancel bool) {
+		mu.Lock()
+		if settled {
+			mu.Unlock()
+			return
+		}
+		settled = true
+		mu.Unlock()
+		for _, unregister := range off {
+			unregister()
+		}
+		if invokeCancel {
+			onCanceled()
+		}
 	}
 
+	mu.Lock()
+	off = [4]func(){
+		d.api.OnBeforeQuit(func(*mygo.QuitEvent) {
+			mu.Lock()
+			inBeforeQuit, canceled = true, false
+			mu.Unlock()
+		}),
+		d.api.OnWillQuit(func(*mygo.QuitEvent) {
+			mu.Lock()
+			willQuit = true
+			mu.Unlock()
+		}),
+		d.api.OnQuitCanceled(func() {
+			mu.Lock()
+			inBeforeQuit, willQuit, canceled = false, false, true
+			ran := probeRan
+			mu.Unlock()
+			if ran {
+				settle(true)
+			}
+		}),
+		d.api.OnQuit(func() {
+			mu.Lock()
+			exited = true
+			mu.Unlock()
+			settle(false)
+		}),
+	}
+	mu.Unlock()
+
 	d.api.Relaunch()
-	// RunOnMain posts to the same FIFO from a background goroutine. A veto
-	// from an earlier queued quit is only observed after Relaunch has run.
+	// A modal quit handler can drain the FIFO before Relaunch finishes.
 	go func() {
 		ran := false
 		d.api.RunOnMain(func() {
 			ran = true
-			removeHooks()
-			if !willQuit.Load() && !exited.Load() {
-				onCanceled()
+			mu.Lock()
+			probeRan = true
+			quitting := willQuit || exited
+			cancel := canceled || !inBeforeQuit
+			mu.Unlock()
+			if quitting || cancel {
+				settle(!quitting)
 			}
 		})
 		if !ran {
-			removeHooks()
+			settle(false)
 		}
 	}()
 	return nil
@@ -234,6 +276,10 @@ func (nativeMyGoUpdater) Install(ctx context.Context, up *mygo.Update, progress 
 }
 
 func (nativeMyGoUpdater) Relaunch() { mygo.App.Relaunch() }
+
+func (nativeMyGoUpdater) OnBeforeQuit(fn func(*mygo.QuitEvent)) (off func()) {
+	return mygo.App.OnBeforeQuit(fn)
+}
 
 func (nativeMyGoUpdater) OnWillQuit(fn func(*mygo.QuitEvent)) (off func()) {
 	return mygo.App.OnWillQuit(fn)
