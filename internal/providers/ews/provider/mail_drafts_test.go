@@ -231,6 +231,7 @@ func TestCreateServerDraftOutcomes(t *testing.T) {
 		}, appmail.ErrDraftSaveOutcomeUnknown},
 		"server refused":     {http.StatusOK, func(s *syntheticEWS) string { return s.envelope(errorMessage("CreateItem", "ErrorInvalidRecipients")) }, appmail.ErrDraftSaveRejected},
 		"permission missing": {http.StatusOK, func(s *syntheticEWS) string { return s.envelope(errorMessage("CreateItem", "ErrorAccessDenied")) }, appshared.ErrAccessDenied},
+		"mailbox full":       {http.StatusOK, func(s *syntheticEWS) string { return s.envelope(errorMessage("CreateItem", "ErrorQuotaExceeded")) }, appmail.ErrMailboxFull},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -533,7 +534,17 @@ func TestSendSavedDraft(t *testing.T) {
 		"permission missing": {"", func(s *syntheticEWS) (int, string) {
 			return http.StatusOK, s.envelope(errorMessage("SendItem", "ErrorAccessDenied"))
 		}, appmail.ErrSendPermissionRequired, 1},
-		"gateway error": {"", func(*syntheticEWS) (int, string) { return http.StatusBadGateway, "bad gateway" }, appmail.ErrSendOutcomeUnknown, 1},
+		"mailbox full": {"", func(s *syntheticEWS) (int, string) {
+			return http.StatusOK, s.envelope(errorMessage("SendItem", "ErrorQuotaExceeded"))
+		}, appmail.ErrMailboxFull, 1},
+		"account blocked": {"", func(s *syntheticEWS) (int, string) {
+			return http.StatusOK, s.envelope(errorMessage("SendItem", "ErrorSubmissionQuotaExceeded"))
+		}, appmail.ErrSendBlocked, 1},
+		"unknown refusal": {"", func(s *syntheticEWS) (int, string) {
+			return http.StatusOK, s.envelope(errorMessage("SendItem", "ErrorSomethingNew"))
+		}, appmail.ErrSendRefused, 1},
+		"http forbidden": {"", func(*syntheticEWS) (int, string) { return http.StatusForbidden, "forbidden" }, appmail.ErrSendRefused, 1},
+		"gateway error":  {"", func(*syntheticEWS) (int, string) { return http.StatusBadGateway, "bad gateway" }, appmail.ErrSendOutcomeUnknown, 1},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
