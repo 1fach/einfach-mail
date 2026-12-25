@@ -5,7 +5,7 @@ import (
 	"html"
 	"slices"
 	"strings"
-	"unicode"
+	"unicode/utf8"
 
 	"einfach-mail/internal/domain/shared"
 )
@@ -269,9 +269,10 @@ func (ForwardDraft) String() string {
 
 func (d ForwardDraft) Format(state fmt.State, _ rune) { shared.WriteFormatted(state, d.String()) }
 
-// ForwardHeaders holds the source headers of a forward. Each With method
-// flattens control characters and whitespace runs to single spaces, so a source
-// header cannot inject lines. A value that ends up empty is omitted.
+// ForwardHeaders holds the source headers of a forward or a reply quote. Each
+// With method flattens control and bidirectional characters and whitespace runs
+// to single spaces, so a source header can neither inject lines nor reorder the
+// lines after it. A value that ends up empty is omitted.
 type ForwardHeaders struct {
 	from, date, to, cc, subject string
 }
@@ -329,7 +330,7 @@ func (h ForwardHeaders) Format(state fmt.State, _ rune) { shared.WriteFormatted(
 
 func sanitizeForwardHeader(value string) string {
 	flattened := strings.Map(func(character rune) rune {
-		if unicode.IsControl(character) {
+		if character == utf8.RuneError || isForbiddenTextRune(character) {
 			return ' '
 		}
 		return character
