@@ -194,6 +194,7 @@ func (b *composerBody) buildEditor() {
 	// cs.scroll where the editor is scrolled to.
 	switchOn(v, look, func(l editorLook) {
 		space := newBlockSpace(cs.doc, l.scale, composerParagraphGap*l.size)
+		cs.space = space
 		options := richtext.EditorOptions{
 			Label:       label,
 			Placeholder: placeholder,

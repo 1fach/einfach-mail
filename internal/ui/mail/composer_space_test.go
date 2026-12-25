@@ -102,3 +102,53 @@ func TestTextColumnStaysLeftAndNarrow(t *testing.T) {
 		}
 	}
 }
+
+// Typing a letter or deleting one changes no paragraph and no style, so the
+// room is not worked out again. Anything that can change a style is.
+func TestRoomIsWorkedOutAgainOnlyWhenParagraphsOrStylesMayHaveChanged(t *testing.T) {
+	t.Parallel()
+	ui.TakeTurn(t)
+	r := newPopupRig(t, 3)
+	r.cs.doc.SetText(richtext.TextOf(
+		para(richtext.ParagraphStyle{}, words("body")),
+		para(richtext.ParagraphStyle{List: richtext.Bullets}, words("one")),
+		para(richtext.ParagraphStyle{List: richtext.Bullets}, words("two")),
+		para(richtext.ParagraphStyle{}, words("body")),
+	))
+	n := len([]rune("body\none\ntwo\nbody"))
+	r.cs.doc.SetSelection(n, n)
+	r.tt.Frame()
+	base := r.cs.space.measures
+	for range 5 {
+		r.tt.Type("x")
+	}
+	r.tt.Key(0, ui.KeyBackspace)
+	r.tt.Frame()
+	if got := r.cs.space.measures; got != base {
+		t.Errorf("the room was worked out %d times while typing, want none", got-base)
+	}
+	want := []float32{12, 4, 12}
+	check := func(when string) {
+		t.Helper()
+		got := gapsOf(t, r)
+		for i := range want {
+			if math.Abs(float64(got[i]-want[i])) > 0.6 {
+				t.Errorf("%s: gap %d = %.1f, want %.0f (all: %.1f)", when, i, got[i], want[i], got)
+			}
+		}
+	}
+	check("after typing")
+	// Enter makes a paragraph, so the room is worked out again.
+	r.tt.Key(0, ui.KeyEnter)
+	r.tt.Frame()
+	if r.cs.space.measures == base {
+		t.Error("the room was not worked out again for a new paragraph")
+	}
+	r.tt.Key(0, ui.KeyBackspace)
+	// A style change that keeps the length and the count is seen too.
+	r.cs.doc.SetSelection(0, 0)
+	r.cs.doc.ToggleList(richtext.Bullets)
+	r.tt.Frame()
+	want = []float32{4, 4, 12}
+	check("after a style change")
+}

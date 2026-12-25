@@ -17,7 +17,8 @@ const (
 // list or a quote has block above and below it and item between its items. The
 // editor's theme already puts body between two body paragraphs, and a quote
 // counts as one of them. The answer for the whole text is made once for each
-// text, as the editor asks for each paragraph in view.
+// text, as the editor asks for each paragraph in view, and kept through a
+// letter typed or deleted, which cannot change it.
 type blockSpace struct {
 	doc         *richtext.Document
 	block, item float32
@@ -25,6 +26,8 @@ type blockSpace struct {
 	body  float32
 	text  richtext.Text
 	above []float32
+	// measures counts how often the room of the whole text was worked out.
+	measures int
 }
 
 func newBlockSpace(doc *richtext.Document, scale, body float32) *blockSpace {
@@ -34,7 +37,11 @@ func newBlockSpace(doc *richtext.Document, scale, body float32) *blockSpace {
 // Above is the room to add above paragraph p.
 func (s *blockSpace) Above(p int) float32 {
 	text := ui.Untrack(s.doc.Text)
-	if !text.Same(s.text) || s.above == nil {
+	switch {
+	case s.above != nil && text.Same(s.text):
+	case s.above != nil && oneLetterEdit(s.text, text, ui.Untrack(s.caret)):
+		s.text = text
+	default:
 		s.measure(text)
 	}
 	if p < 0 || p >= len(s.above) {
@@ -43,7 +50,21 @@ func (s *blockSpace) Above(p int) float32 {
 	return s.above[p]
 }
 
+func (s *blockSpace) caret() int {
+	_, caret := s.doc.Selection()
+	return caret
+}
+
+// oneLetterEdit is true when text is old with one letter more or less in a
+// paragraph that keeps its style.
+func oneLetterEdit(old, text richtext.Text, caret int) bool {
+	step := text.Len() - old.Len()
+	return (step == 1 || step == -1) && text.ParagraphCount() == old.ParagraphCount() &&
+		text.ParagraphStyleAt(caret) == old.ParagraphStyleAt(caret)
+}
+
 func (s *blockSpace) measure(text richtext.Text) {
+	s.measures++
 	s.text = text
 	s.above = make([]float32, 0, text.ParagraphCount())
 	var prev richtext.ParagraphStyle

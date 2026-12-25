@@ -147,6 +147,8 @@ type composerState struct {
 	signed richtext.Text
 	gate   *selectionGate
 	marks  markState
+	// space is the room the editor leaves around lists and quotes.
+	space *blockSpace
 	// toolbarOpen is the floating toolbar behind Aa. It starts closed in every
 	// message.
 	toolbarOpen bool
