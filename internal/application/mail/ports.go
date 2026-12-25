@@ -45,7 +45,8 @@ func (r DeltaResponse) Format(state fmt.State, _ rune) {
 }
 
 // CachedMessage holds the raw body and the recipients, when they are stored.
-// They are stored together or not at all.
+// They are stored together or not at all. A body whose recipients cannot be read
+// back is reported as no content, so the next open fetches both again.
 type CachedMessage struct {
 	Message domainmail.Message
 	Content domainshared.Option[domainmail.MessageContent]
@@ -291,6 +292,9 @@ type MailCache interface {
 		query domainmail.SearchQuery,
 		limit int,
 	) ([]domainmail.Message, error)
+	// ReadMessage returns the message and its cached content. Content is None
+	// when the message was never opened, a change cleared it, or its recipients
+	// no longer decode. The read writes nothing.
 	ReadMessage(
 		ctx context.Context,
 		folder domainmail.FolderReference,
@@ -378,9 +382,8 @@ type MailCache interface {
 		sourceID, destinationID domainshared.MessageID,
 	) error
 	// CopyCachedMessage copies a cached row, its body and its recipients to
-	// destination under the
-	// provider-confirmed destinationID and keeps the source. Equal folders or
-	// equal IDs are appshared.ErrCacheInvalidData.
+	// destination under the provider-confirmed destinationID and keeps the
+	// source. Equal folders or equal IDs are appshared.ErrCacheInvalidData.
 	CopyCachedMessage(
 		ctx context.Context,
 		source, destination domainmail.FolderReference,

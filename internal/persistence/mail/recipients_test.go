@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -217,7 +218,7 @@ func TestAMergeKeepsTheDestinationsBodyWithTheDestinationsRecipients(t *testing.
 	}
 }
 
-func TestCorruptStoredRecipientsAreCacheInvalidDataWithoutLeakingThem(t *testing.T) {
+func TestRecipientsThatDoNotDecodeReadAsNoContentAndChangeNothing(t *testing.T) {
 	t.Parallel()
 	over := make([]string, domainmail.MaxListedRecipients+1)
 	for i := range over {
@@ -250,48 +251,80 @@ func TestCorruptStoredRecipientsAreCacheInvalidDataWithoutLeakingThem(t *testing
 			id := applicationtest.MessageID("m1")
 			inbox := seedFolderWithMessage(t, env, "inbox", id, false)
 			env.plantContent(t, id.Value(), raw)
+			before := dumpEveryTable(t, env)
 
-			_, _, err := env.cache.ReadMessage(ctx, inbox, id)
-			if !errors.Is(err, appshared.ErrCacheInvalidData) {
-				t.Fatalf("ReadMessage error = %v, want ErrCacheInvalidData", err)
+			cached, found, err := env.cache.ReadMessage(ctx, inbox, id)
+			if err != nil || !found || cached.Message.ID() != id {
+				t.Fatalf("ReadMessage = (found %v, err %v), want the message", found, err)
 			}
-			if strings.Contains(err.Error(), "leak") || strings.Contains(err.Error(), "Leak") {
-				t.Fatalf("the error names a stored recipient: %q", err)
+			if cached.Content.IsSome() {
+				t.Fatal("ReadMessage returned content whose recipients do not decode")
+			}
+			if !reflect.DeepEqual(before, dumpEveryTable(t, env)) {
+				t.Fatal("reading the message wrote to the cache")
 			}
 		})
 	}
 }
 
-func TestACorruptRecipientsValueHealsWhenTheServerChangesTheMessage(t *testing.T) {
+func openThroughWorkflow(env *mailTestEnv, provider *applicationtest.MailProvider) *appmail.MailWorkflow {
+	return appmail.NewMailWorkflow(env.accountID, provider, env.cache, appshared.NewReservationRegistry(), appshared.NewAccountRecovery())
+}
+
+func TestTamperedRecipientsOpenAgainWithOneFetchAndAreReplaced(t *testing.T) {
 	t.Parallel()
 	env := newMailTestEnv(t)
 	ctx := context.Background()
 	id := applicationtest.MessageID("m1")
 	inbox := seedFolderWithMessage(t, env, "inbox", id, false)
-	env.plantContent(t, id.Value(), `{}`)
-	if _, _, err := env.cache.ReadMessage(ctx, inbox, id); !errors.Is(err, appshared.ErrCacheInvalidData) {
-		t.Fatalf("ReadMessage error = %v, want ErrCacheInvalidData", err)
+	env.plantContent(t, id.Value(), `{"to":[{"name":"Leak\u202eName","address":"leak@example.test"}],"cc":[],"bcc":[],"unlisted":0}`)
+	provider := applicationtest.NewMailProvider()
+	provider.Body = domainmail.NewMessageBody(domainmail.BodyTypeText, "fetched body")
+	provider.Recipients = untrustedRecipients()
+	workflow := openThroughWorkflow(env, provider)
+
+	opened, err := workflow.OpenMessage(ctx, inbox, id)
+	if err != nil || opened.LoadedFromCache() {
+		t.Fatalf("OpenMessage = (from cache %v, err %v), want one fetch", opened.LoadedFromCache(), err)
 	}
-	state, err := env.cache.EnsureFolderSyncState(ctx, inbox, time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC))
-	if err != nil {
-		t.Fatalf("EnsureFolderSyncState: %v", err)
+	if got, want := describeRecipients(opened.Recipients()), describeRecipients(provider.Recipients); got != want {
+		t.Fatalf("opened recipients differ from the server's:\n got %s\nwant %s", got, want)
 	}
-	echo := domainmail.NewDeltaPage(
-		[]domainmail.DeltaChange{makeUpsert(id, "Original", time.Date(2030, 1, 1, 1, 0, 0, 0, time.UTC), domainmail.ReadStateRead, "")},
-		domainmail.CompletedDeltaRound(domainmail.NewDeltaLink("https://example.test/d2")),
-	)
-	if _, err := env.cache.CommitMessageDeltaPage(ctx, inbox, state, echo, time.Date(2030, 1, 1, 2, 0, 0, 0, time.UTC)); err != nil {
-		t.Fatalf("CommitMessageDeltaPage: %v", err)
+	cached, _, err := env.cache.ReadMessage(ctx, inbox, id)
+	content, ok := cached.Content.Get()
+	if err != nil || !ok || describeRecipients(content.Recipients()) != describeRecipients(provider.Recipients) {
+		t.Fatalf("the bad value was not replaced: (%v, %v)", ok, err)
 	}
-	cached, found, err := env.cache.ReadMessage(ctx, inbox, id)
-	if err != nil || !found || cached.Content.IsSome() {
-		t.Fatalf("after the server change ReadMessage = (found %v, content %v, err %v), want the row readable with no content", found, cached.Content.IsSome(), err)
+	if again, err := workflow.OpenMessage(ctx, inbox, id); err != nil || !again.LoadedFromCache() || provider.Count("FetchMessageContent") != 1 {
+		t.Fatalf("second open = (from cache %v, fetches %d, err %v), want the cache and still one fetch", again.LoadedFromCache(), provider.Count("FetchMessageContent"), err)
 	}
-	if err := env.cache.StoreMessageContent(ctx, inbox, id, recipientContent("body", untrustedRecipients())); err != nil {
-		t.Fatalf("StoreMessageContent: %v", err)
+}
+
+func TestTamperedRecipientsOfflineFailLikeAMessageNeverOpened(t *testing.T) {
+	t.Parallel()
+	env := newMailTestEnv(t)
+	ctx := context.Background()
+	tampered := applicationtest.MessageID("tampered")
+	neverOpened := applicationtest.MessageID("never-opened")
+	inbox := seedFolderWithMessage(t, env, "inbox", tampered, false)
+	seedFolderWithMessage(t, env, "inbox", neverOpened, false)
+	env.plantContent(t, tampered.Value(), `{}`)
+	provider := applicationtest.NewMailProvider()
+	provider.ContentBodyFn = func(context.Context) (domainmail.MessageBody, error) {
+		return domainmail.MessageBody{}, appshared.ErrServiceUnavailable
 	}
-	if _, _, err := env.cache.ReadMessage(ctx, inbox, id); err != nil {
-		t.Fatalf("ReadMessage after the next open: %v", err)
+	workflow := openThroughWorkflow(env, provider)
+	before := dumpEveryTable(t, env)
+
+	_, tamperedErr := workflow.OpenMessage(ctx, inbox, tampered)
+	_, neverOpenedErr := workflow.OpenMessage(ctx, inbox, neverOpened)
+	for name, err := range map[string]error{"tampered": tamperedErr, "never opened": neverOpenedErr} {
+		if !errors.Is(err, appshared.ErrServiceUnavailable) {
+			t.Errorf("%s: OpenMessage error = %v, want ErrServiceUnavailable", name, err)
+		}
+	}
+	if !reflect.DeepEqual(before, dumpEveryTable(t, env)) {
+		t.Fatal("a failed open wrote to the cache")
 	}
 }
 

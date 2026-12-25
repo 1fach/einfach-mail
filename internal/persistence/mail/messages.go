@@ -142,8 +142,9 @@ func (c *Cache) ListMessages(ctx context.Context, folder domainmail.FolderRefere
 }
 
 // ReadMessage returns a cached message and its raw body with its recipients, if
-// stored. A stored body whose recipients do not decode fails the whole read with
-// appshared.ErrCacheInvalidData, as a stored body that does not decode does.
+// stored. A body whose recipients do not decode is returned as no content, as if
+// the message was never opened, and the read writes nothing. A message row or a
+// body type that does not decode fails with appshared.ErrCacheInvalidData.
 func (c *Cache) ReadMessage(
 	ctx context.Context,
 	folder domainmail.FolderReference,

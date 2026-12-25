@@ -50,12 +50,11 @@ func addresseeDocuments(addressees []domainmail.Addressee) []addresseeDocument {
 
 // decodeRecipients accepts only the text marshalRecipients produces. Unknown
 // keys, trailing data, an entry list over the cap, an entry the domain would
-// not keep and any other text that does not round trip are all
-// appshared.ErrCacheInvalidData.
-func decodeRecipients(encoded string) (domainmail.MessageRecipients, error) {
+// not keep and any other text that does not round trip report false.
+func decodeRecipients(encoded string) (domainmail.MessageRecipients, bool) {
 	var document recipientsDocument
 	if err := json.Unmarshal([]byte(encoded), &document); err != nil {
-		return domainmail.MessageRecipients{}, appshared.ErrCacheInvalidData
+		return domainmail.MessageRecipients{}, false
 	}
 	recipients, err := domainmail.RestoreMessageRecipients(
 		recipientEntries(document.To),
@@ -64,12 +63,10 @@ func decodeRecipients(encoded string) (domainmail.MessageRecipients, error) {
 		document.Unlisted,
 	)
 	if err != nil {
-		return domainmail.MessageRecipients{}, appshared.ErrCacheInvalidData
+		return domainmail.MessageRecipients{}, false
 	}
-	if canonical, err := marshalRecipients(recipients); err != nil || canonical != encoded {
-		return domainmail.MessageRecipients{}, appshared.ErrCacheInvalidData
-	}
-	return recipients, nil
+	canonical, err := marshalRecipients(recipients)
+	return recipients, err == nil && canonical == encoded
 }
 
 func recipientEntries(documents []addresseeDocument) []domainmail.RecipientEntry {
@@ -80,9 +77,13 @@ func recipientEntries(documents []addresseeDocument) []domainmail.RecipientEntry
 	return entries
 }
 
-// decodeMessageContent returns None when the row holds no body. A body and its
-// recipients are stored or absent together, so one without the other is
-// appshared.ErrCacheInvalidData, whatever the CHECK constraint says.
+// decodeMessageContent returns None when the row holds no usable content. The
+// recipients are only a cache of what the server holds, and a later change to
+// the sanitizer, the address parser or the encoder must not strand a message.
+// So a body whose recipients are missing or do not decode counts as never
+// opened: the next online open fetches both and replaces them. The body alone
+// is never returned. A body type that does not decode, or recipients stored
+// without a body, are appshared.ErrCacheInvalidData.
 func decodeMessageContent(stored storedContent) (domainshared.Option[domainmail.MessageContent], error) {
 	none := domainshared.None[domainmail.MessageContent]()
 	body, err := decodeMessageBody(stored.bodyType, stored.bodyContent)
@@ -97,11 +98,11 @@ func decodeMessageContent(stored storedContent) (domainshared.Option[domainmail.
 		return none, nil
 	}
 	if !stored.recipientsJSON.Valid {
-		return none, appshared.ErrCacheInvalidData
+		return none, nil
 	}
-	recipients, err := decodeRecipients(stored.recipientsJSON.String)
-	if err != nil {
-		return none, err
+	recipients, ok := decodeRecipients(stored.recipientsJSON.String)
+	if !ok {
+		return none, nil
 	}
 	return domainshared.Some(domainmail.NewMessageContent(storedBody, recipients)), nil
 }
