@@ -334,7 +334,9 @@ func (w *Workspace) restoreKeptPane(target Destination, acc appaccount.Connected
 	}
 	composeTo := w.pendingComposeTo
 	w.pendingComposeTo = ""
-	w.pageDest, w.paneAccount = target, acc
+	// The pane keeps the account it was made for, so the first return without
+	// unsaved input builds it again.
+	w.pageDest, w.paneAccount = target, kept.account
 	w.setActivePane(kept.pane)
 	kept.pane.Show(composeTo)
 	return true

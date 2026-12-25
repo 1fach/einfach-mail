@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	appmail "einfach-mail/internal/application/mail"
+	domainaccount "einfach-mail/internal/domain/account"
 	domainmail "einfach-mail/internal/domain/mail"
 	domainshared "einfach-mail/internal/domain/shared"
 	"einfach-mail/internal/ui/components"
@@ -58,7 +59,12 @@ func (h *hideHarness) attach() {
 
 func newHideHarness(t *testing.T, debounce time.Duration) *hideHarness {
 	t.Helper()
-	h := newMailTestHarness(t, popoutCapabilities())
+	return newHideHarnessWith(t, debounce, popoutCapabilities())
+}
+
+func newHideHarnessWith(t *testing.T, debounce time.Duration, caps domainaccount.Capabilities) *hideHarness {
+	t.Helper()
+	h := newMailTestHarness(t, caps)
 	first := makeTestMessage(h.inboxRef, "r1", "Alice", "alice@example.test", "Original Topic", "Preview", h.now.Add(-1),
 		domainmail.ReadStateRead, domainshared.None[domainmail.FollowUpFlagStatus]())
 	h.cache.SeedMessage(first, domainshared.Some(domainmail.NewMessageBody(domainmail.BodyTypeText, "Hello first")))

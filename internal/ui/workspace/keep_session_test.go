@@ -8,6 +8,7 @@ import (
 
 	appaccount "einfach-mail/internal/application/account"
 	domainaccount "einfach-mail/internal/domain/account"
+	domainshared "einfach-mail/internal/domain/shared"
 	uiaccount "einfach-mail/internal/ui/account"
 	"einfach-mail/internal/ui/components"
 )
@@ -135,7 +136,8 @@ func TestAHiddenPaneMadeForAnotherAccountStateIsBuiltAgainUnlessItHoldsAMessage(
 			pane := f.pane()
 			pane.setUnsaved(unsaved)
 			// The same account, with new permissions, as after a review.
-			changed := f.w.kept.account
+			original := f.w.kept.account
+			changed := original
 			changed.ProviderKind = appaccount.ProviderExchangeEws
 			f.w.Account().SetConnectedAccountForPreview(changed)
 
@@ -146,8 +148,18 @@ func TestAHiddenPaneMadeForAnotherAccountStateIsBuiltAgainUnlessItHoldsAMessage(
 				if pane.closed.Load() || len(f.panes) != 1 || pane.shows != 1 || f.w.activePane != FeaturePane(pane) {
 					t.Errorf("the message was dropped: closed %v, panes %d, shows %d", pane.closed.Load(), len(f.panes), pane.shows)
 				}
-				if !sameAccount(f.w.paneAccount, changed) {
-					t.Error("the workspace does not hold the account it shows")
+				// The pane keeps the account it was made for, so once the message
+				// is gone the next return builds it again.
+				if !sameAccount(f.w.paneAccount, original) {
+					t.Error("the workspace holds an account the pane was not made for")
+				}
+				pane.setUnsaved(false)
+				f.w.NavigateTo(DestinationCalendar)
+				waitWorkspaceUntil(t, f.tt, func() bool { return f.w.Destination() == DestinationCalendar && f.w.kept != nil }, "Mail kept")
+				f.w.NavigateTo(DestinationMail)
+				waitWorkspaceUntil(t, f.tt, func() bool { return f.w.Destination() == DestinationMail && f.w.activePane != nil }, "Mail")
+				if !pane.closed.Load() || len(f.panes) != 2 {
+					t.Errorf("the pane is not built again for the new account: closed %v, panes %d", pane.closed.Load(), len(f.panes))
 				}
 				return
 			}
@@ -174,23 +186,36 @@ func TestTheSignOutNoticeFollowsTheMessageOfAHiddenPane(t *testing.T) {
 
 func TestAccountsAreTheSameWhenAPaneWouldReadTheSame(t *testing.T) {
 	base := otherPreviewAccount(t)
-	build := func(name string, caps domainaccount.Capabilities, kind appaccount.ProviderKind) appaccount.ConnectedAccount {
-		profile, err := domainaccount.NewProfile(base.Profile.ID(), domainaccount.Identity{
-			DisplayName: name, MailboxAddress: "second@example.test", UserPrincipalName: "second@example.test",
-		}, caps)
+	full, graph := domainaccount.FullAccessCapabilities(), appaccount.ProviderMicrosoftGraph
+	build := func(identity domainaccount.Identity, caps domainaccount.Capabilities, kind appaccount.ProviderKind, id domainshared.AccountID) appaccount.ConnectedAccount {
+		profile, err := domainaccount.NewProfile(id, identity, caps)
 		if err != nil {
 			t.Fatalf("profile: %v", err)
 		}
 		return appaccount.ConnectedAccount{Profile: profile, ProviderKind: kind}
 	}
-	full, graph := domainaccount.FullAccessCapabilities(), appaccount.ProviderMicrosoftGraph
-	if !sameAccount(base, build("Second Account", full, graph)) {
+	identity := domainaccount.Identity{DisplayName: "Second Account", MailboxAddress: "second@example.test", UserPrincipalName: "second@example.test"}
+	with := func(change func(*domainaccount.Identity)) domainaccount.Identity {
+		changed := identity
+		change(&changed)
+		return changed
+	}
+	otherID, err := domainshared.NewAccountID("third-account")
+	if err != nil {
+		t.Fatalf("account id: %v", err)
+	}
+	id := base.Profile.ID()
+	if !sameAccount(base, build(identity, full, graph, id)) {
 		t.Error("an account built twice differs")
 	}
 	for name, other := range map[string]appaccount.ConnectedAccount{
-		"name":         build("Renamed", full, graph),
-		"capabilities": build("Second Account", domainaccount.ReadOnlyMailCapabilities(), graph),
-		"provider":     build("Second Account", full, appaccount.ProviderExchangeEws),
+		"name":                  build(with(func(i *domainaccount.Identity) { i.DisplayName = "Renamed" }), full, graph, id),
+		"capabilities":          build(identity, domainaccount.ReadOnlyMailCapabilities(), graph, id),
+		"provider":              build(identity, full, appaccount.ProviderExchangeEws, id),
+		"sign-in name":          build(with(func(i *domainaccount.Identity) { i.UserPrincipalName = "other@example.test" }), full, graph, id),
+		"mailbox":               build(with(func(i *domainaccount.Identity) { i.MailboxAddress = "other@example.test" }), full, graph, id),
+		"aliases":               build(with(func(i *domainaccount.Identity) { i.Aliases = []string{"alias@example.test"} }), full, graph, id),
+		"identifier of account": build(identity, full, graph, otherID),
 	} {
 		if sameAccount(base, other) {
 			t.Errorf("a changed %s is the same account", name)
