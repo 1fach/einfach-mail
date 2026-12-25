@@ -154,10 +154,11 @@ func (q ReplyQuote) composeHTML(typed string) (string, error) {
 		return head.String(), nil
 	}
 	if q.html != "" {
-		formatted := replyQuoteHTMLStart + q.html + replyQuoteHTMLEnd
+		inner := q.html
 		if q.cut {
-			formatted = replyQuoteHTMLStart + q.html + "<p>" + replyQuoteCutMarker + "</p>" + replyQuoteHTMLEnd
+			inner += "<p>" + replyQuoteCutMarker + "</p>"
 		}
+		formatted := replyQuoteHTMLStart + inner + replyQuoteHTMLEnd
 		if len(formatted) <= MaxReplyQuoteBytes && head.Len()+len(formatted) <= MaxOutgoingHTMLBytes {
 			return head.String() + formatted, nil
 		}

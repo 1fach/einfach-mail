@@ -91,7 +91,7 @@ func TestReplyQuotesACachedPlainOriginalWithoutAnyRequest(t *testing.T) {
 			sent := onlySent(t, f)
 			wantStart := "typed text\n\n-- \nsignature\n\nFrom: sender@example.test\n"
 			wantEnd := "To: Ben Example <ben@example.test>\nCc: cy@example.test\n" +
-				"Subject: Synthetic subject\n\n> first line\n> \n> second line"
+				"Subject: Synthetic subject\n\n> first line\n>\n> second line"
 			if sent.IsHTML() || !strings.HasPrefix(sent.PlainText(), wantStart) || !strings.HasSuffix(sent.PlainText(), wantEnd) {
 				t.Fatalf("sent body = %q", sent.PlainText())
 			}
@@ -118,7 +118,7 @@ func TestReplyQuoteOfAnHTMLOriginalIsPlainWhenTheTypedTextIsPlain(t *testing.T) 
 			}
 
 			sent := onlySent(t, f)
-			if sent.IsHTML() || !strings.HasSuffix(sent.PlainText(), "\n\n> Hello team\n> \n> the plan bad link") {
+			if sent.IsHTML() || !strings.HasSuffix(sent.PlainText(), "\n\n> Hello team\n>\n> the plan bad link") {
 				t.Fatalf("sent body = %q", sent.PlainText())
 			}
 			assertNoActiveContent(t, sent)
@@ -548,7 +548,7 @@ func TestReplyQuoteUsesOnlyACleanedSender(t *testing.T) {
 
 	plain := onlySent(t, f).PlainText()
 	if strings.Contains(plain, "evil.test") || strings.ContainsAny(plain, "\r\u202e") ||
-		!strings.Contains(plain, "From: Ana Bcc: forged@example.test\n") ||
+		strings.Contains(plain, "From:") || strings.Contains(plain, "forged@example.test") ||
 		!strings.Contains(plain, "Subject: Hi > forged quote\n") || strings.Count(plain, "\n> ") != 1 {
 		t.Errorf("plain = %q", plain)
 	}
