@@ -456,7 +456,7 @@ func (v *View) buildNotOnDeviceNotice(id domainshared.MessageID) {
 const (
 	readerSubjectGap  = 12
 	readerSenderGap   = 12
-	readerHeaderGap   = 12
+	readerHeaderGap   = theme.SpaceL
 	readerSubjectSize = theme.AvatarLarge
 )
 
@@ -524,11 +524,15 @@ func (v *View) buildReaderSenderRow(msg domainmail.Message, clock func() compone
 		Children(func() {
 			ui.Row().Style(s.Align(s.Center), s.Gap(readerSenderGap), s.MinWidth(0)).Children(func() {
 				components.Avatar(name, readerSubjectSize)
-				ui.Column().Style(s.MinWidth(0)).Children(func() {
-					ui.Text(name).Style(s.FontSize(theme.Body), s.FontWeight(s.Semibold), s.SingleLine(true))
-					if address != "" {
-						ui.Text(address).Style(s.FontSize(theme.Label), s.TextColor(p.TextSubtle), s.SingleLine(true))
-					}
+				ui.Column().Style(s.MinWidth(0), s.Gap(theme.SpaceXXS)).Children(func() {
+					// The address goes under a name too long for both, so
+					// neither is cut off the other.
+					ui.Row().Style(s.Align(s.Baseline), s.Gap(theme.SpaceS), s.Wrap(true), s.MinWidth(0)).Children(func() {
+						ui.Text(name).Style(s.FontSize(theme.Body), s.FontWeight(s.Semibold), s.SingleLine(true), s.MinWidth(0))
+						if address != "" {
+							ui.Text(address).Style(s.FontSize(theme.Label), s.TextColor(p.TextSubtle), s.SingleLine(true), s.MinWidth(0))
+						}
+					})
 					if sender != "" {
 						ui.Text(sender).Style(s.FontSize(theme.Label), s.TextColor(p.TextSubtle), s.SingleLine(true))
 					}
