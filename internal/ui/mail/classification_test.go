@@ -267,16 +267,46 @@ func TestInboxSearchListsBothTabsWithoutTheTabs(t *testing.T) {
 	}
 }
 
-func TestOpenedMessageNamesItsInboxView(t *testing.T) {
+func TestOpenedMessageNamesItsInboxViewOnlyWhereTheTabsDoNot(t *testing.T) {
+	t.Run("the tab already says it", func(t *testing.T) {
+		h := newClassificationHarness(t, fullCaps())
+		h.open(t, focusedRow, "message-f1")
+		if h.tt.HasText("In Focused") || h.tt.HasText("In Other") {
+			t.Errorf("a badge repeats the Focused tab; texts=%q", h.tt.Texts())
+		}
+		h.clickTab(t, "Other")
+		h.open(t, otherRow, "message-o1")
+		if h.tt.HasText("In Focused") || h.tt.HasText("In Other") {
+			t.Errorf("a badge repeats the Other tab; texts=%q", h.tt.Texts())
+		}
+	})
+	t.Run("search results have no tabs", func(t *testing.T) {
+		h := newClassificationHarness(t, fullCaps())
+		if err := h.tt.Click(searchField); err != nil {
+			t.Fatalf("focus the search field: %v", err)
+		}
+		h.tt.Type("e")
+		h.tt.Frame()
+		waitMailUntil(t, h.tt, func() bool { return h.hasRow(focusedRow) && h.hasRow(otherRow) }, "results from both tabs")
+		h.open(t, focusedRow, "message-f1")
+		if !h.tt.HasText("In Focused") || h.tt.HasText("In Other") {
+			t.Errorf("Focused result badge wrong; texts=%q", h.tt.Texts())
+		}
+		h.open(t, otherRow, "message-o1")
+		if !h.tt.HasText("In Other") || h.tt.HasText("In Focused") {
+			t.Errorf("Other result badge wrong; texts=%q", h.tt.Texts())
+		}
+	})
+}
+
+func TestBadgeNamesTheViewWhenASyncMovesTheOpenMessageOutOfItsTab(t *testing.T) {
 	h := newClassificationHarness(t, fullCaps())
 	h.open(t, focusedRow, "message-f1")
-	if !h.tt.HasText("In Focused") || h.tt.HasText("In Other") {
-		t.Errorf("Focused message badge wrong; texts=%q", h.tt.Texts())
-	}
-	h.clickTab(t, "Other")
-	h.open(t, otherRow, "message-o1")
+	id, _ := h.view.mainReader.selectedMessageID()
+	h.view.commit(func() { h.view.patchCachedInferenceClassification(id, domainmail.InferenceClassificationOther) })
+	h.tt.Frame()
 	if !h.tt.HasText("In Other") {
-		t.Errorf("Other message badge missing; texts=%q", h.tt.Texts())
+		t.Errorf("the Focused tab does not say the open message is now in Other; texts=%q", h.tt.Texts())
 	}
 }
 

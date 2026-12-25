@@ -204,11 +204,16 @@ func (v *View) inferenceClassificationOf(id domainshared.MessageID) domainmail.I
 	return domainmail.InferenceClassificationFocused
 }
 
+// buildInferenceClassificationBadge names the view a message is in only where
+// the tabs do not, as in search results or after a move to the other view.
 func (v *View) buildInferenceClassificationBadge(id domainshared.MessageID) {
 	p := theme.Of()
 	v.show(func() bool {
-		_, known := v.cachedInferenceClassification(id)
-		return known && v.showsClassificationFor(id)
+		classification, known := v.cachedInferenceClassification(id)
+		if !known || !v.showsClassificationFor(id) {
+			return false
+		}
+		return !v.showingInboxTabs() || v.inboxTab.classification() != classification
 	}, func() {
 		ui.Badge(live(v, func() string { return "In " + v.inferenceClassificationOf(id).String() })).
 			Style(s.Background(p.Muted), s.TextColor(p.Text))
