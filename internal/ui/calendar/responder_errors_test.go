@@ -55,6 +55,23 @@ func TestInvalidCommentIsSaidUnderTheCommentAndNothingIsSent(t *testing.T) {
 	}
 }
 
+func TestTurningOffTellOrganizerClearsARefusedComment(t *testing.T) {
+	h := newHarness(t, domainaccount.FullCalendarCapabilities(), func(h *harness) { h.seedInvitationAndMeeting(t) })
+	h.openResponse(t, "Accept")
+	h.change(func() { h.cal.responder.comment = badComment })
+	h.click("Send response")
+	h.waitFor("refused", func() bool { return h.cal.responder.commentInvalid() })
+	h.clickSwitch("Tell organizer")
+	if h.cal.responder.commentInvalid() || h.cal.responder.phase != responseChoosing {
+		t.Fatalf("the refusal stays after the comment is dropped: phase %v, err %v", h.cal.responder.phase, h.cal.responder.err)
+	}
+	h.click("Send response")
+	h.waitFor("sent", func() bool { return h.cal.responder != nil && h.cal.responder.phase == responseSent })
+	if h.provider.Count("RespondToInvitation") != 1 {
+		t.Fatalf("calls = %d, want 1", h.provider.Count("RespondToInvitation"))
+	}
+}
+
 func TestEveryInvalidResponseIsSaidWhateverTheSwitch(t *testing.T) {
 	for name, send := range map[string]bool{"told": true, "not told": false} {
 		t.Run(name, func(t *testing.T) {

@@ -43,19 +43,29 @@ func DialogBody[T ui.StringValue](text T) ui.Element {
 
 // DialogButtons is the row of a confirmation's buttons, the action last.
 func DialogButtons(build func()) {
-	ui.Row().Style(s.Gap(theme.SpaceS), s.Justify(s.End), s.PaddingTop(theme.SpaceS)).Children(build)
+	ui.Row().Style(s.Gap(theme.SpaceS), s.Wrap(true), s.Justify(s.End), s.PaddingTop(theme.SpaceS)).Children(build)
+}
+
+// dialogButtonLook gives the buttons of a confirmation one height, so Cancel and
+// the action sit level whatever their labels. The design draws a 1 px border
+// inside the padding, and MyGo draws it outside, so the padding is one less.
+func dialogButtonLook(weight s.Weight, pad float32) s.Attr {
+	return s.Of(
+		s.Height(theme.Length(theme.ControlHeight)), s.Padding(0, pad-1),
+		s.FontSize(theme.Body), s.FontWeight(weight),
+	)
 }
 
 // DialogCancelButton is the button that keeps everything as it is. A label that
 // follows state is a function, as for [ui.Button].
 func DialogCancelButton[T ui.StringValue](label T) ui.Element {
-	return ui.Button(label).Style(s.FontWeight(s.Medium), s.BorderColor(theme.Of().HairlineStrong))
+	return ui.Button(label).Style(dialogButtonLook(s.Medium, theme.SpaceM), s.BorderColor(theme.Of().HairlineStrong))
 }
 
 // DialogPrimaryButton is the action of a confirmation. A label that follows
 // state is a function, as for [ui.PrimaryButton].
 func DialogPrimaryButton[T ui.StringValue](label T) ui.Element {
-	return ui.PrimaryButton(label).Style(s.FontWeight(s.Semibold))
+	return ui.PrimaryButton(label).Style(dialogButtonLook(s.Semibold, theme.SpaceL))
 }
 
 // DialogDangerButton is the action of a confirmation that removes data: red
@@ -64,6 +74,6 @@ func DialogDangerButton(label string) ui.Element {
 	p := theme.Of()
 	fill := s.Background(p.DangerSoft.Over(p.Card))
 	return ui.Button(label).
-		Style(fill, s.FontWeight(s.Semibold), s.TextColor(p.Danger.Base), s.BorderWidth(1),
+		Style(fill, dialogButtonLook(s.Semibold, theme.SpaceL), s.TextColor(p.Danger.Base), s.BorderWidth(1),
 			s.BorderColor(p.Danger.Base.Alpha(0.4)), s.Hover(fill), s.Pressed(fill))
 }

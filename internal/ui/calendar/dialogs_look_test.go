@@ -7,6 +7,7 @@ import (
 
 	domainaccount "einfach-mail/internal/domain/account"
 	domaincalendar "einfach-mail/internal/domain/calendar"
+	domainshared "einfach-mail/internal/domain/shared"
 )
 
 func TestDeleteQuestionStartsOnCancelAndEscapeKeepsTheEvent(t *testing.T) {
@@ -94,6 +95,55 @@ func TestDeleteFromTheDetailsShowsTheQuestionAloneWithTheFocusOnCancel(t *testin
 	h.tt.Frame()
 	if h.cal.composer != nil || h.tt.HasText("Delete “Synthetic meeting”?") || h.provider.Count("DeleteEvent") != 0 {
 		t.Fatalf("Escape left the dialog open or deleted; deletes = %d", h.provider.Count("DeleteEvent"))
+	}
+	if !h.mustHave(ui.RoleButton, "Delete…").Focused {
+		t.Error("after Escape the focus is not back on the Delete… that asked")
+	}
+}
+
+func TestCancellingTheDeleteQuestionFromTheDetailsReturnsTheFocusToDelete(t *testing.T) {
+	h := newHarness(t, domainaccount.FullCalendarCapabilities(), func(h *harness) { h.seedInvitationAndMeeting(t) })
+	h.waitSynced()
+	h.waitFor("events", func() bool { return h.tt.HasText("Synthetic meeting") })
+	h.click(meetingRow)
+	h.click("Delete…")
+	h.waitFor("question", func() bool { return h.tt.HasText("Delete “Synthetic meeting”?") })
+	h.clickButton("Cancel")
+	h.tt.Frame()
+	if h.cal.composer != nil || h.tt.HasText("Delete “Synthetic meeting”?") {
+		t.Fatalf("Cancel left the dialog open; texts=%q", h.tt.Texts())
+	}
+	if !h.mustHave(ui.RoleButton, "Delete…").Focused {
+		t.Error("after Cancel the focus is not back on the Delete… that asked")
+	}
+}
+
+// The focus is given back in a posted call, so the details may have closed or
+// shown another event by the time it runs.
+func TestTheFocusGivenBackToDeleteIsHarmlessOnceTheDetailsChanged(t *testing.T) {
+	for name, change := range map[string]func(h *harness){
+		"details closed":      func(h *harness) { h.change(func() { h.cal.selected = domainshared.None[agendaKey]() }) },
+		"another event shown": func(h *harness) { h.click(invitationRow) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t, domainaccount.FullCalendarCapabilities(), func(h *harness) { h.seedInvitationAndMeeting(t) })
+			h.waitSynced()
+			h.waitFor("events", func() bool { return h.tt.HasText("Synthetic meeting") })
+			h.click(meetingRow)
+			h.click("Delete…")
+			h.waitFor("question", func() bool { return h.tt.HasText("Delete “Synthetic meeting”?") })
+			h.clickButton("Cancel")
+			h.tt.Frame()
+			change(h)
+			h.cal.deleteButton.Focus()
+			h.tt.Frame()
+			if h.provider.Count("DeleteEvent") != 0 || h.cal.composer != nil {
+				t.Errorf("giving the focus back deleted or asked again; deletes = %d", h.provider.Count("DeleteEvent"))
+			}
+			if name == "details closed" && h.tt.Focused("Delete…") {
+				t.Error("the focus went to a Delete… button that is gone")
+			}
+		})
 	}
 }
 

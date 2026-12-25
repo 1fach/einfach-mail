@@ -86,10 +86,13 @@ func (v *View) followQuestion(open *ui.Signal[bool], asking func(*composer) *boo
 }
 
 func (v *View) buildDeleteQuestion() {
+	window := ui.Current()
 	v.followQuestion(v.confirmDelete, func(c *composer) *bool { return &c.confirmDelete }, func(c *composer) {
 		// Nothing was edited in a dialog opened only to delete, so it goes.
 		if c.confirmOnLoad && !c.writeInFlight() {
 			v.composer = nil
+			// After the question's dialogs have gone, which take the focus with them.
+			window.Post(func() { v.deleteButton.Focus() })
 		}
 	})
 	v.buildConfirm(v.confirmDelete, func() confirmSpec {
@@ -158,8 +161,10 @@ func (v *View) buildComposerBody(comp *composer) {
 	ui.Column().Key("composer-body").Style(s.Width(width), s.MaxHeight(maxHeight)).Children(func() {
 		v.buildComposerHeader(comp)
 		v.buildScopeNote(comp)
-		ui.ScrollView().Key("composer-scroll").Style(s.Grow(1), s.MinHeight(0)).Children(func() {
-			v.buildComposerForm(comp)
+		follow := &endFollow{scroll: ui.NewScrollState()}
+		follow.yieldTo(ui.ScrollView().Key("composer-scroll").TrackScroll(follow.scroll)).
+			Style(s.Grow(1), s.MinHeight(0)).Children(func() {
+			v.buildComposerForm(comp, follow)
 		})
 		v.buildComposerButtons(comp)
 	})
@@ -267,7 +272,8 @@ func composerNotice(key string, content func()) {
 	ui.Column().Key(key).Style(s.NoShrink(true), s.Gap(theme.SpaceM), s.Padding(theme.SpaceL, composerPadX)).Children(content)
 }
 
-func (v *View) buildComposerForm(comp *composer) {
+// buildComposerForm fills the dialog's scroll container, which follow scrolls.
+func (v *View) buildComposerForm(comp *composer, follow *endFollow) {
 	p := theme.Of()
 	ui.Column().Key("composer-form").Style(s.NoShrink(true)).Children(func() {
 		ui.Show(v.when(func() bool { return comp.phase == phaseChooseScope }), func() { questionNotice("composer-scope", func() { v.buildScopeChoice(comp) }) })
@@ -290,12 +296,22 @@ func (v *View) buildComposerForm(comp *composer) {
 			})
 		})
 		ui.Show(v.when(comp.statusStrip), func() {
-			components.InfoBar(live(v, func() components.InfoBarSpec {
+			strip := components.InfoBar(live(v, func() components.InfoBarSpec {
 				return components.InfoBarSpec{
 					ID: "composer-status", Tone: comp.statusTone(), Message: comp.statusText(),
 					Alert: comp.statusTone() == theme.ToneError, Flush: true,
 				}
 			}))
+			// The strip is the outcome of a write and ends the form, so a short
+			// window scrolls to it once for each outcome. A strip that shows
+			// again with the same words is a new outcome, as the form was
+			// rebuilt for it.
+			status, size, shown := live(v, comp.statusText), strip.Size(), ""
+			ui.Effect(func() {
+				text := status()
+				follow.step(text != shown, size.Get().Height > 0)
+				shown = text
+			})
 		})
 		ui.Show(v.when(comp.needsPermissionReview), func() { components.InfoBar(live(v, v.permissionNotice)) })
 	})
@@ -358,7 +374,7 @@ func (v *View) buildScheduleFields(comp *composer) {
 	}), func() {
 		v.composerRow(comp, rowNone, "composer-all-day-row", "All day", func() {
 			valueLine("composer-all-day-line", func() {
-				ui.Switch(form.allDay, "").Key("composer-all-day").Label("All day").OnChange(store(v, form.allDay, &comp.allDay))
+				components.Switch(form.allDay).Key("composer-all-day").Label("All day").OnChange(store(v, form.allDay, &comp.allDay))
 			})
 		})
 	})
@@ -429,7 +445,7 @@ func (v *View) buildOnlineMeetingField(comp *composer) {
 		}
 		form := comp.form()
 		valueLine("composer-meeting-line", func() {
-			v.rowFocus.Target(rowMeeting).Bind(ui.Switch(form.meetingOn, "").Key("composer-online-meeting").Label("Online meeting")).
+			v.rowFocus.Target(rowMeeting).Bind(components.Switch(form.meetingOn).Key("composer-online-meeting").Label("Online meeting")).
 				Disabled(v.when(func() bool { return !comp.canToggleMeeting() })).
 				OnChange(store(v, form.meetingOn, &comp.meetingOn))
 			ui.Show(v.when(func() bool { return comp.meetingNote() != "" }), func() {

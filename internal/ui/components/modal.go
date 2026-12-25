@@ -25,8 +25,8 @@ func (r modalRect) right() float32  { return r.x + r.w }
 func (r modalRect) bottom() float32 { return r.y + r.h }
 
 // ModalFrame keeps where the user moved or resized a modal panel, across its
-// showings. Until then the panel is centered at its natural size, and it is
-// always clamped into the room below the title bar.
+// showings. Until then the panel is centered on the whole window at its
+// natural size, and it is always clamped into the room below the title bar.
 type ModalFrame struct {
 	placed     bool
 	x, y, w, h float32
@@ -39,12 +39,16 @@ func (f *ModalFrame) Bounds() (x, y, w, h float32) {
 	return f.shown.x, f.shown.y, f.shown.w, f.shown.h
 }
 
-func (f *ModalFrame) fit(natural ui.Size, ww, wh, scale float32) modalRect {
+// fit places the panel in a room of ww by wh that starts inset below the top of
+// the window. Its y is relative to the room.
+func (f *ModalFrame) fit(natural ui.Size, ww, wh, inset, scale float32) modalRect {
 	minW, minH := min(ModalMinWidth*scale, ww), min(ModalMinHeight*scale, wh)
 	if !f.placed {
 		w := clampModal(natural.Width, minW, max(ww-2*modalMargin, minW))
 		h := clampModal(natural.Height, minH, max(wh-2*modalMargin, minH))
-		return modalRect{(ww - w) / 2, (wh - h) / 2, w, h}
+		// Centered on the whole window. A window too small to clear the title
+		// bar keeps the panel in the room, so the caption buttons stay free.
+		return modalRect{(ww - w) / 2, clampModal((wh-inset-h)/2, 0, wh-h), w, h}
 	}
 	w, h := clampModal(f.w, minW, ww), clampModal(f.h, minH, wh)
 	return modalRect{clampModal(f.x, 0, ww-w), clampModal(f.y, 0, wh-h), w, h}
@@ -169,8 +173,8 @@ func (r modalRoom) area() (width, height, top float32) {
 // place returns the panel's rectangle relative to the room's top.
 func (f *ModalFrame) place(spec ModalSpec, room modalRoom) modalRect {
 	f.rev.Follow()
-	ww, wh, _ := room.area()
-	return f.fit(ui.Size{Width: spec.Width, Height: spec.Height}, ww, wh, theme.Scale())
+	ww, wh, top := room.area()
+	return f.fit(ui.Size{Width: spec.Width, Height: spec.Height}, ww, wh, top, theme.Scale())
 }
 
 // Modal shows a panel the user moves by its DragFrom elements and resizes by

@@ -87,6 +87,9 @@ func periodTitle(p CalendarPeriod) string {
 	}
 }
 
+// periodRangeLabel names a range of days. A range inside one month keeps the
+// month in full. One across months or years shortens them, so the title stays
+// short enough for the toolbar to hold on one row with the details open.
 func periodRangeLabel(p CalendarPeriod) string {
 	start, last := p.Start(), p.Last()
 	s, e := noonUTC(start), noonUTC(last)
@@ -94,11 +97,11 @@ func periodRangeLabel(p CalendarPeriod) string {
 	case start == last:
 		return s.Format("January 2, 2006")
 	case start.Year != last.Year:
-		return s.Format("January 2, 2006") + " – " + e.Format("January 2, 2006")
+		return s.Format("Jan 2, 2006") + " – " + e.Format("Jan 2, 2006")
 	case start.Month == last.Month:
 		return fmt.Sprintf("%s – %d, %d", s.Format("January 2"), last.Day, last.Year)
 	default:
-		return s.Format("January 2") + " – " + e.Format("January 2, 2006")
+		return s.Format("Jan 2") + " – " + e.Format("Jan 2, 2006")
 	}
 }
 

@@ -140,7 +140,10 @@ type View struct {
 	closed        bool
 
 	eventFocus components.FocusGroup[drawnKey]
-	dayFocus   components.FocusGroup[components.Date]
+	// deleteButton is the details' Delete… button, which takes the focus back
+	// when its question is declined.
+	deleteButton ui.Element
+	dayFocus     components.FocusGroup[components.Date]
 	// hoursOpened says hoursScroll was scrolled to the working day for the shown
 	// period.
 	hoursScroll *ui.ScrollState

@@ -514,7 +514,7 @@ export signatureEditor = frame {
 // A small confirmation over the Settings dialog, with its own scrim. Esc or a
 // click outside declines.
 export confirmDialog = frame {
-  meta: {code: "internal/ui/account/view.go#dialogHeading"},
+  meta: {code: "internal/ui/components/dialog.go#DialogHeading"},
   left: 1000px,
   top: 0px,
   width: 440px,

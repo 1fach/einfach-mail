@@ -237,3 +237,22 @@ func TestPillSegmentedEqualWidthSegmentsAreAnOption(t *testing.T) {
 		}
 	}
 }
+
+func TestARoomyPillTrackHolds32TallSegmentsAndAPlainOne28Tall(t *testing.T) {
+	for _, tc := range []struct {
+		roomy        bool
+		track, thumb float32
+	}{{true, 38, 32}, {false, 32, 28}} {
+		view := func() {
+			segments := []PillSegment{{Label: "Basic"}, {Label: "NTLM"}}
+			ui.Column().Style(s.Padding(theme.SpaceXL)).Children(func() {
+				PillSegmented(PillSegmentedSpec{ID: "auth", Label: "Auth", Hug: true, Roomy: tc.roomy, Segments: Fixed(segments)})
+			})
+		}
+		tt := newTester(t, view, 600, 300)
+		track, _ := tt.AccessByRole(ui.RoleRadioGroup, "Auth")
+		if got := radio(t, tt, "Basic").Bounds.H; got != tc.thumb || track.Bounds.H != tc.track {
+			t.Errorf("roomy=%v: track %v and segment %v px tall, want %v and %v", tc.roomy, track.Bounds.H, got, tc.track, tc.thumb)
+		}
+	}
+}

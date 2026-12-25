@@ -1,6 +1,7 @@
 package components
 
 import (
+	"fmt"
 	"math"
 	"testing"
 
@@ -105,5 +106,87 @@ func TestTheConfirmationHeadingAndBodyFollowTheTextTheyAreGiven(t *testing.T) {
 	tt.Frame()
 	if !tt.HasText("Delete “Retro”?") || !tt.HasText("Removes Retro") {
 		t.Fatalf("texts after a change = %q", tt.Texts())
+	}
+}
+
+// The design's Cancel is 71 by 32 and Sign out 88 by 32, level with each other.
+func TestTheConfirmationButtonsAre32TallAndSizedToTheirLabels(t *testing.T) {
+	tt := newTester(t, func() {
+		DialogButtons(func() {
+			DialogCancelButton("Cancel")
+			DialogDangerButton("Sign out")
+		})
+	}, 600, 200)
+	tt.Frame()
+	cancel, _ := tt.AccessByRole(ui.RoleButton, "Cancel")
+	danger, _ := tt.AccessByRole(ui.RoleButton, "Sign out")
+	for name, want := range map[string]struct {
+		got  ui.Rect
+		w, h float32
+	}{"Cancel": {cancel.Bounds, 71, 32}, "Sign out": {danger.Bounds, 88, 32}} {
+		if math.Abs(float64(want.got.W-want.w)) > 1 || math.Abs(float64(want.got.H-want.h)) > 0.5 {
+			t.Errorf("%s is %.1f by %.1f, want %.0f by %.0f", name, want.got.W, want.got.H, want.w, want.h)
+		}
+	}
+	if cancel.Bounds.Y != danger.Bounds.Y {
+		t.Errorf("the buttons are out of line: %.1f and %.1f", cancel.Bounds.Y, danger.Bounds.Y)
+	}
+}
+
+// The rows are the longest in the app: Mail's category picker with three
+// buttons, a form that is busy, and a removal with a long cancel label.
+func TestConfirmationButtonsKeepTheirHeightAndStayInsideThePanel(t *testing.T) {
+	rows := [][]string{
+		{"Clear all", "Cancel", "Apply"},
+		{"Cancel", "Creating…"},
+		{"Remove saved sign-in", "Remove"},
+	}
+	for _, dark := range []bool{false, true} {
+		for _, scale := range []float32{1, 1.5} {
+			for _, width := range []float32{360, 1000} {
+				name := fmt.Sprintf("dark=%v/scale=%v/width=%v", dark, scale, width)
+				t.Run(name, func(t *testing.T) {
+					shown := ui.NewSignal("Pick")
+					tt := newTester(t, func() {
+						ui.DialogFor(shown, func(title string, panel ui.Element) {
+							ConfirmPanel(panel).Role(ui.RoleAlertDialog).Label(title)
+							DialogHeading(title)
+							DialogButtons(func() {
+								DialogCancelButton("Clear all")
+								DialogCancelButton("Cancel")
+								DialogPrimaryButton("Apply")
+							})
+							DialogButtons(func() {
+								DialogCancelButton("Cancel")
+								DialogPrimaryButton(func() string { return "Creating…" })
+							})
+							DialogButtons(func() {
+								DialogCancelButton("Remove saved sign-in")
+								DialogDangerButton("Remove")
+							})
+						})
+					}, width, 900, ui.TesterOptions{Dark: dark, Preferences: ui.Preferences{TextScale: scale}})
+					tt.Frame()
+					panel, ok := tt.AccessByRole(ui.RoleAlertDialog, "Pick")
+					if !ok {
+						t.Fatalf("no dialog; %+v", tt.AccessAll())
+					}
+					for _, row := range rows {
+						for _, label := range row {
+							b, ok := tt.AccessByRole(ui.RoleButton, label)
+							if !ok {
+								t.Fatalf("no %q button", label)
+							}
+							if want := theme.ControlHeight * scale; math.Abs(float64(b.Bounds.H-want)) > 1 {
+								t.Errorf("%q is %.1f high, want %.1f", label, b.Bounds.H, want)
+							}
+							if b.Bounds.X < panel.Bounds.X || b.Bounds.X+b.Bounds.W > panel.Bounds.X+panel.Bounds.W {
+								t.Errorf("%q at %+v leaves the panel %+v", label, b.Bounds, panel.Bounds)
+							}
+						}
+					}
+				})
+			}
+		}
 	}
 }

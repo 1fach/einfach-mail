@@ -191,7 +191,7 @@ func (f *fixture) render() {
 	mode := func() components.NavigationMode { return components.NavigationModeFor(size.Get().Width) }
 	ui.Row().Key("test-shell").Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 		ui.Show(func() bool { return mode() == components.NavExpanded }, func() {
-			ui.Column().Key("test-nav").Style(s.Width(components.ExpandedPaneWidth), s.NoShrink(true)).Children(f.view.BuildNavigation)
+			ui.Column().Key("test-nav").Style(s.Width(components.ExpandedPaneWidth), s.Height(s.Fill), s.NoShrink(true)).Children(f.view.BuildNavigation)
 		})
 		ui.Column().Key("test-content").Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill)).Children(func() {
 			f.view.BuildContent(mode)
