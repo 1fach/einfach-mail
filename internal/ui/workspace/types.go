@@ -128,6 +128,13 @@ type PrimaryActionOwner interface {
 	HasPrimaryAction() bool
 }
 
+// UnsavedInputReporter is optional. A pane that returns true holds a message
+// being written that closing the pane would lose. The workspace reads it in a
+// binding, after the pane's Follow, so it follows the message as it is edited.
+type UnsavedInputReporter interface {
+	HasUnsavedComposer() bool
+}
+
 // WindowControls are wired to the window by the app, so the workspace never
 // touches it. A nil action does nothing. The title bar follows IsMaximized and
 // Buttons, so they read a signal that changes with the window. A nil Buttons
