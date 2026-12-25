@@ -129,3 +129,31 @@ func TestListItemTextHangs24PixelsIn(t *testing.T) {
 		t.Errorf("the list text is %v in, want 24", hang)
 	}
 }
+
+func TestReplyAndReplyAllFocusTheMessageAtOnce(t *testing.T) {
+	t.Parallel()
+	ui.TakeTurn(t)
+	for _, tc := range []struct {
+		name, open string
+		mode       composerMode
+	}{{"reply", "Reply", composerReply}, {"reply all", "Reply all", composerReplyAll}} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ui.TakeTurn(t)
+			h, tt := newRichHarness(t, "")
+			openComposer(t, h, tt, tc.open, tc.mode)
+			if !tt.Focused(plainBodyLabelOf(tc.mode)) {
+				t.Errorf("the message is not focused after %s", tc.open)
+			}
+		})
+	}
+	t.Run("new message", func(t *testing.T) {
+		t.Parallel()
+		ui.TakeTurn(t)
+		h, tt := newRichHarness(t, "")
+		openComposer(t, h, tt, "New mail", composerNewMessage)
+		if tt.Focused(plainBodyLabelOf(composerNewMessage)) {
+			t.Error("a new message takes the focus from its recipients row")
+		}
+	})
+}
