@@ -65,6 +65,33 @@ func TestAComposerOpenInlineMovesToAWindowWhenAReaderWindowAsksForAnotherWhileHi
 	}
 }
 
+func TestFailedComposeWindowOpenStaysInTheReaderThatAsked(t *testing.T) {
+	for _, withDraft := range []bool{false, true} {
+		name := "new reply"
+		if withDraft {
+			name = "existing inline message"
+		}
+		t.Run(name, func(t *testing.T) {
+			h := newHideHarness(t, 0)
+			_, reader := h.readerWindow(t)
+			if withDraft {
+				openComposer(t, h.mailTestHarness, h.tt, "New mail", composerNewMessage)
+				h.view.composer.subject.Set("Synthetic plan")
+			}
+			h.hide()
+			h.host.err = errSyntheticWindow
+			click(t, reader, "Reply")
+			if !roleOf(reader, ui.RoleAlert, openWindowFailed) || len(h.host.open()) != 1 {
+				t.Fatal("the reader did not report the failed compose window")
+			}
+			h.show()
+			if h.tt.HasText(openWindowFailed) || h.view.HasUnsavedComposer() != withDraft || h.tt.HasText("Send") != withDraft {
+				t.Fatal("the failure was repeated in Mail or changed the existing message")
+			}
+		})
+	}
+}
+
 func TestAComposeWindowComesToTheFrontWhenAReaderWindowAsksForAnotherMessage(t *testing.T) {
 	h := newHideHarness(t, 0)
 	_, wt := h.readerWindow(t)

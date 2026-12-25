@@ -300,7 +300,6 @@ func (v *View) updateSelectedInferenceClassification(pane *readerPane, target do
 	v.classificationFeedback = messageWriteStatus{kind: writePending, messageID: msgID, message: progress}
 	workflow := v.workflow
 	ctx := v.rootCtx
-	fromMain := pane == v.mainReader
 	go func() {
 		var result classificationResult
 		if senderRule {
@@ -314,7 +313,7 @@ func (v *View) updateSelectedInferenceClassification(pane *readerPane, target do
 		if reqErr != nil {
 			writeReq = true
 		}
-		v.postUI(func() { v.finishInferenceClassification(folder, msgID, target, senderRule, fromMain, writeReq, result) })
+		v.postUI(func() { v.finishInferenceClassification(folder, msgID, target, senderRule, pane, writeReq, result) })
 	}()
 }
 
@@ -331,7 +330,9 @@ func (v *View) finishInferenceClassification(
 	folder domainmail.FolderReference,
 	msgID domainshared.MessageID,
 	target domainmail.InferenceClassification,
-	senderRule, fromMain, writeReq bool,
+	senderRule bool,
+	pane *readerPane,
+	writeReq bool,
 	r classificationResult,
 ) {
 	v.messageUpdateActive = false
@@ -353,6 +354,7 @@ func (v *View) finishInferenceClassification(
 			allowPerm: errors.Is(r.err, appshared.ErrAccessDenied),
 			persist:   persistentFailure(r.err),
 		}
+		v.keepClassificationInWindow(pane)
 		return
 	}
 
@@ -386,13 +388,12 @@ func (v *View) finishInferenceClassification(
 	}
 	// The completion card is the main reader's. A move that started in a window,
 	// or a result that comes while Mail is hidden, shows in the inline notice of
-	// the window that asked, which the return announces.
-	cardHere := fromMain && !v.hidden
+	// the window that asked.
+	cardHere := !pane.isPopout && !v.hidden
 	if v.showingInboxTabs() && !v.inboxTab.holds(domainshared.Some(target)) && cardHere {
 		v.classificationFeedback = messageWriteStatus{}
 		if id, ok := v.mainReader.selectedMessageID(); !ok || id != msgID {
-			// Another message is open here, such as when the move started from
-			// the reader window, so its completion card must not replace it.
+			// A completion card must not replace a different message.
 			kind := components.StatusSuccess
 			if alert || allowPerm {
 				kind = components.StatusError
@@ -417,6 +418,17 @@ func (v *View) finishInferenceClassification(
 		kind = writeConfirmedNeedsSync
 	}
 	v.classificationFeedback = messageWriteStatus{kind: kind, messageID: msgID, message: text, isAlert: alert, allowPerm: allowPerm, persist: alert}
+	if kind != writeConfirmed {
+		v.keepClassificationInWindow(pane)
+	}
+}
+
+func (v *View) keepClassificationInWindow(pane *readerPane) {
+	if pane.closed {
+		v.classificationFeedback = messageWriteStatus{}
+	} else if pane.isPopout {
+		v.classificationFeedback.reader = pane
+	}
 }
 
 func classificationFailureMessage(name string, err error) string {

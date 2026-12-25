@@ -25,6 +25,21 @@ func (v *View) notify(spec components.StatusToastSpec) {
 	v.pendingToast = &spec
 }
 
+// failedIn reports an action that failed in pane. A window of its own shows the
+// failure in its own inline notice, whether Mail is hidden or not, because the
+// toast host is the main window's. The main window keeps its toast. A window
+// that has closed has nobody to tell.
+func (v *View) failedIn(pane *readerPane, message string) {
+	if pane.closed {
+		return
+	}
+	if pane.isPopout {
+		pane.detail.failure = readerFailure{message: message}
+		return
+	}
+	v.notify(components.StatusToastSpec{Kind: components.StatusError, Message: message})
+}
+
 func (v *View) notifyMoved(label string, dest domainmail.FolderReference) {
 	v.notify(components.StatusToastSpec{
 		Kind:        components.StatusSuccess,
@@ -74,7 +89,7 @@ func (v *View) announceFeedback() {
 }
 
 func (v *View) announceWrite(st *messageWriteStatus) {
-	if st.announced || st.message == "" {
+	if st.announced || st.message == "" || st.reader != nil {
 		return
 	}
 	kind := components.StatusSuccess

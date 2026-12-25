@@ -37,9 +37,10 @@ func newOpenAttachment(t *testing.T) *poppedAttachment {
 		return first, domainmail.NewMessageBody(domainmail.BodyTypeText, "Hello first")
 	})
 	attID := applicationtest.Must(domainmail.NewAttachmentID("att-1"))
-	att := applicationtest.Must(domainmail.NewAttachment(attID, "report.pdf", "application/pdf", domainshared.Some(int64(4)), domainmail.AttachmentKindFile, false))
+	data := []byte("%PDF-1.7")
+	att := applicationtest.Must(domainmail.NewAttachment(attID, "report.pdf", "application/pdf", domainshared.Some(int64(len(data))), domainmail.AttachmentKindFile, false))
 	h.provider.AttachmentsByMessage = map[domainshared.MessageID][]domainmail.Attachment{first.ID(): {att}}
-	h.provider.AttachmentBytesByID = map[string][]byte{"att-1": []byte("%PDF")}
+	h.provider.AttachmentBytesByID = map[string][]byte{"att-1": data}
 	files := newFakeUIAttachmentFiles()
 	gate := make(chan struct{})
 	files.saveChosen, files.chooseGate = true, gate
@@ -119,6 +120,86 @@ func TestASaveStartedInTheReaderWindowLocksOnlyThatPane(t *testing.T) {
 	}
 	close(p.gate)
 	waitMailUntil(t, p.h.tt, func() bool { return p.h.view.CanNavigateAway() }, "the save to end")
+}
+
+func TestReaderWindowReportsAttachmentSaveFailuresWhereTheyStarted(t *testing.T) {
+	for _, stage := range []string{"choose", "download", "write", "reader closed"} {
+		t.Run(stage, func(t *testing.T) {
+			p := newPoppedAttachment(t)
+			h, reader := p.h, p.w.tester()
+			errUnavailable := errors.New("synthetic attachment failure")
+			want := "Could not choose a save location for the attachment."
+			switch stage {
+			case "choose", "reader closed":
+				p.files.saveErr = errUnavailable
+			case "download":
+				h.view.Hide()
+				h.provider.DownloadAttachmentFn = func(domainmail.FolderReference, domainshared.MessageID, domainmail.AttachmentID) ([]byte, error) {
+					return nil, errUnavailable
+				}
+				want = attachmentDownloadErrorMessage(errUnavailable)
+			case "write":
+				p.files.writeErr = errUnavailable
+				want = "Could not save the attachment file safely to the chosen location."
+			}
+			chooseAttachmentMenuItem(t, reader, "report.pdf", "Save as…")
+			if stage == "reader closed" {
+				p.w.userClose()
+			}
+			close(p.gate)
+			waitMailUntil(t, h.tt, h.view.CanNavigateAway, "the failed save")
+			if stage != "reader closed" {
+				reader.Frame()
+				if !roleOf(reader, ui.RoleAlert, want) {
+					t.Fatalf("the reader did not show %q", want)
+				}
+			}
+			if stage == "download" {
+				h.view.Show("")
+			}
+			h.tt.Frame()
+			if h.tt.HasText(want) {
+				t.Error("the reader's failure appeared in the main window")
+			}
+		})
+	}
+}
+
+func TestReaderReportsFailedSystemOpenInItsOwnNotice(t *testing.T) {
+	p := newPoppedAttachment(t)
+	h, reader := p.h, p.w.tester()
+	p.files.openErr = errors.New("synthetic open failure")
+	close(p.gate)
+	chooseAttachmentMenuItem(t, reader, "report.pdf", "Save as…")
+	waitMailUntil(t, h.tt, h.view.CanNavigateAway, "the completed save")
+	chooseAttachmentMenuItem(t, reader, "report.pdf", "Open…")
+	click(t, reader, "Open")
+	const want = "Could not open the saved attachment with the system application."
+	waitMailUntil(t, reader, func() bool { return roleOf(reader, ui.RoleAlert, want) }, "the open failure")
+	h.tt.Frame()
+	if h.tt.HasText(want) {
+		t.Error("the open failure also showed in the main window")
+	}
+}
+
+func TestReaderReportsFailedViewerPopOutInTheOverlay(t *testing.T) {
+	p := newPoppedAttachment(t)
+	h, reader := p.h, p.w.tester()
+	openViewerOn(t, reader, "report.pdf")
+	h.host.err = errSyntheticWindow
+	click(t, reader, "Pop out")
+	overlay, ok := reader.AccessNamed("Attachment preview")
+	if !ok {
+		t.Fatal("the attachment preview closed")
+	}
+	notice, ok := reader.AccessByRole(ui.RoleAlert, openWindowFailed)
+	if !ok || !overlay.Bounds.Contains(ui.Point{X: notice.Bounds.X + 1, Y: notice.Bounds.Y + 1}) {
+		t.Fatal("the preview did not report the window failure inside its overlay")
+	}
+	h.tt.Frame()
+	if h.tt.HasText(openWindowFailed) {
+		t.Error("the failure also showed in the main window")
+	}
 }
 
 func TestOpenConfirmationOfASavedAttachmentShowsInTheReaderWindow(t *testing.T) {

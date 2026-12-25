@@ -760,7 +760,7 @@ func TestViewerShowsTheSignInNoticeOfASaveItRefused(t *testing.T) {
 	if err := tt.Click("Save as…"); err != nil {
 		t.Fatal(err)
 	}
-	waitMailUntil(t, tt, func() bool { return h.view.mainReader.detail.attachSignInMsg != "" }, "the refused save")
+	waitMailUntil(t, tt, func() bool { return tt.HasText("Sign-in is required before downloading attachments.") }, "the refused save")
 	tt.Frame()
 
 	const msg = "Sign-in is required before downloading attachments."

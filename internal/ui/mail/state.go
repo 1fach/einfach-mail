@@ -144,10 +144,15 @@ type messageDetailState struct {
 	attachErr        string
 	attachSaveActive bool
 	attachSaveID     string
-	// attachSignInMsg stays until the message changes, after a download was
-	// refused because the account must sign in again.
-	attachSignInMsg  string
+	failure          readerFailure
 	savedAttachments map[string]savedAttachmentInfo
+}
+
+type readerFailure struct {
+	message string
+	signIn  bool
+	// A save from a separate attachment window has its own notice there.
+	viewer PopoutWindow
 }
 
 type writeRecoveryReason int
@@ -188,6 +193,7 @@ type messageWriteStatus struct {
 	isAlert    bool
 	allowPerm  bool
 	actionKind string
+	reader     *readerPane
 	// persist keeps a failure in its inline notice, not a status toast: its
 	// outcome may be unknown, or the user must sign in or review permissions.
 	// announced is set once a result went to the status toast.

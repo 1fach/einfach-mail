@@ -69,6 +69,10 @@ func (v *View) loadOpenedMessageAttachments(pane *readerPane) {
 }
 
 func (v *View) startSaveAttachment(pane *readerPane, att domainmail.Attachment) {
+	v.saveAttachment(pane, att, nil)
+}
+
+func (v *View) saveAttachment(pane *readerPane, att domainmail.Attachment, viewer PopoutWindow) {
 	if pane.detail.kind != detailOpened || v.selectedFolder == nil || v.workflow == nil ||
 		v.opts.AttachmentFiles == nil || pane.detail.attachSaveActive {
 		return
@@ -84,7 +88,7 @@ func (v *View) startSaveAttachment(pane *readerPane, att domainmail.Attachment) 
 	ctx := v.rootCtx
 
 	pane.detail.attachSaveActive = true
-	pane.detail.attachSignInMsg = ""
+	pane.detail.failure = readerFailure{}
 	pane.detail.attachSaveID = att.ID().Value()
 
 	v.attachSavesInFlight++
@@ -101,7 +105,7 @@ func (v *View) startSaveAttachment(pane *readerPane, att domainmail.Attachment) 
 				}
 				pane.detail.attachSaveActive = false
 				pane.detail.attachSaveID = ""
-				v.notify(components.StatusToastSpec{Kind: components.StatusError, Message: "Could not choose a save location for the attachment."})
+				v.attachmentSaveFailed(pane, viewer, "Could not choose a save location for the attachment.", false)
 			})
 			return
 		}
@@ -124,12 +128,7 @@ func (v *View) startSaveAttachment(pane *readerPane, att domainmail.Attachment) 
 				}
 				pane.detail.attachSaveActive = false
 				pane.detail.attachSaveID = ""
-				if errors.Is(dlErr, appshared.ErrSignInRequired) {
-					// Signing in again is the user's to do, so the notice stays.
-					pane.detail.attachSignInMsg = attachmentDownloadErrorMessage(dlErr)
-					return
-				}
-				v.notify(components.StatusToastSpec{Kind: components.StatusError, Message: attachmentDownloadErrorMessage(dlErr)})
+				v.attachmentSaveFailed(pane, viewer, attachmentDownloadErrorMessage(dlErr), errors.Is(dlErr, appshared.ErrSignInRequired))
 			})
 			return
 		}
@@ -142,7 +141,7 @@ func (v *View) startSaveAttachment(pane *readerPane, att domainmail.Attachment) 
 				}
 				pane.detail.attachSaveActive = false
 				pane.detail.attachSaveID = ""
-				v.notify(components.StatusToastSpec{Kind: components.StatusError, Message: "Could not save the attachment file safely to the chosen location."})
+				v.attachmentSaveFailed(pane, viewer, "Could not save the attachment file safely to the chosen location.", false)
 			})
 			return
 		}
@@ -183,6 +182,17 @@ func (v *View) startSaveAttachment(pane *readerPane, att domainmail.Attachment) 
 	}()
 }
 
+func (v *View) attachmentSaveFailed(pane *readerPane, viewer PopoutWindow, message string, signIn bool) {
+	if viewer != nil && pane.viewer.window != viewer {
+		return
+	}
+	if viewer != nil || signIn {
+		pane.detail.failure = readerFailure{message: message, signIn: signIn, viewer: viewer}
+		return
+	}
+	v.failedIn(pane, message)
+}
+
 func (v *View) showSavedAttachmentInFolder(path string) {
 	if v.opts.AttachmentFiles == nil || path == "" {
 		return
@@ -217,7 +227,7 @@ func (v *View) confirmOpenSavedAttachment(pane *readerPane) {
 				if gen != pane.openAttachGen {
 					return
 				}
-				v.notify(components.StatusToastSpec{Kind: components.StatusError, Message: "Could not open the saved attachment with the system application."})
+				v.failedIn(pane, "Could not open the saved attachment with the system application.")
 			})
 		}
 	}()
@@ -276,10 +286,6 @@ func (v *View) buildAttachmentsState(pane *readerPane, state attachmentListState
 			}, pane.detail.attachState == attachFailed
 		})
 	case attachLoaded:
-		// The viewer's overlay covers this list, so it shows the notice itself.
-		v.signInNotice(pane, "mail-attachments-signin", func() bool {
-			return !pane.viewer.open() || pane.viewer.window != nil
-		})
 		attachments := pane.detail.attachments
 		ui.Row().Key("mail-attachments-list").Role(ui.RoleRegion).Label("Attachments").
 			Style(s.Gap(theme.SpaceS), s.Wrap(true)).
@@ -457,17 +463,23 @@ func attachmentDownloadErrorMessage(err error) string {
 	}
 }
 
-// signInNotice shows the sign-in notice of a refused save while where also
-// holds.
-func (v *View) signInNotice(pane *readerPane, id string, where func() bool) {
+func (v *View) failureNotice(pane *readerPane, id string, where func(readerFailure) bool) {
 	v.notice(func() (components.InfoBarSpec, bool) {
-		return components.InfoBarSpec{
+		d := &pane.detail
+		failure := d.failure
+		spec := components.InfoBarSpec{
 			ID:              id,
 			Tone:            theme.ToneError,
-			Icon:            icons.ShieldWarning,
-			Message:         pane.detail.attachSignInMsg,
+			Message:         failure.message,
 			Alert:           true,
-			AccessibleLabel: pane.detail.attachSignInMsg,
-		}, pane.detail.attachSignInMsg != "" && where()
+			AccessibleLabel: failure.message,
+		}
+		if failure.signIn {
+			spec.Icon = icons.ShieldWarning
+		} else {
+			spec.ActionLabel = "Dismiss"
+			spec.OnAction = func() { d.failure = readerFailure{} }
+		}
+		return spec, failure.message != "" && where(failure)
 	})
 }
