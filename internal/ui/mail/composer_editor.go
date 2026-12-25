@@ -26,10 +26,10 @@ func (v *View) formattingOn() bool {
 	return v.richTextAvailable() && (v.composer == nil || !v.composer.plainOnly)
 }
 
-// bodyText is the message as plain text, with the placeholders of inline
-// objects dropped.
+// bodyText is the plain part of the message: its text, with the marks of its
+// lists, quotes and links where it has formatting.
 func (cs *composerState) bodyText() string {
-	return ui.Untrack(func() string { return cleanRichPlainText(cs.doc.Text()) })
+	return ui.Untrack(func() string { return plainPartOf(cs.doc.Text()) })
 }
 
 // setBodyText replaces the message with text, the caret at its end.
@@ -88,14 +88,13 @@ const formattingRefused = "This account can't send formatted text. Copy the text
 // dropped.
 func (cs *composerState) outgoingBody(htmlOK bool) (domainmail.OutgoingBody, string) {
 	text := ui.Untrack(cs.doc.Text)
-	plain := cleanRichPlainText(text)
 	switch {
 	case !hasRichFormatting(text):
-		return domainmail.NewPlainOutgoingBody(plain), ""
+		return domainmail.NewPlainOutgoingBody(cleanRichPlainText(text)), ""
 	case !htmlOK:
 		return domainmail.OutgoingBody{}, formattingRefused
 	}
-	body, err := appmail.SanitizeOutgoingHTML(text.HTML(), plain)
+	body, err := appmail.SanitizeOutgoingHTML(text.HTML(), richPlainText(text))
 	switch {
 	case errors.Is(err, domainmail.ErrOutgoingBodyTooLarge):
 		return domainmail.OutgoingBody{}, "The message is too large to send as rich text. Shorten it or switch to plain text."
