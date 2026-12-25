@@ -85,6 +85,7 @@ func TestPillSegmentedRaisedThumbSitsUnderTheChosenSegment(t *testing.T) {
 		if err := tt.Click("Rich text"); err != nil {
 			t.Fatal(err)
 		}
+		tt.Advance(2 * theme.MotionMove.Duration)
 		assertColor(t, "thumb after a click", pixelAt(tt, second.X+second.W/2, second.Y+3), p.SegmentThumb)
 		assertColor(t, "track after the thumb left", pixelAt(tt, first.X+first.W/2, first.Y+3), p.Active.Over(p.Content))
 	})

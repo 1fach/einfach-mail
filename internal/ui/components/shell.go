@@ -76,12 +76,12 @@ type ShellSpec struct {
 // Shell returns the navigation mode, to read in bindings.
 func Shell(spec ShellSpec) (mode func() NavigationMode) {
 	c := ui.Current()
+	fits := ui.NewMemo(func() NavigationMode { return NavigationModeFor(c.Size().Get().Width) })
 	mode = ui.NewMemo(func() NavigationMode {
-		fits := NavigationModeFor(c.Size().Get().Width)
-		if fits == NavExpanded && get(spec.SidebarCollapsed) {
+		if fits.Get() == NavExpanded && get(spec.SidebarCollapsed) {
 			return NavCollapsed
 		}
-		return fits
+		return fits.Get()
 	}).Get
 	ui.Column().Key("shell").Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 		if spec.TitleBar != nil {
@@ -93,7 +93,24 @@ func Shell(spec ShellSpec) (mode func() NavigationMode) {
 			}
 			if spec.Navigation != nil {
 				shows := func() bool { return mode() == NavExpanded && !get(spec.HideNavigation) }
-				ui.Show(shows, func() { shellSidebar(spec) })
+				// Only the user's own choice moves the sidebar. The window's width
+				// and the pane that has none to show take it at once.
+				ui.Watch(fits.Get, func(was, now NavigationMode) {
+					// A watch also runs when the window only sizes again to the
+					// same width, which is no change.
+					if was != now {
+						c.DisableAnimations()
+					}
+				})
+				if spec.HideNavigation != nil {
+					// Narrow, it only says the drawer shows, which has motion of its own.
+					ui.Watch(spec.HideNavigation, func(was, now bool) {
+						if was != now && fits.Peek() == NavExpanded {
+							c.DisableAnimations()
+						}
+					})
+				}
+				shellSidebar(spec, shows)
 			}
 			shellContent(spec, mode)
 		})
@@ -101,7 +118,15 @@ func Shell(spec ShellSpec) (mode func() NavigationMode) {
 	return mode
 }
 
-func shellSidebar(spec ShellSpec) {
+// sidebarWipe takes the sidebar's room in and out along the row, its content
+// clipped at the rail rather than laid out narrower.
+var sidebarWipe = theme.OpenClose(ui.Transition{})
+
+// shellSidebar shows the sidebar as the user chooses it, and the content beside
+// it takes its room as it comes and goes. It is a row of one key, so a sidebar
+// brought back while it leaves goes on from where it is. What leaves takes no
+// input and no focus.
+func shellSidebar(spec ShellSpec, shows func() bool) {
 	p := theme.Of()
 	fill := func() s.Color {
 		if theme.Translucent(get(spec.TranslucentNav)) {
@@ -109,14 +134,23 @@ func shellSidebar(spec ShellSpec) {
 		}
 		return p.Navigation
 	}
-	ui.Column().Key("shell-navigation").
-		Role(ui.RoleNavigation).
-		Label("Navigation").
-		Style(
-			s.Width(ExpandedPaneWidth), s.NoShrink(true), s.Background(fill),
-			s.BorderWidth(0, 1, 0, 0), s.BorderColor(p.Divider),
-		).
-		Children(spec.Navigation)
+	rows := func() []int {
+		if shows() {
+			return []int{0}
+		}
+		return nil
+	}
+	ui.For(rows, func(i int) int { return i }, func(int) {
+		ui.Column().Key("shell-navigation").
+			Role(ui.RoleNavigation).
+			Label("Navigation").
+			Style(
+				s.Width(ExpandedPaneWidth), s.NoShrink(true), s.Background(fill),
+				s.BorderWidth(0, 1, 0, 0), s.BorderColor(p.Divider),
+				ui.Animate(sidebarWipe), s.Enter(s.Collapse(true)), s.Exit(s.Collapse(true)),
+			).
+			Children(spec.Navigation)
+	})
 }
 
 func shellContent(spec ShellSpec, mode func() NavigationMode) {

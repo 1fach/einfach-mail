@@ -64,7 +64,14 @@ func IsDark() bool { return ui.Current().Theme().Dark }
 // behind the navigation surface. Content panes stay opaque.
 func Install(appearance func() Appearance, translucent func() bool) Palette {
 	c := ui.Current()
+	started := false
 	ui.Effect(func() {
+		if started {
+			// A new appearance or text size shows in one frame, whatever fades or
+			// moves. The first run is the window's start and no change.
+			c.DisableAnimations()
+		}
+		started = true
 		size := ui.Preferences{TextScale: c.Preferences().TextScale}
 		light, dark := Light().UITheme().WithPreferences(size), Dark().UITheme().WithPreferences(size)
 		// SetThemes, unlike SetTheme, keeps following the system's setting.
