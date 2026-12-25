@@ -114,6 +114,7 @@ func TestSanitizeReleaseNotes(t *testing.T) {
 		{"unclosed image destination", "A ![label](broken\n- Important fix )", "A ![label](broken\n- Important fix )"},
 		{"escaped image", `\![alt](url)`, `\![alt](url)`},
 		{"inline code", "Examples: `![alt](url) <img>` and `` `x` ``", "Examples: `![alt](url) <img>` and `` `x` ``"},
+		{"multiline inline code with HTML", "Example: `first\n<img src=x>\nlast`", "Example: `first\n<img src=x>\nlast`"},
 		{"generics", "Option<T>", "Option<T>"},
 		{"autolinks", "<https://example.invalid> <http://example.invalid>", "<https://example.invalid> <http://example.invalid>"},
 		{"nested HTML", "<im<b>g src=x>fix", "fix"},

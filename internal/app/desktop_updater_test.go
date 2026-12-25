@@ -28,7 +28,6 @@ type fakeMyGoUpdater struct {
 	install       func(context.Context, *mygo.Update, func(int64, int64)) error
 	rollbackCalls atomic.Int32
 	beforeQuit    func(*mygo.QuitEvent)
-	willQuit      func(*mygo.QuitEvent)
 	quitCanceled  func()
 	quit          func()
 	mainQueue     chan func()
@@ -65,11 +64,6 @@ func (f *fakeMyGoUpdater) Relaunch() {
 func (f *fakeMyGoUpdater) OnBeforeQuit(fn func(*mygo.QuitEvent)) (off func()) {
 	f.beforeQuit = fn
 	return func() { f.beforeQuit = nil }
-}
-
-func (f *fakeMyGoUpdater) OnWillQuit(fn func(*mygo.QuitEvent)) (off func()) {
-	f.willQuit = fn
-	return func() { f.willQuit = nil }
 }
 
 func (f *fakeMyGoUpdater) OnQuitCanceled(fn func()) (off func()) {
@@ -136,19 +130,20 @@ func TestDesktopUpdaterNativeUnconfigured(t *testing.T) {
 func TestDesktopUpdaterRelaunchOutcome(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
-		name        string
-		earlierVeto bool
-		modal       bool
-		veto        bool
-		exited      bool
-		mainStopped bool
-		wantCalls   int
+		name          string
+		earlierVeto   bool
+		beforeModal   bool
+		willQuitModal bool
+		veto          bool
+		mainStopped   bool
+		wantCalls     int
 	}{
 		{name: "earlier veto then restart", earlierVeto: true},
 		{name: "later OnWillQuit listener vetoes", veto: true, wantCalls: 1},
-		{name: "exit", exited: true},
-		{name: "modal probe then exit", modal: true, exited: true},
-		{name: "modal probe then veto", modal: true, veto: true, wantCalls: 1},
+		{name: "exit"},
+		{name: "modal probe then exit", beforeModal: true},
+		{name: "modal probe then veto", beforeModal: true, veto: true, wantCalls: 1},
+		{name: "modal later OnWillQuit listener vetoes", willQuitModal: true, veto: true, wantCalls: 1},
 		{name: "loop shut down", mainStopped: true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -164,32 +159,30 @@ func TestDesktopUpdaterRelaunchOutcome(t *testing.T) {
 					}
 				}
 				calls := 0
+				pumpModal := func() {
+					(<-api.mainQueue)()
+					if calls != 0 || api.beforeQuit == nil || api.quitCanceled == nil || api.quit == nil {
+						t.Fatal("probe settled the relaunch during the modal loop")
+					}
+				}
 				api.relaunch = func() {
 					api.beforeQuit(&mygo.QuitEvent{})
-					if tt.modal {
+					if tt.beforeModal {
 						// A modal OnBeforeQuit or OnClose listener drains the queue.
-						(<-api.mainQueue)()
-						if calls != 0 || api.beforeQuit == nil || api.willQuit == nil ||
-							api.quitCanceled == nil || api.quit == nil {
-							t.Fatal("probe settled the relaunch during the modal loop")
-						}
-						if tt.veto {
-							api.quitCanceled()
-							if calls != 1 {
-								t.Fatalf("modal veto called onCanceled %d times, want 1", calls)
-							}
-							return
-						}
+						pumpModal()
 					}
-					will := &mygo.QuitEvent{}
-					api.willQuit(will)
-					if tt.exited {
-						api.quit()
+					if tt.willQuitModal {
+						// A later OnWillQuit listener drains the queue before vetoing.
+						pumpModal()
 					}
 					if tt.veto {
-						will.PreventDefault()
 						api.quitCanceled()
+						if (tt.beforeModal || tt.willQuitModal) && calls != 1 {
+							t.Fatalf("modal veto called onCanceled %d times, want 1", calls)
+						}
+						return
 					}
+					api.quit()
 				}
 				adapter := newDesktopUpdaterWith(api, true)
 				if err := adapter.Relaunch(func() { calls++ }); err != nil || api.relaunches != 1 {
@@ -203,12 +196,12 @@ func TestDesktopUpdaterRelaunchOutcome(t *testing.T) {
 				}
 				if !tt.mainStopped {
 					(<-api.mainQueue)()
-					if !tt.modal {
+					if !tt.beforeModal && !tt.willQuitModal {
 						(<-api.mainQueue)()
 					}
 				}
 				synctest.Wait()
-				if calls != tt.wantCalls || api.beforeQuit != nil || api.willQuit != nil || api.quitCanceled != nil || api.quit != nil {
+				if calls != tt.wantCalls || api.beforeQuit != nil || api.quitCanceled != nil || api.quit != nil {
 					t.Fatalf("cancellation calls = %d, want %d, or quit hooks still registered", calls, tt.wantCalls)
 				}
 			})

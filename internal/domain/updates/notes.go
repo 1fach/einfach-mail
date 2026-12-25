@@ -18,6 +18,8 @@ var angleRemover = strings.NewReplacer("<", "", ">", "")
 
 const htmlTags = " a abbr acronym address applet area article aside audio b base basefont bdi bdo big blockquote body br button canvas caption center cite code col colgroup data datalist dd del details dfn dialog dir div dl dt em embed fencedframe fieldset figcaption figure font footer form frame frameset h1 h2 h3 h4 h5 h6 head header hgroup hr html i iframe img input ins kbd label legend li link main map mark marquee math menu meta meter nav nobr noembed noframes noscript object ol optgroup option output p param picture plaintext portal pre progress q rb rp rt rtc ruby s samp script search section select selectedcontent slot small source span strike strong style sub summary svg sup table tbody td template textarea tfoot th thead time title tr track tt u ul var video wbr xmp "
 
+const htmlBlockTags = " address article aside base basefont blockquote body caption center col colgroup dd details dialog dir div dl dt fieldset figcaption figure footer form frame frameset h1 h2 h3 h4 h5 h6 head header hr html iframe legend li link main menu menuitem nav noframes ol optgroup option p param pre script search section style summary table tbody td textarea tfoot th thead title tr track ul "
+
 type ReleaseNotes struct {
 	text      string
 	truncated bool
@@ -377,7 +379,7 @@ func noteBlockBoundary(line string) bool {
 	}
 	switch line[0] {
 	case '<':
-		return (&noteHTML{source: line}).markupEnd(0) != 0
+		return isHTMLBlockStart(line)
 	case '#':
 		return noteATXHeading.MatchString(line)
 	case '-', '*', '_':
@@ -387,12 +389,38 @@ func noteBlockBoundary(line string) bool {
 	}
 }
 
+// Only CommonMark HTML block types 1–6 can interrupt a paragraph.
+func isHTMLBlockStart(line string) bool {
+	if strings.HasPrefix(line, "<!--") || strings.HasPrefix(line, "<?") || strings.HasPrefix(line, "<![CDATA[") {
+		return true
+	}
+	if strings.HasPrefix(line, "<!") {
+		return len(line) > 2 && asciiLetter(line[2])
+	}
+	tag, ok := strings.CutPrefix(line, "<")
+	if !ok {
+		return false
+	}
+	tag = strings.TrimPrefix(tag, "/")
+	end := 0
+	for end < len(tag) && htmlNameByte(tag[end]) {
+		end++
+	}
+	if end == 0 || end < len(tag) && !strings.ContainsRune(" \t/>", rune(tag[end])) {
+		return false
+	}
+	return strings.Contains(htmlBlockTags, " "+strings.ToLower(tag[:end])+" ")
+}
+
 func noteHTMLBlockHasTail(source string) bool {
 	source = strings.TrimLeftFunc(source, func(r rune) bool { return r != '\n' && unicode.IsSpace(r) })
 	if source == "" || source[0] != '<' {
 		return false
 	}
 	line, _, _ := strings.Cut(source, "\n")
+	if !isHTMLBlockStart(line) {
+		return false
+	}
 	end := (&noteHTML{source: line}).markupEnd(0)
 	return end != 0 && strings.TrimSpace(line[end:]) != ""
 }

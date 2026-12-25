@@ -32,7 +32,6 @@ type mygoUpdaterAPI interface {
 	Install(context.Context, *mygo.Update, func(downloaded, total int64)) error
 	Relaunch()
 	OnBeforeQuit(func(*mygo.QuitEvent)) (off func())
-	OnWillQuit(func(*mygo.QuitEvent)) (off func())
 	OnQuitCanceled(func()) (off func())
 	OnQuit(func()) (off func())
 	RunOnMain(func())
@@ -115,8 +114,8 @@ func (d *desktopUpdater) Check(ctx context.Context) (appupdates.PendingRelease, 
 
 func (d *desktopUpdater) Relaunch(onCanceled func()) error {
 	var mu sync.Mutex
-	var inBeforeQuit, willQuit, canceled, exited, probeRan, settled bool
-	var off [4]func()
+	var inBeforeQuit, canceled, exited, probeRan, settled bool
+	var off [3]func()
 	settle := func(invokeCancel bool) {
 		mu.Lock()
 		if settled {
@@ -128,26 +127,21 @@ func (d *desktopUpdater) Relaunch(onCanceled func()) error {
 		for _, unregister := range off {
 			unregister()
 		}
-		if invokeCancel {
+		if invokeCancel && onCanceled != nil {
 			onCanceled()
 		}
 	}
 
 	mu.Lock()
-	off = [4]func(){
+	off = [3]func(){
 		d.api.OnBeforeQuit(func(*mygo.QuitEvent) {
 			mu.Lock()
 			inBeforeQuit, canceled = true, false
 			mu.Unlock()
 		}),
-		d.api.OnWillQuit(func(*mygo.QuitEvent) {
-			mu.Lock()
-			willQuit = true
-			mu.Unlock()
-		}),
 		d.api.OnQuitCanceled(func() {
 			mu.Lock()
-			inBeforeQuit, willQuit, canceled = false, false, true
+			inBeforeQuit, canceled = false, true
 			ran := probeRan
 			mu.Unlock()
 			if ran {
@@ -171,7 +165,7 @@ func (d *desktopUpdater) Relaunch(onCanceled func()) error {
 			ran = true
 			mu.Lock()
 			probeRan = true
-			quitting := willQuit || exited
+			quitting := exited
 			cancel := canceled || !inBeforeQuit
 			mu.Unlock()
 			if quitting || cancel {
@@ -279,10 +273,6 @@ func (nativeMyGoUpdater) Relaunch() { mygo.App.Relaunch() }
 
 func (nativeMyGoUpdater) OnBeforeQuit(fn func(*mygo.QuitEvent)) (off func()) {
 	return mygo.App.OnBeforeQuit(fn)
-}
-
-func (nativeMyGoUpdater) OnWillQuit(fn func(*mygo.QuitEvent)) (off func()) {
-	return mygo.App.OnWillQuit(fn)
 }
 
 func (nativeMyGoUpdater) OnQuit(fn func()) (off func()) { return mygo.App.OnQuit(fn) }
