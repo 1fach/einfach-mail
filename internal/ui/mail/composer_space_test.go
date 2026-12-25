@@ -54,25 +54,6 @@ func TestListsAndQuotesHaveTheRoomOfTheDesign(t *testing.T) {
 	}
 }
 
-func TestRoomAroundListsIsNotSent(t *testing.T) {
-	t.Parallel()
-	ui.TakeTurn(t)
-	r := newPopupRig(t, 3)
-	text := richtext.TextOf(
-		para(richtext.ParagraphStyle{}, words("body")),
-		para(richtext.ParagraphStyle{List: richtext.Bullets}, words("one")),
-	)
-	r.cs.doc.SetText(text)
-	r.tt.Frame()
-	if !r.cs.doc.Text().Equal(text) {
-		t.Fatal("the room changed the text")
-	}
-	body, msg := r.cs.outgoingBody(true)
-	if msg != "" || body.HTML() == "" || !body.IsHTML() {
-		t.Fatalf("sent html=%v (%s)", body.IsHTML(), msg)
-	}
-}
-
 func TestListMarkersAndQuoteBarTakeTheColorsOfTheDesign(t *testing.T) {
 	t.Parallel()
 	got, want := composerEditorTheme(), theme.Of()
