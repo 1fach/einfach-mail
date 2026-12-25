@@ -147,7 +147,9 @@ func TestAnUneditedDraftHoldsNothingUnsavedInAnyFormat(t *testing.T) {
 		name string
 		body func(t *testing.T) domainmail.OutgoingBody
 	}{
-		{"plain", func(*testing.T) domainmail.OutgoingBody { return domainmail.NewPlainOutgoingBody("Body\n\n  indented\n") }},
+		{"plain", func(*testing.T) domainmail.OutgoingBody {
+			return domainmail.NewPlainOutgoingBody("Body\n\n  indented\n")
+		}},
 		{"unformatted HTML", func(t *testing.T) domainmail.OutgoingBody { return richDraftBody(t, "<p>Body</p>") }},
 		{"formatted HTML", func(t *testing.T) domainmail.OutgoingBody { return richDraftBody(t, "<p><b>Body</b></p>") }},
 	} {
