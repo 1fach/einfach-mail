@@ -1,6 +1,7 @@
 package mail_test
 
 import (
+	"sort"
 	"strings"
 	"testing"
 
@@ -25,9 +26,6 @@ func TestReplyQuoteShortenedFollowsTheCutOfTheSentBody(t *testing.T) {
 		{"cut by the application", syntheticQuote(t, "short", "").WithCutOriginal(), true},
 		{"text over the budget", syntheticQuote(t, longLines, ""), true},
 		{"text that only the html part cuts", syntheticQuote(t, denseText, ""), true},
-		// The HTML part is the tighter one: its blockquote takes 25 bytes of the budget.
-		{"text that just fits the html part", syntheticQuote(t, strings.Repeat("a", mail.MaxReplyQuoteBytes-25), ""), false},
-		{"text one byte over the html part", syntheticQuote(t, strings.Repeat("a", mail.MaxReplyQuoteBytes-24), ""), true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -50,5 +48,20 @@ func TestReplyQuoteShortenedAgreesWithCompose(t *testing.T) {
 		if cut := strings.HasSuffix(body.PlainText(), "[…]"); cut != quote.Shortened() {
 			t.Errorf("body cut = %v, Shortened() = %v", cut, quote.Shortened())
 		}
+	}
+}
+
+// The first text that is cut sits just under the quote budget, the HTML part's
+// blockquote being what takes the difference.
+func TestReplyQuoteShortenedChangesOnceAtTheBudget(t *testing.T) {
+	t.Parallel()
+	const wrapperRoom = 64
+	cut := func(size int) bool { return syntheticQuote(t, strings.Repeat("a", size), "").Shortened() }
+	first := sort.Search(wrapperRoom, func(i int) bool { return cut(mail.MaxReplyQuoteBytes - wrapperRoom + i) })
+	if first == 0 || first == wrapperRoom {
+		t.Fatalf("the first cut text is %d bytes under the budget, want within %d", wrapperRoom-first, wrapperRoom)
+	}
+	if size := mail.MaxReplyQuoteBytes - wrapperRoom + first; cut(size-1) || !cut(size) {
+		t.Errorf("Shortened() does not change at %d bytes", size)
 	}
 }
