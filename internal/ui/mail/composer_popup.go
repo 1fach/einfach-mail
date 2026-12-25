@@ -27,6 +27,9 @@ const popupAnnouncement = "Text formatting available. Press Tab to reach it."
 type floatGeom struct {
 	ok    bool
 	popup popupSpot
+	// link is where the link field goes and linkWidth how wide it is.
+	link      popupSpot
+	linkWidth float32
 }
 
 // followFocus feeds the signals that say where the keyboard is. They are made
@@ -103,6 +106,7 @@ func (b *composerBody) place(size ui.Reader[ui.Size]) floatGeom {
 	b.nudge.Get()
 	size.Get()
 	w, h := theme.Scaled(popupWidth), theme.Scaled(popupHeight)
+	lh := theme.Scaled(linkFieldHeight)
 	type reading struct {
 		caret         ui.Rect
 		ok            bool
@@ -119,12 +123,18 @@ func (b *composerBody) place(size ui.Reader[ui.Size]) floatGeom {
 		return reading{caret: caret, ok: ok, width: box.W, height: box.H, anchor: anchor, end: end}
 	})
 	if !r.ok {
-		return floatGeom{}
+		// No caret line to go by, as in an editor that was not laid out. The
+		// link field still has to be reachable: it goes to the top of the page.
+		r.caret = ui.Rect{}
 	}
-	spot := placePopup(popupArea{
-		caretX: r.caret.X, caretY: r.caret.Y, caretH: r.caret.H, width: r.width, height: r.height,
-	}, w, h, outsideSide(r.anchor, r.end))
-	return floatGeom{ok: true, popup: spot}
+	area := popupArea{caretX: r.caret.X, caretY: r.caret.Y, caretH: r.caret.H, width: r.width, height: r.height}
+	side := outsideSide(r.anchor, r.end)
+	// The field is as wide as the design's, or as the window leaves it.
+	lw := min(theme.Scaled(linkFieldWidth), max(r.width-2*popupInset, 0))
+	return floatGeom{
+		ok: r.ok, popup: placePopup(area, w, h, side),
+		link: placePopup(area, lw, lh, side), linkWidth: lw,
+	}
 }
 
 func (b *composerBody) popupActions() []components.GlassPillAction {

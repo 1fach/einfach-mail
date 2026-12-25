@@ -107,7 +107,6 @@ const (
 
 func (v *View) buildComposerBody(cs *composerState) {
 	disabled := live(v, v.composerFieldsDisabled)
-	v.buildLinkRow(cs, disabled)
 	b := &composerBody{v: v, cs: cs, c: ui.Current(), disabled: disabled}
 	b.area = ui.Column().Key(fmt.Sprintf("mail-composer-editor-%d", cs.session)).
 		Style(
@@ -117,6 +116,7 @@ func (v *View) buildComposerBody(cs *composerState) {
 			b.buildEditor()
 			b.buildPopup()
 			b.buildToolbar()
+			b.buildLinkField()
 		})
 	b.followFocus()
 }
@@ -263,69 +263,4 @@ func formattingCommand(name string) bool {
 		return true
 	}
 	return strings.HasPrefix(name, "heading")
-}
-
-func (cs *composerState) toggleLink() {
-	if cs.linkOpen {
-		cs.closeLink()
-		return
-	}
-	cs.openLink()
-}
-
-func (cs *composerState) openLink() {
-	cs.linkURL.Set(cs.doc.Formatting().Link)
-	cs.linkErr = ""
-	cs.linkOpen = true
-}
-
-func (v *View) buildLinkRow(cs *composerState, disabled func() bool) {
-	doc := cs.doc
-	apply := v.act(cs.applyLink)
-	v.show(func() bool { return cs.linkOpen }, func() {
-		ui.Column().Key(fmt.Sprintf("mail-rich-link-row-%d", cs.session)).Style(s.Gap(theme.SpaceXXS), s.Padding(0, theme.SpaceXL, theme.SpaceS)).Children(func() {
-			ui.Row().Style(s.Gap(theme.SpaceXS), s.Wrap(true), s.Align(s.Center)).Children(func() {
-				input := ui.TextInput(cs.linkURL).
-					Placeholder("https://example.com").
-					OnSubmit(apply).
-					Key(fmt.Sprintf("mail-rich-link-input-%d", cs.session)).
-					Label("Link address").
-					Style(s.Width(280)).
-					Disabled(disabled)
-				if v.composerMayFocus() {
-					input.AutoFocus()
-				}
-				ui.PrimaryButton("Apply").Key(fmt.Sprintf("mail-rich-link-apply-%d", cs.session)).
-					Disabled(disabled).
-					OnClick(apply)
-				ui.Show(func() bool { return doc.Formatting().Link != "" }, func() {
-					ui.Button("Remove").Key(fmt.Sprintf("mail-rich-link-remove-%d", cs.session)).
-						Disabled(disabled).
-						OnClick(v.act(cs.removeLink))
-				})
-			})
-			v.show(func() bool { return cs.linkErr != "" }, func() {
-				ui.Text(live(v, func() string { return cs.linkErr })).
-					Style(s.FontSize(theme.Caption), s.TextColor(theme.Of().Danger.Base)).
-					Role(ui.RoleAlert)
-			})
-		})
-	})
-}
-
-// applyLink links only to an address a recipient may open: https with a host
-// and no user information, or mailto.
-func (cs *composerState) applyLink() {
-	link, ok := appmail.AllowedExternalMessageURL(cs.linkURL.Peek())
-	if !ok {
-		cs.linkErr = "Links must start with https:// or mailto:."
-		return
-	}
-	cs.doc.SetLink(link.URL())
-	cs.closeLink()
-}
-
-func (cs *composerState) removeLink() {
-	cs.doc.SetLink("")
-	cs.closeLink()
 }
