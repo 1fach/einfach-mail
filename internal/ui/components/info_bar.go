@@ -72,6 +72,12 @@ func (b InfoBarSpec) role() ui.AccessRole {
 	return ui.RoleStatus
 }
 
+// infoBarMotion opens and closes the room of a bar that shows or goes along the
+// column it sits in, its content clipped rather than laid out smaller. It names
+// the pose only, as no flag at all would also fade the bar's colors when its
+// tone changes in place.
+var infoBarMotion = theme.OpenClose(ui.Transition{Pose: true})
+
 // InfoBar stays in place while what spec returns changes, so a screen reader
 // hears the new message. Show an optional notice with [ui.Show].
 func InfoBar(spec func() InfoBarSpec) ui.Element {
@@ -89,6 +95,7 @@ func InfoBar(spec func() InfoBarSpec) ui.Element {
 				}
 				return s.Of()
 			}),
+			ui.Animate(infoBarMotion), s.Enter(s.Collapse(true)), s.Exit(s.Collapse(true)),
 		)
 	follow(func() ui.AccessRole { return spec().role() }, func(role ui.AccessRole) { bar.Role(role) })
 	return bar.Children(func() {
@@ -122,6 +129,7 @@ func infoBarAction(spec func() InfoBarSpec) {
 			s.Align(s.Center), s.Radius(theme.RadiusXS),
 			s.Background(p.Card), s.BorderWidth(1), s.BorderColor(p.Divider),
 			s.Hover(s.Background(p.ListHover.Over(p.Card))), s.Pressed(s.Background(p.Active.Over(p.Card))),
+			theme.QuickColors,
 		).
 		Children(func() {
 			ui.Text(func() string { return spec().ActionLabel }).Style(

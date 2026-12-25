@@ -53,6 +53,7 @@ func TestListOptionCardRowReservesItsRimSoSelectingMovesNothing(t *testing.T) {
 		assertColor(t, "no rim at rest", pixelAt(tt, row.X, midY), p.Content)
 
 		app.choose(tt, true)
+		tt.Advance(theme.MotionQuick.Duration)
 		if got := mustRole(t, tt, ui.RoleListItem, "Card row").Bounds; got != row {
 			t.Errorf("the row moved from %v to %v on selection", row, got)
 		}

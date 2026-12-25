@@ -91,6 +91,9 @@ func clampModal(v, lo, hi float32) float32 {
 	return min(max(v, lo), hi)
 }
 
+// modalScrim dims the window as the panel comes and fades it as the panel goes.
+var modalScrim = theme.OpenClose(ui.Transition{Colors: true})
+
 type ModalShortcut struct {
 	Mods ui.Modifiers
 	Key  ui.Key
@@ -195,10 +198,23 @@ func Modal(frame *ModalFrame, spec ModalSpec) {
 	}, func(r, _ modalRect) { frame.shown = r })
 
 	ui.Overlay(func() {
-		backdrop := ui.Row().Key(spec.ID+"-backdrop").
+		// The scrim is a layer of its own below the panel's, since only the root
+		// of an overlay comes and goes with a transition, and it dims while the
+		// panel fades and rises. A press on the bare part of the panel's layer
+		// reaches it, as the pointer goes through where no handler takes it. It is
+		// no part of the panel's layer, so a click on anything above it, such as a
+		// nested modal or a toast, is not a click on the scrim.
+		ui.Box().Key(spec.ID+"-scrim").
 			Style(
 				s.Position(s.Absolute), s.Top(func() float32 { return top.Get() }),
 				s.Left(0), s.Right(0), s.Bottom(0), s.Background(p.Overlay),
+				ui.Animate(modalScrim), s.Enter(s.Background(s.Transparent)), s.Exit(s.Background(s.Transparent)),
+			).
+			OnClick(spec.close)
+		backdrop := ui.Row().Key(spec.ID+"-backdrop").
+			Style(
+				s.Position(s.Absolute), s.Top(func() float32 { return top.Get() }),
+				s.Left(0), s.Right(0), s.Bottom(0), DialogMotion(),
 			).
 			Modal().
 			OverlayShortcut(0, ui.KeyEscape, spec.close)
@@ -208,12 +224,6 @@ func Modal(frame *ModalFrame, spec ModalSpec) {
 			}
 		}
 		backdrop.Children(func() {
-			// The scrim is its own element behind the panel, so a click on
-			// anything drawn above it, such as a nested modal or a toast, is
-			// not a click on the scrim.
-			ui.Box().Key(spec.ID+"-scrim").
-				Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0)).
-				OnClick(spec.close)
 			buildModalPanel(ModalPanel{frame: frame, spec: spec, room: room, rect: rect})
 		})
 		if spec.TitleBar != nil {

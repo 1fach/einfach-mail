@@ -21,5 +21,6 @@ func QuietField() []s.Attr {
 		s.Padding(0, QuietFieldBleed), s.Margin(0, -QuietFieldBleed), s.Radius(theme.RadiusS),
 		s.Background(s.Transparent), s.BorderWidth(0), s.FontSize(theme.Label),
 		s.Hover(s.Background(p.ListHover)),
+		theme.QuickColors,
 	}
 }

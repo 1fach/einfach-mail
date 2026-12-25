@@ -81,6 +81,7 @@ func TestUnderlineTabsDrawTheAccentBarUnderTheChosenTabOnly(t *testing.T) {
 		if err := tt.Click("Other"); err != nil {
 			t.Fatal(err)
 		}
+		tt.Advance(2 * theme.MotionMove.Duration)
 		assertColor(t, "bar after the click", pixelAt(tt, ox, oy), p.Primary)
 		assertColor(t, "bar left the first tab", pixelAt(tt, x, y), p.Content)
 	})

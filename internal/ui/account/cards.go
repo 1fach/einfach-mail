@@ -73,6 +73,7 @@ func quietPill() []s.Attr {
 		s.FontWeight(s.Medium), s.TextColor(p.Text),
 		s.Shadow(s.BoxShadow{Y: 1, Blur: 2, Color: p.ShadowAmbient}),
 		s.Hover(s.Background(p.ListHover)),
+		theme.QuickColors,
 	}
 }
 

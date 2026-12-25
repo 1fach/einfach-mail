@@ -225,9 +225,11 @@ func TestNavItemSurfacesFollowSelectionHoverAndTheme(t *testing.T) {
 			assertColor(t, "resting fill", pixelAt(tt, x, y), p.Content)
 
 			tt.MoveTo(ui.Point{X: x, Y: y})
+			tt.Advance(theme.MotionQuick.Duration)
 			assertColor(t, "hover fill", pixelAt(tt, x, y), p.ListHover.Over(p.Content))
 
 			tt.MoveTo(ui.Point{X: 300, Y: 230})
+			tt.Advance(theme.MotionQuick.Duration)
 			assertColor(t, "no indicator bar on the selected item", pixelAt(tt, inbox.X+1, inbox.Y+inbox.H/2), p.ListActive.Over(p.Content))
 			assertColor(t, "nothing on an unselected item", pixelAt(tt, drafts.X+1, drafts.Y+drafts.H/2), p.Content)
 		})

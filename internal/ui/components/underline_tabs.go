@@ -39,12 +39,15 @@ type UnderlineTabsSpec struct {
 func UnderlineTabs(spec UnderlineTabsSpec) ui.Element {
 	chosen := orFirst(spec.Selected)
 	parts := ui.TabsBase(chosen)
+	// The underline of each list has an identity of its own, so one list never
+	// takes the underline of another.
+	bar := &ui.Transition{Animation: theme.MotionMove, Match: &underlineID{}}
 	return parts.List.Key(spec.ID).
 		Label(spec.Label).
 		Style(s.Align(s.End), s.Gap(underlineTabGap)).
 		Children(func() {
 			eachPlace(spec.Tabs, func(i int, tab func() UnderlineTab) {
-				underlineTab(parts.Tab(), tab, func() bool { return chosen.Get() == i })
+				underlineTab(parts.Tab(), tab, func() bool { return chosen.Get() == i }, bar)
 			})
 		})
 }
@@ -56,7 +59,12 @@ func (t UnderlineTab) description() string {
 	return t.Description
 }
 
-func underlineTab(el ui.Element, tab func() UnderlineTab, selected func() bool) {
+// underlineID names the one underline of a tab list, which each chosen tab shows
+// in turn, so that the underline appearing under a tab comes from the last. It
+// has a size so that no two are the same pointer.
+type underlineID struct{ _ byte }
+
+func underlineTab(el ui.Element, tab func() UnderlineTab, selected func() bool, bar *ui.Transition) {
 	p := theme.Of()
 	disabled := func() bool { return tab().Disabled }
 	chosen := s.Of(s.TextColor(p.Text), s.FontWeight(s.Semibold))
@@ -78,12 +86,20 @@ func underlineTab(el ui.Element, tab func() UnderlineTab, selected func() bool) 
 				).
 				Children(func() {
 					underlineLabel(tab)
-					ui.Box().Style(
-						s.Height(underlineBarHeight), s.Radius(theme.RadiusPill),
-						s.When(selected, s.Background(p.Primary)),
-					)
+					ui.Box().Style(s.Height(underlineBarHeight)).Children(func() {
+						ui.Show(selected, func() { underline(p, bar) })
+					})
 				})
 		})
+}
+
+// underline is the bar under the chosen tab. It fills its slot, which keeps the
+// tab's height, and lets the pointer through.
+func underline(p theme.Palette, motion *ui.Transition) {
+	ui.Box().Style(
+		s.Position(s.Absolute), s.Top(0), s.Right(0), s.Bottom(0), s.Left(0),
+		s.Radius(theme.RadiusPill), s.Background(p.Primary), ui.Animate(motion),
+	).PassThrough(true)
 }
 
 func underlineLabel(tab func() UnderlineTab) {
