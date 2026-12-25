@@ -90,8 +90,8 @@ func TestNewContactSanitizesTheDisplayName(t *testing.T) {
 		"Claire\xffExample":                "Claire Example",
 		"":                                 "",
 		"\x00\n\t":                         "",
-		strings.Repeat("é", 300):           strings.Repeat("é", mail.MaxContactDisplayNameRunes),
-		"ab " + strings.Repeat("c", 400):   "ab " + strings.Repeat("c", mail.MaxContactDisplayNameRunes-3),
+		strings.Repeat("é", 300):           strings.Repeat("é", mail.MaxDisplayNameRunes),
+		"ab " + strings.Repeat("c", 400):   "ab " + strings.Repeat("c", mail.MaxDisplayNameRunes-3),
 		strings.Repeat("a", 255) + " bcde": strings.Repeat("a", 255),
 	}
 	for raw, want := range cases {
@@ -199,5 +199,16 @@ func TestContactSuggestionStaysRedacted(t *testing.T) {
 	}
 	if suggestion.GoString() != "ContactSuggestion(<redacted>)" {
 		t.Fatalf("GoString() = %q", suggestion.GoString())
+	}
+}
+
+func TestNewContactKeepsInvisibleCharactersInTheDisplayName(t *testing.T) {
+	t.Parallel()
+	addresses := []mail.Recipient{recipient(t, "claire@example.test")}
+	for _, raw := range []string{"A\u200bB", "\u200b", "\u3164", "A\u200dB"} {
+		contact, err := mail.NewContact("contact-1", raw, addresses)
+		if err != nil || contact.DisplayName() != raw {
+			t.Errorf("NewContact(%q) display name = %q, %v, want it unchanged", raw, contact.DisplayName(), err)
+		}
 	}
 }

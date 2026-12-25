@@ -19,7 +19,10 @@ const (
 	GraphAPIPathPrefix = "/v1.0/"
 	FolderSelect       = "id,displayName,isHidden,unreadItemCount"
 	FolderUnreadSelect = "unreadItemCount"
-	MessageSelect      = "id,subject,from,sender,receivedDateTime,isRead,flag,bodyPreview,hasAttachments,importance,inferenceClassification,categories,isDraft"
+	// MessageContentSelect is what opening a message reads. The sync $select,
+	// MessageSelect, carries no recipients and the reset-link check depends on it.
+	MessageContentSelect = "body,toRecipients,ccRecipients,bccRecipients"
+	MessageSelect        = "id,subject,from,sender,receivedDateTime,isRead,flag,bodyPreview,hasAttachments,importance,inferenceClassification,categories,isDraft"
 	// MaxSearchLinkBytes bounds a message search continuation link. Real links
 	// are a few hundred bytes. The cap keeps a bad server from making the
 	// client hold or send an unbounded URL.
@@ -361,12 +364,14 @@ func (a Authority) ContactsURL() (URL, error) {
 	return a.buildURL("me/contacts", "$select=id,displayName,emailAddresses&$top=100")
 }
 
-func (a Authority) MessageBodyURL(messageID string) (URL, error) {
+// MessageContentURL returns GET /v1.0/me/messages/{id} selecting only what
+// opening a message shows: the body and the To, Cc and Bcc recipients.
+func (a Authority) MessageContentURL(messageID string) (URL, error) {
 	p, err := messageItemRelPath(messageID)
 	if err != nil {
 		return URL{}, err
 	}
-	return a.buildURL(p, "$select=body")
+	return a.buildURL(p, "$select="+url.QueryEscape(MessageContentSelect))
 }
 
 func (a Authority) MessagesCreateURL() (URL, error) {

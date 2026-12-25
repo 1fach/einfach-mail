@@ -125,11 +125,11 @@ func (w *MailWorkflow) fetchSearchHitBody(ctx context.Context, hit SearchHit) (d
 	if hit.Message.Folder() != hit.Folder {
 		return domainmail.MessageBody{}, appshared.ErrInvalidResponse
 	}
-	body, err := w.provider.FetchMessageBody(ctx, hit.Folder, hit.Message.ID())
+	content, err := w.provider.FetchMessageContent(ctx, hit.Folder, hit.Message.ID())
 	if err != nil {
 		return domainmail.MessageBody{}, fmt.Errorf("fetch search hit body: %w", err)
 	}
-	return body, nil
+	return content.Body(), nil
 }
 
 // MergeSearchHits keeps a message found by both as cached.

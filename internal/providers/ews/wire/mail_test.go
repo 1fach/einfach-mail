@@ -37,6 +37,23 @@ func TestGetItem_BatchBounds(t *testing.T) {
 	assertOrder(t, encode(t, GetItemBody{IDs: ids[:1]}, Exchange2010), `>Best</BodyType>`, `FieldURI="item:Body"`, `FieldURI="item:Attachments"`)
 }
 
+func TestGetItem_RecipientPathsAreOptIn(t *testing.T) {
+	t.Parallel()
+	ids := ItemIDs{ItemID{ID: "i"}}
+	for _, v := range []Version{Exchange2007SP1, Exchange2013SP1} {
+		mime := encode(t, GetMimeContent{IDs: ids, Recipients: true}, v)
+		assertOrder(t, mime, `>true</IncludeMimeContent>`, `<AdditionalProperties `, `FieldURI="message:ToRecipients"`, `FieldURI="message:CcRecipients"`, `FieldURI="message:BccRecipients"`)
+		body := encode(t, GetItemBody{IDs: ids, Recipients: true}, v)
+		assertOrder(t, body, `>Best</BodyType>`, `FieldURI="item:Body"`, `FieldURI="item:Attachments"`, `FieldURI="message:ToRecipients"`, `FieldURI="message:CcRecipients"`, `FieldURI="message:BccRecipients"`)
+		for _, request := range []string{
+			encode(t, GetMimeContent{IDs: ids}, v),
+			encode(t, GetItemBody{IDs: ids}, v),
+		} {
+			assertAbsent(t, request, `message:ToRecipients`, `message:CcRecipients`, `message:BccRecipients`)
+		}
+	}
+}
+
 func TestItem_DecodeMessageVariants(t *testing.T) {
 	t.Parallel()
 	resp := decode[ItemResponse](t, `<m:GetItemResponse><m:ResponseMessages>

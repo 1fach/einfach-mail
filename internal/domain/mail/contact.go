@@ -5,17 +5,15 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"unicode/utf8"
 
 	"einfach-mail/internal/domain/shared"
 )
 
 const (
 	// MaxContacts bounds what the cache keeps and a provider reads.
-	MaxContacts                = 2000
-	MaxContactAddresses        = 16
-	MaxContactDisplayNameRunes = 256
-	MaxContactIDBytes          = maxServerIDBytes
+	MaxContacts         = 2000
+	MaxContactAddresses = 16
+	MaxContactIDBytes   = maxServerIDBytes
 
 	redactedContact           = "Contact(" + shared.Redacted + ")"
 	redactedContactSuggestion = "ContactSuggestion(" + shared.Redacted + ")"
@@ -37,10 +35,8 @@ type Contact struct {
 // MaxContactAddresses distinct ones. Zero recipients and repeats, ignoring case,
 // are dropped, and first-appearance order is kept.
 //
-// The interface echoes the display name, which is untrusted. It is sanitized and
-// never rejected: control, line and paragraph separator, and bidirectional
-// characters and invalid UTF-8 become spaces, spaces collapse and are trimmed,
-// and the result is cut to MaxContactDisplayNameRunes runes. It may be empty.
+// The interface echoes the display name, which is untrusted. It goes through
+// SanitizeDisplayName and is never rejected. It may be empty.
 func NewContact(id, displayName string, addresses []Recipient) (Contact, error) {
 	if !validServerID(id) || id != strings.TrimSpace(id) {
 		return Contact{}, ErrInvalidContact
@@ -49,7 +45,7 @@ func NewContact(id, displayName string, addresses []Recipient) (Contact, error) 
 	if len(kept) == 0 || len(kept) > MaxContactAddresses {
 		return Contact{}, ErrInvalidContact
 	}
-	return Contact{id: id, displayName: sanitizeContactName(displayName), addresses: kept}, nil
+	return Contact{id: id, displayName: SanitizeDisplayName(displayName), addresses: kept}, nil
 }
 
 func distinctAddresses(addresses []Recipient) []Recipient {
@@ -66,20 +62,6 @@ func distinctAddresses(addresses []Recipient) []Recipient {
 		}
 	}
 	return kept
-}
-
-func sanitizeContactName(raw string) string {
-	spaced := strings.Map(func(r rune) rune {
-		if r == utf8.RuneError || isForbiddenTextRune(r) {
-			return ' '
-		}
-		return r
-	}, raw)
-	name := strings.Join(strings.Fields(spaced), " ")
-	if utf8.RuneCountInString(name) > MaxContactDisplayNameRunes {
-		name = string([]rune(name)[:MaxContactDisplayNameRunes])
-	}
-	return strings.TrimSpace(name)
 }
 
 func (c Contact) ID() string { return c.id }

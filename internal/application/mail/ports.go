@@ -514,12 +514,15 @@ type MailProvider interface {
 		query domainmail.SearchQuery,
 		cursor domainshared.Option[SearchCursor],
 	) (SearchPage, error)
-	// FetchMessageBody fetches an untrusted raw body of a cached message.
-	FetchMessageBody(
+	// FetchMessageContent fetches the untrusted raw body and the To, Cc and Bcc
+	// recipients of a cached message in one read. A recipient the server
+	// cannot name is left out of the lists and counted. A slow or failed
+	// address lookup never fails the read or holds back the body.
+	FetchMessageContent(
 		ctx context.Context,
 		folder domainmail.FolderReference,
 		messageID domainshared.MessageID,
-	) (domainmail.MessageBody, error)
+	) (domainmail.MessageContent, error)
 	// ListMessageAttachments lists sanitized metadata for attachments on messageID.
 	// It is a read, requires no write capability, and returns at most
 	// domainmail.MaxListedAttachments entries.

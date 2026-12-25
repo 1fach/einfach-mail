@@ -119,7 +119,7 @@ func TestClient_DraftOperationsAskForTheUnfilteredHTML(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	bodyURL, err := authority.MessageBodyURL("message-1")
+	bodyURL, err := authority.MessageContentURL("message-1")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -101,10 +101,11 @@ func (w *MailWorkflow) readOrFetchBody(
 	if body, found := cached.Body.Get(); found {
 		return cached, body, true, nil
 	}
-	body, err := w.provider.FetchMessageBody(ctx, folder, messageID)
+	content, err := w.provider.FetchMessageContent(ctx, folder, messageID)
 	if err != nil {
-		return CachedMessage{}, domainmail.MessageBody{}, false, fmt.Errorf("fetch message body: %w", err)
+		return CachedMessage{}, domainmail.MessageBody{}, false, fmt.Errorf("fetch message content: %w", err)
 	}
+	body := content.Body()
 	if err := w.cache.StoreMessageBody(ctx, folder, messageID, body); err != nil {
 		return CachedMessage{}, domainmail.MessageBody{}, false, fmt.Errorf("store message body: %w", err)
 	}

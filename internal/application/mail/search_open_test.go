@@ -68,7 +68,7 @@ func TestOpenSearchHitFetchesOnceSanitizesAndStoresNothing(t *testing.T) {
 
 	fetches := 0
 	for _, call := range f.provider.Calls() {
-		if call == "FetchMessageBody" {
+		if call == "FetchMessageContent" {
 			fetches++
 		}
 	}
@@ -122,7 +122,7 @@ func TestOpenSearchHitRejectsAHitOutsideTheAccountOrItsFolder(t *testing.T) {
 			t.Errorf("%s: OpenSearchHit() succeeded, want an error", name)
 		}
 	}
-	if n := f.provider.Count("FetchMessageBody"); n != 0 {
+	if n := f.provider.Count("FetchMessageContent"); n != 0 {
 		t.Fatalf("a rejected hit still fetched %d bodies", n)
 	}
 }
@@ -130,7 +130,7 @@ func TestOpenSearchHitRejectsAHitOutsideTheAccountOrItsFolder(t *testing.T) {
 func TestOpenSearchHitReportsFetchFailuresAndCancellation(t *testing.T) {
 	t.Parallel()
 	f := newMailFixture(t).withServerSearch().synced(t)
-	f.provider.FetchBodyFn = func(context.Context) (domainmail.MessageBody, error) {
+	f.provider.ContentBodyFn = func(context.Context) (domainmail.MessageBody, error) {
 		return domainmail.MessageBody{}, appshared.ErrServiceUnavailable
 	}
 	if _, err := f.workflow.OpenSearchHit(context.Background(), uncachedHit(f, "a")); !errors.Is(err, appshared.ErrServiceUnavailable) {
@@ -138,7 +138,7 @@ func TestOpenSearchHitReportsFetchFailuresAndCancellation(t *testing.T) {
 	}
 
 	started := make(chan struct{})
-	f.provider.FetchBodyFn = func(ctx context.Context) (domainmail.MessageBody, error) {
+	f.provider.ContentBodyFn = func(ctx context.Context) (domainmail.MessageBody, error) {
 		close(started)
 		<-ctx.Done()
 		return domainmail.MessageBody{}, ctx.Err()
@@ -219,7 +219,7 @@ func TestOpenSearchHitLeavesNoMessageTextInLogsErrorsOrFormatting(t *testing.T) 
 	}
 	seen = append(seen, redacttest.Format(rich))
 	for _, failure := range []error{appshared.ErrServiceUnavailable, appshared.ErrInvalidResponse, context.Canceled} {
-		f.provider.FetchBodyFn = func(context.Context) (domainmail.MessageBody, error) {
+		f.provider.ContentBodyFn = func(context.Context) (domainmail.MessageBody, error) {
 			return domainmail.MessageBody{}, failure
 		}
 		_, err = f.workflow.OpenSearchHit(context.Background(), hit)

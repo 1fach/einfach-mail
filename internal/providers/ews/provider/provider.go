@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strings"
 	"sync"
 	"time"
 
@@ -129,6 +130,10 @@ type Provider struct {
 
 	opMu sync.Mutex
 
+	// lookupWindow ends the legacy address lookups of one opened message. Nil
+	// means [recipientLookupWindow]. Only tests set it.
+	lookupWindow func(context.Context) (context.Context, context.CancelFunc)
+
 	mu        sync.RWMutex
 	active    *accountSession
 	discovery *pendingDiscovery
@@ -216,6 +221,15 @@ func newAccountSession(
 		wellKnownFolders: map[domainmail.FolderKind]domainshared.FolderID{},
 		exToSMTP:         map[string]string{},
 	}
+}
+
+// cachedEXAddress returns what the session learned about a legacy Exchange
+// address. The address is empty when the server could not resolve it.
+func (s *accountSession) cachedEXAddress(ex string) (smtp string, known bool) {
+	s.stateMu.Lock()
+	defer s.stateMu.Unlock()
+	smtp, known = s.exToSMTP[strings.ToLower(ex)]
+	return smtp, known
 }
 
 func (s *accountSession) close() {

@@ -360,7 +360,7 @@ func TestSearchNeverWritesTheCache(t *testing.T) {
 		t.Fatalf("checkpoint changed by search: %+v -> %+v (%v)", stateBefore, stateAfter, err)
 	}
 	for _, call := range f.provider.Calls() {
-		if call == "FetchMessageBody" {
+		if call == "FetchMessageContent" {
 			t.Fatal("search fetched a body")
 		}
 	}
