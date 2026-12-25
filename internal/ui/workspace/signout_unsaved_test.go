@@ -7,6 +7,7 @@ import (
 
 	appaccount "einfach-mail/internal/application/account"
 	uiaccount "einfach-mail/internal/ui/account"
+	"einfach-mail/internal/ui/components"
 	uimail "einfach-mail/internal/ui/mail"
 )
 
@@ -16,12 +17,21 @@ var _ UnsavedInputReporter = (*uimail.View)(nil)
 const unsavedNoticeText = "The message you are writing is closed and not saved."
 
 // composingPane is a Mail pane that reports unsaved input as the test sets it.
+// It keeps the state in a plain field, as the Mail pane does, so only the
+// pane's Follow tells a binding that it changed.
 type composingPane struct {
 	*testFeaturePane
-	unsaved *ui.Signal[bool]
+	unsaved bool
+	rev     components.Revision
 }
 
-func (p *composingPane) HasUnsavedComposer() bool { return p.unsaved.Get() }
+func (p *composingPane) Follow()                  { p.rev.Follow() }
+func (p *composingPane) HasUnsavedComposer() bool { return p.unsaved }
+
+func (p *composingPane) setUnsaved(unsaved bool) {
+	p.unsaved = unsaved
+	p.rev.Bump()
+}
 
 type signOutFixture struct {
 	w            *Workspace
@@ -37,7 +47,6 @@ func newSignOutFixture(t *testing.T) *signOutFixture {
 	w.mailFactory = func(args FeatureViewArgs) FeaturePane {
 		f.pane = &composingPane{
 			testFeaturePane: &testFeaturePane{name: "Mail", args: args},
-			unsaved:         ui.NewSignal(false),
 		}
 		return f.pane
 	}
@@ -69,12 +78,12 @@ func TestTheSignOutConfirmationNamesAnUnsavedMessageOnlyWhileThereIsOne(t *testi
 	if f.tt.HasText(unsavedNoticeText) {
 		t.Fatal("the notice is shown with nothing unsaved")
 	}
-	f.pane.unsaved.Set(true)
+	f.pane.setUnsaved(true)
 	f.tt.Frame()
 	if !f.tt.HasText(unsavedNoticeText) {
 		t.Errorf("the notice did not follow the composer: %q", f.tt.Texts())
 	}
-	f.pane.unsaved.Set(false)
+	f.pane.setUnsaved(false)
 	f.tt.Frame()
 	if f.tt.HasText(unsavedNoticeText) {
 		t.Error("the notice stayed after the message was saved")
@@ -93,7 +102,7 @@ func TestAWriteMadeUnresolvedWhileTheDialogIsOpenRefusesBeforeAnyPaneCloses(t *t
 			f := newSignOutFixture(t)
 			pane := f.pane
 			f.askSignOut(t)
-			f.pane.unsaved.Set(true)
+			f.pane.setUnsaved(true)
 			block.set(f.cacheFactory)
 
 			if err := f.tt.Click("Sign out"); err != nil {
