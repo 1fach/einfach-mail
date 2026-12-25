@@ -4,6 +4,10 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+
+	"einfach-mail/internal/application/applicationtest"
+	domainmail "einfach-mail/internal/domain/mail"
+	domainshared "einfach-mail/internal/domain/shared"
 )
 
 // readerWindowOf pops the open message out and gives the window's tester.
@@ -107,6 +111,9 @@ func TestDockBackIsOffWhileMailIsHiddenAndWorksAgainOnReturn(t *testing.T) {
 	}
 	_ = ct.Click(dockBackLabel)
 	_ = rt.Click(dockBackLabel)
+	// A call that bypasses the disabled button changes nothing either.
+	h.view.commit(h.view.dockComposer)
+	h.view.commit(h.view.dockReader)
 	if len(h.host.open()) != 2 || h.view.composerWindow == nil || h.view.popped == nil {
 		t.Errorf("a window docked into the hidden pane: %d windows", len(h.host.open()))
 	}
@@ -137,4 +144,25 @@ func TestNoWriteResultOfAWindowIsHiddenInAToastWhileMailIsHidden(t *testing.T) {
 
 	h.show()
 	waitMailUntil(t, h.tt, func() bool { return h.tt.HasText(message) }, "the toast of the return")
+}
+
+func TestADraftAskedForInTheMainPaneDoesNotOpenOnceMailIsHidden(t *testing.T) {
+	h := newHideHarness(t, 0)
+	seedDraftMessage(h.mailTestHarness, "d1", "Plan", domainshared.Some(true))
+	gate := make(chan struct{})
+	h.provider.LoadDraftFn = func(id domainshared.MessageID) (domainmail.VersionedServerDraft, error) {
+		<-gate
+		content := draftContent(t, []string{"bob@example.test"}, "Plan", "")
+		return applicationtest.ServerDraft(h.accountID, id, "v1", content), nil
+	}
+	h.view.commit(h.view.Refresh)
+	waitMailUntil(t, h.tt, func() bool { return !h.view.syncTaskActive }, "the sync")
+	openDraftFromDrafts(t, h.mailTestHarness, h.tt, "Plan")
+	click(t, h.tt, "Edit draft")
+	h.hide()
+	close(gate)
+	waitMailUntil(t, h.tt, func() bool { return !h.view.draftBusy }, "the draft to load")
+	if h.view.composer != nil || len(h.host.open()) != 0 {
+		t.Fatalf("a draft opened for nobody: composer %v, windows %d", h.view.composer != nil, len(h.host.open()))
+	}
 }
