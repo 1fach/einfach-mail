@@ -566,23 +566,28 @@ func (w *Workspace) dismissDockedComposerNotice() {
 
 // reviewPermission opens the review in Settings over the panes, which stay open
 // with the message they hold. A finished review hands them the account again, in
-// onAccountUpdated.
+// onAccountUpdated. It brings the main window forward, because the request may
+// come from a window of its own, which no longer closes to do it.
 func (w *Workspace) reviewPermission(req appaccount.PermissionRequest) {
 	w.commit(func() {
 		w.showAccountsSection()
 		w.accountView.SetWorkspaceOpening(false)
 		w.accountView.PreparePermissionReview(req)
 	})
+	if w.controls.Focus != nil {
+		w.controls.Focus()
+	}
 }
 
 // onAccountUpdated hands the open pane and the hidden one the account a
 // permission review changed, so neither closes and a message being written stays.
-// A review keeps the account, so an update for any other one closes the panes, as
-// every change of account does, and no pane shows another account's data.
+// A review keeps the account, so an update for any other one releases the session
+// with its panes, as every change of account does, and nothing shows or holds
+// another account's data.
 func (w *Workspace) onAccountUpdated(acc appaccount.ConnectedAccount) {
 	w.commit(func() {
 		if w.session == nil || w.session.AccountID() != acc.Profile.ID() {
-			w.closePanes()
+			w.releaseSession()
 			return
 		}
 		if w.activePane != nil {

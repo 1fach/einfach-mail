@@ -13,20 +13,29 @@ import (
 
 const reviewSendAction = "Review Microsoft send permission…"
 
-// grantedAccount is the account of h after a review that granted every write: the
-// same identifier and identity, with nothing left to review.
+// reviewedName marks the account a review handed to the view. Graph returns the
+// same capabilities after a real review, so the name is the only thing that changes.
+const reviewedName = "Ada Reviewed"
+
+// grantedAccount is the account of h after a review: the same identifier and the
+// same capabilities, review offer included, under another display name.
 func grantedAccount(t *testing.T, h *mailTestHarness) appaccount.ConnectedAccount {
 	t.Helper()
 	profile := h.account.Profile
 	granted, err := domainaccount.NewProfile(profile.ID(), domainaccount.Identity{
-		DisplayName:       profile.DisplayName(),
+		DisplayName:       reviewedName,
 		MailboxAddress:    "ada@example.test",
 		UserPrincipalName: profile.UserPrincipalName(),
-	}, domainaccount.NewCapabilities(profile.Capabilities().Mail(), profile.Capabilities().Calendar()))
+	}, profile.Capabilities())
 	if err != nil {
 		t.Fatalf("granted profile: %v", err)
 	}
 	return appaccount.ConnectedAccount{Profile: granted, ProviderKind: h.account.ProviderKind}
+}
+
+// tookTheReview reports whether the view holds the account a review handed over.
+func tookTheReview(h *mailTestHarness) bool {
+	return h.view.account.Profile.DisplayName() == reviewedName
 }
 
 // typeMessage fills the open composer through the fields of tt.
@@ -203,36 +212,49 @@ func TestAnAccountUpdateOfAClosedViewIsNotTaken(t *testing.T) {
 
 	h.view.SetAccount(grantedAccount(t, h))
 
-	if !h.view.canReviewMailWritePermission() {
+	if tookTheReview(h) {
 		t.Error("a closed view took the account")
 	}
 }
 
-func TestAnAccountUpdateSyncsAVisibleViewAndLeavesAHiddenOneToShow(t *testing.T) {
+func TestAnAccountUpdateSyncsAVisibleViewOnce(t *testing.T) {
 	h := newMailTestHarness(t, allMailCapabilities())
 	tt := newTester(t, h.renderShell, 1280, 800)
 	defer h.view.Close()
 	h.waitSynced(t, tt)
+	before := countCalls(h, "FolderDelta")
 
 	h.view.SetAccount(grantedAccount(t, h))
-	if h.view.canReviewMailWritePermission() {
-		t.Error("the view kept the capabilities it had before the review")
-	}
 	waitMailUntil(t, tt, func() bool { return h.view.syncStatus == syncUpToDate && !h.view.syncTaskActive }, "the sync after the update")
 
-	h.view.Hide()
-	h.view.SetAccount(h.account)
-	if h.view.syncDue || h.view.syncStatus.isActive() {
-		t.Fatalf("a hidden view synced: due %v, status %v", h.view.syncDue, h.view.syncStatus)
+	if !tookTheReview(h) {
+		t.Error("the view did not take the account")
 	}
-	if !h.view.canReviewMailWritePermission() {
+	if got := countCalls(h, "FolderDelta") - before; got != 1 {
+		t.Errorf("sync starts after the update = %d, want 1", got)
+	}
+}
+
+func TestAnAccountUpdateOfAHiddenViewSyncsOnlyOnShow(t *testing.T) {
+	h := newMailTestHarness(t, allMailCapabilities())
+	tt := newTester(t, h.renderShell, 1280, 800)
+	defer h.view.Close()
+	h.waitSynced(t, tt)
+	h.view.Hide()
+	before := countCalls(h, "FolderDelta")
+
+	h.view.SetAccount(grantedAccount(t, h))
+	tt.Frame()
+
+	if !tookTheReview(h) {
 		t.Error("the hidden view did not take the account")
+	}
+	if got := countCalls(h, "FolderDelta") - before; got != 0 || h.view.syncStatus.isActive() {
+		t.Fatalf("a hidden view synced: starts %d, status %v", got, h.view.syncStatus)
 	}
 
 	h.view.Show("")
-	if !h.view.syncStatus.isActive() {
-		t.Error("Show did not start the sync that is due")
-	}
+	waitMailUntil(t, tt, func() bool { return countCalls(h, "FolderDelta")-before == 1 }, "the sync that was due")
 }
 
 func TestAnAccountUpdateKeepsTheAttachmentsAndTheUndoOfTheOpenMessage(t *testing.T) {

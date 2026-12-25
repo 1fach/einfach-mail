@@ -41,6 +41,14 @@ func windowControls(getWin func() *mygo.Window, maximized *maximizeState, button
 			}
 		},
 		IsMaximized: maximized.Get,
+		Focus: func() {
+			if win := getWin(); win != nil {
+				if win.IsMinimized() {
+					win.Restore()
+				}
+				win.Focus()
+			}
+		},
 		Close: func() {
 			if win := getWin(); win != nil {
 				win.Close()

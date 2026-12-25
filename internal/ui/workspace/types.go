@@ -165,7 +165,9 @@ type WindowControls struct {
 	Minimize       func()
 	ToggleMaximize func()
 	IsMaximized    func() bool
-	Close          func()
+	// Focus brings the main window forward, restored if it was minimized.
+	Focus func()
+	Close func()
 }
 
 type MailViewFactory func(args FeatureViewArgs) FeaturePane

@@ -642,8 +642,9 @@ func (v *View) mailCaps() domainaccount.MailCapabilities {
 // SetAccount gives the view the same account with the capabilities a permission
 // review changed, so everything it holds stays open, the message being written
 // included. A message that stopped for the missing send permission is ready to
-// send again, and a sync brings the lists up to date, unless the view is hidden,
-// where Show does. An account with another identifier is not taken.
+// send again, and so is every notice that offered the review. A sync brings the
+// lists up to date, unless the view is hidden, where Show does. An account with
+// another identifier is not taken.
 func (v *View) SetAccount(account appaccount.ConnectedAccount) {
 	v.commit(func() {
 		if v.isClosed() || account.Profile.ID() != v.account.Profile.ID() {
@@ -653,11 +654,36 @@ func (v *View) SetAccount(account appaccount.ConnectedAccount) {
 		if cs := v.composer; cs != nil && cs.status == composerPermissionRequired {
 			cs.status, cs.statusErr = composerEditing, nil
 		}
+		v.clearReviewOffers()
 		if !v.hidden {
 			v.syncDue = true
 			v.startDueSync()
 		}
 	})
+}
+
+// clearReviewOffers drops the notices that say a change was denied and offer the
+// permission review. A finished review answers them, and the account it ends
+// with is the same as before, so nothing else would clear them. A change that is
+// denied again sets its notice anew.
+func (v *View) clearReviewOffers() {
+	if v.folderFeedbackPerm {
+		v.clearFolderFeedback()
+	}
+	for _, status := range v.writeStatuses() {
+		if status.allowPerm {
+			*status = messageWriteStatus{}
+		}
+	}
+	if v.emptyFolder.notice.canReview {
+		v.emptyFolder.notice = emptyDeletedNotice{}
+	}
+	if v.categoriesNotice == categoriesNoticeDenied {
+		v.categoriesNotice = categoriesNoticeNone
+	}
+	if main := v.mainReader; main.detail.kind == detailClassificationCompleted && main.detail.completionPerm {
+		main.reset(messageDetailState{kind: detailEmpty})
+	}
 }
 
 func (v *View) canReviewMailWritePermission() bool {

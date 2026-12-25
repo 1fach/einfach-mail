@@ -13,17 +13,21 @@ import (
 
 const reviewSendAction = "Review Microsoft send permission…"
 
-// grantedAccount is the preview account after a review that left nothing to
-// review: the same identifier and identity.
+// reviewedName marks the account a review handed over. Graph returns the same
+// capabilities after a real review, so the name is the only thing that changes.
+const reviewedName = "Preview Reviewed"
+
+// grantedAccount is the preview account after a review: the same identifier and
+// capabilities, review offer included, under another display name.
 func grantedAccount(t *testing.T) appaccount.ConnectedAccount {
 	t.Helper()
 	account := previewAccount(PreviewFullAccess)
 	profile, err := domainaccount.NewProfile(account.Profile.ID(), domainaccount.Identity{
-		DisplayName:       account.Profile.DisplayName(),
+		DisplayName:       reviewedName,
 		MailboxAddress:    "preview@example.test",
 		UserPrincipalName: account.Profile.UserPrincipalName(),
 		Aliases:           []string{"billing@example.test", "support@example.test"},
-	}, domainaccount.NewCapabilities(domainaccount.FullMailCapabilities(), domainaccount.FullCalendarCapabilities()))
+	}, account.Profile.Capabilities())
 	if err != nil {
 		t.Fatalf("granted profile: %v", err)
 	}
@@ -31,8 +35,9 @@ func grantedAccount(t *testing.T) appaccount.ConnectedAccount {
 	return account
 }
 
-func canReview(acc appaccount.ConnectedAccount) bool {
-	return acc.Profile.Capabilities().CanReviewWritePermission()
+// handed reports whether acc is the account a review handed over.
+func handed(acc appaccount.ConnectedAccount) bool {
+	return acc.Profile.DisplayName() == reviewedName
 }
 
 // sendDenied composes a message and sends it, so the composer says the send
@@ -105,7 +110,7 @@ func TestAPermissionReviewFromTheComposerKeepsTheInlineMessage(t *testing.T) {
 	}
 
 	f.continueReview()
-	if f.w.paneAccount.Profile.Capabilities().CanReviewWritePermission() {
+	if !handed(f.w.paneAccount) {
 		t.Error("the pane was not handed the account the review ended with")
 	}
 	f.closeSettings()
@@ -189,7 +194,7 @@ func TestEveryPermissionReviewKeepsTheMessageAndTheWindow(t *testing.T) {
 				if popped && f.host.open() != 1 {
 					t.Errorf("%d compose windows are open, want 1", f.host.open())
 				}
-				if canReview(f.w.paneAccount) {
+				if !handed(f.w.paneAccount) {
 					t.Error("the pane was not handed the new account")
 				}
 				f.closeSettings()
@@ -225,7 +230,7 @@ func TestClosingOrCancellingAPermissionReviewKeepsTheMessage(t *testing.T) {
 			end(f)
 
 			f.assertMessageIntact()
-			if !canReview(f.w.paneAccount) {
+			if handed(f.w.paneAccount) {
 				t.Error("the pane took an account the review did not end with")
 			}
 			if !f.tt.HasText(reviewSendAction) {
@@ -255,7 +260,7 @@ func TestAReviewFromTheSettingsCardHandsTheNewAccountToMailOnScreenOrHidden(t *t
 			f.click("Review sign-in permissions")
 			f.continueReview()
 
-			if canReview(f.w.paneAccount) && !hidden || hidden && (f.w.kept == nil || canReview(f.w.kept.account)) {
+			if !hidden && !handed(f.w.paneAccount) || hidden && (f.w.kept == nil || !handed(f.w.kept.account)) {
 				t.Errorf("the workspace did not take the account: hidden %v", hidden)
 			}
 			f.w.CloseSettings()
@@ -274,12 +279,11 @@ func TestAReviewFromTheSettingsCardHandsTheNewAccountToMailOnScreenOrHidden(t *t
 	}
 }
 
-func TestAnUpdateOfAnotherAccountClosesEveryPaneBeforeTheSession(t *testing.T) {
+func TestAnUpdateOfAnotherAccountReleasesTheSessionAndEveryPaneCleanly(t *testing.T) {
 	f := newHeldFixture(t)
 	hidden := f.pane()
-	session := f.w.Session()
-	if f.w.activePane == nil || f.w.kept == nil {
-		t.Fatal("the fixture does not hold two panes")
+	if f.w.activePane == nil || f.w.kept == nil || f.w.Session() == nil {
+		t.Fatal("the fixture does not hold two panes and a session")
 	}
 
 	f.w.onAccountUpdated(otherPreviewAccount(t))
@@ -288,8 +292,23 @@ func TestAnUpdateOfAnotherAccountClosesEveryPaneBeforeTheSession(t *testing.T) {
 		t.Errorf("a pane outlived the update of another account: hidden closed %v, active %v, kept %v",
 			hidden.closed.Load(), f.w.activePane != nil, f.w.kept != nil)
 	}
-	if f.w.Session() != session {
-		t.Error("the update replaced the session")
+	if f.w.Session() != nil {
+		t.Error("the session outlived the update of another account")
+	}
+	if open := f.caches.openHandles(); open != 0 {
+		t.Errorf("%d cache handles are still open", open)
+	}
+}
+
+func TestAReviewAsksTheWindowToComeForward(t *testing.T) {
+	f := newKeepFixture(t)
+	focused := 0
+	f.w.controls.Focus = func() { focused++ }
+
+	f.w.reviewPermission(appaccount.PermissionSendMail)
+
+	if focused != 1 {
+		t.Errorf("the window was brought forward %d times, want 1", focused)
 	}
 }
 
@@ -307,7 +326,7 @@ func TestAnUpdateOfTheSameAccountReachesThePaneOnScreenAndTheHiddenOne(t *testin
 	if hidden.handed != 1 || hidden.closed.Load() || f.w.activePane != FeaturePane(active) || f.w.kept == nil {
 		t.Errorf("handed %d, hidden closed %v", hidden.handed, hidden.closed.Load())
 	}
-	if canReview(f.w.paneAccount) || canReview(f.w.kept.account) {
+	if !handed(f.w.paneAccount) || !handed(f.w.kept.account) {
 		t.Error("the workspace holds the old account for a pane")
 	}
 	if !sameAccount(hidden.args.Account, updated) || !sameAccount(active.account, updated) {
