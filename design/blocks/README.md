@@ -34,9 +34,9 @@ shadow, a 1 px hairline on the edge they share with the next pane.
   `formatButton` / `activeFormatButton` (Aa), `textCaret` and
   `composerMenu`, the right-click menu of the text.
 - `settings-dialog.elyx`: `settingsOverlay`, the scrim with the centered
-  `settingsDialog` (a fixed 840×640 frame: section sidebar of `navItem` rows,
-  then a pane with the close button and a `content` slot), plus the pieces
-  its sections use: `insetGroup`, `preferenceRow`, `rowDivider`, `iconTile`,
+  `settingsDialog`. The 840×640 dialog has a sidebar of `navItem` rows for
+  Accounts, Appearance, Notifications, Updates and Experimental, beside a
+  pane with the close button and a `content` slot. The block also provides `insetGroup`, `preferenceRow`, `rowDivider`, `iconTile`,
   `toggleSwitch` / `onSwitch`, `radioMark` / `selectedRadio`, and
   `themeCard` / `selectedThemeCard` over `themeThumbnail` /
   `darkThemeThumbnail`. Screens insert the overlay over
@@ -74,3 +74,8 @@ shadow, a 1 px hairline on the edge they share with the next pane.
   `quietPill` / `dangerPill`, a drawn `spinner`, and `confirmDialog` on its
   own `confirmOverlay`, with `removeConfirmOverlay` for Sign out, Remove
   saved sign-in and closing the window over an unsaved message.
+- `update-window.elyx` contains `updateWindow`, the 520×440 standalone
+  window with Hybrid title bar, a scrollable plain-text release notes inset,
+  an inline notice slot and footer actions. It also exports `progressBar`
+  for download progress and `updatesGroup` for the installed version,
+  manual checks and automatic-check preference in Settings.

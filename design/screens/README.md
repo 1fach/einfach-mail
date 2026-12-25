@@ -90,6 +90,19 @@ a screen of its own.
   `settingsAppearance` (System, Light and Dark window previews),
   `settingsNotifications` (Private, Sender and subject, Off) and
   `settingsExperimental` (the translucent navigation pane switch).
+- `settings-updates.elyx` shows Settings on Updates. `settingsUpdates`
+  shows the installed version, last check and automatic checks on.
+  `settingsUpdatesChecking`, `settingsUpdatesUpToDate`,
+  `settingsUpdatesAvailable` and `settingsUpdatesError` cover manual check
+  states. `settingsUpdatesManaged` shows the installed version for a package
+  or development build.
+- `updates.elyx` shows the standalone 520×440 Update window.
+  `updateAvailable` offers the new release, `updateDownloading` shows
+  progress with Cancel, and `updateReadyToRestart` asks when to restart.
+  `updateRestartBlockedWrite` waits for an active write, while
+  `updateRestartConfirmDraft` asks before closing an unsaved message.
+  `updateFailed` shows safe failure copy and retry. `mailUpdateRolledBack`
+  shows the one-time dismissible rollback banner in Mail.
 - `context-menus.elyx`: every right-click menu over the surface it opens
   from. `attachmentMenu` shows both attachment menus: a previewable file
   (Preview first) and a PDF (no Preview item). `recipientMenu` is a name on

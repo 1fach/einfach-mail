@@ -1,0 +1,212 @@
+import "design/tokens/colors.elyx" as palette
+import "design/components/nav-item.elyx" as nav
+import "design/screens/settings-accounts.elyx" as accounts
+import "design/blocks/update-window.elyx" as updates
+
+export settingsUpdates = frame : accounts.settingsAccounts {
+  doc: "Settings › Updates after a background check.",
+  left: 0px,
+  top: 0px,
+
+  overlay {
+    dialog {
+      pane {
+        content {
+          overrides: [
+            insert(updatesGroup, after = .nil),
+            remove(accounts.settingsAccounts.exchangeGroup),
+            remove(accounts.settingsAccounts.microsoftGroup)
+          ]
+        }
+      }
+
+      sidebar {
+        sections {
+          @with-variant(nav.selectedNavItem)
+          updatesItem {}
+
+          @with-variant(nav.navItem)
+          accountsItem {}
+        }
+      }
+    }
+  }
+
+  updatesGroup = frame : updates.updatesGroup {
+    width: 100%,
+
+    automaticRow {
+      doc: "Automatic checks are on by default and run once a day. Use toggleSwitch when the preference is off."
+    }
+  }
+}
+
+export settingsUpdatesChecking = frame : settingsUpdates {
+  doc: "Manual check in progress.",
+  left: 1840px,
+  top: 0px,
+
+  overlay {
+    dialog {
+      pane {
+        content {
+          updatesGroup {
+            versionRow {
+              rowControl {
+                checkButton {
+                  fill[0].color: palette.colors.surface-sunken,
+                  doc: "Disabled while the check is running.",
+                  shadow[0]: .nil,
+
+                  label {
+                    fill[0].color: palette.colors.text-muted,
+                    contents: "Checking for updates…"
+                  }
+
+                  checkSpinner {
+                    display: .visible
+                  }
+                }
+              }
+
+              rowLead {
+                versionDetails {
+                  statusLabel {
+                    display: .none
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+export settingsUpdatesUpToDate = frame : settingsUpdates {
+  doc: "After a manual check finds the current version is the latest.",
+  left: 3680px,
+  top: 0px,
+
+  overlay {
+    dialog {
+      pane {
+        content {
+          updatesGroup {
+            versionRow {
+              rowLead {
+                versionDetails {
+                  statusLabel {
+                    contents: "Up to date"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+export settingsUpdatesAvailable = frame : settingsUpdates {
+  doc: "After a check finds a newer version.",
+  left: 0px,
+  top: 1160px,
+
+  overlay {
+    dialog {
+      pane {
+        content {
+          updatesGroup {
+            versionRow {
+              doc: "In PhaseDownloading, show “Downloading update…” as the subtitle. “View update…” focuses the standalone Update window.",
+
+              rowLead {
+                versionDetails {
+                  statusLabel {
+                    doc: "In PhaseIdle, show “Version 0.2.0 skipped.” for the version in SkippedVersion when set.",
+                    contents: "Update 0.2.0 available"
+                  }
+                }
+              }
+
+              rowControl {
+                checkButton {
+                  doc: "In PhaseReadyToRestart, label this action “Restart to update”.",
+
+                  label {
+                    contents: "View update…"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+export settingsUpdatesError = frame : settingsUpdates {
+  doc: "A manual check fails and can be retried.",
+  left: 1840px,
+  top: 1160px,
+
+  overlay {
+    dialog {
+      pane {
+        content {
+          updatesGroup {
+            automaticRow {
+              doc: "If saving the preference fails, show “Could not save your update preference. Try again.” in the card."
+            }
+
+            notice {
+              display: .visible
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+export settingsUpdatesManaged = frame : settingsUpdates {
+  doc: "Debian, RPM and Arch packages and development builds hide self-update controls.",
+  left: 3680px,
+  top: 1160px,
+
+  overlay {
+    dialog {
+      pane {
+        content {
+          updatesGroup {
+            versionRow {
+              rowLead {
+                versionDetails {
+                  statusLabel {
+                    display: .none
+                  }
+                }
+              }
+
+              rowControl {
+                display: .none
+              }
+            }
+
+            divider {
+              display: .none
+            }
+
+            automaticRow {
+              display: .none
+            }
+          }
+        }
+      }
+    }
+  }
+}

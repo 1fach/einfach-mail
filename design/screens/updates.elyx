@@ -1,0 +1,262 @@
+import "design/tokens/colors.elyx" as palette
+import "design/tokens/lengths.elyx" as metrics
+import "design/tokens/typography.elyx" as typo
+import "design/blocks/update-window.elyx" as updates
+import "design/components/controls.elyx" as controls
+import "design/blocks/account-settings.elyx" as account
+import "internal/ui/icons/assets/x-circle.svg" as errorGlyph
+import "internal/ui/icons/assets/warning.svg" as warningGlyph
+import "internal/ui/icons/assets/check-circle.svg" as successGlyph
+import "design/screens/mail.elyx" as mail
+
+export updateAvailable = frame : updates.updateWindow {
+  doc: "A release is available to install.",
+  left: 0px,
+  top: 0px
+}
+
+export updateDownloading = frame : updates.updateWindow {
+  doc: "Download in progress.",
+  left: 920px,
+  top: 0px,
+
+  footer {
+    overrides: [
+      insert(downloadProgress, after = .nil),
+      insert(cancelDownload, after = downloadProgress),
+      remove(updates.updateWindow.footer.actions),
+      remove(updates.updateWindow.footer.skipButton)
+    ]
+  }
+
+  downloadProgress = frame {
+    layout: {stack: {direction: .column, item-gap: metrics.lengths.space-2}},
+    children: [downloadAmount, bar],
+
+    downloadAmount = text {
+      fill: palette.colors.text-primary,
+      contents: "14.2 MB of 24.8 MB",
+      font-size: typo.typeScale.caption
+    }
+
+    bar = frame : updates.progressBar {
+      width: 376px
+    }
+  }
+
+  cancelDownload = frame : account.quietPill {
+    label {
+      contents: "Cancel"
+    }
+  }
+}
+
+export updateReadyToRestart = frame : updates.updateWindow {
+  doc: "Installation is complete. Einfach Mail never restarts on its own.",
+  left: 1840px,
+  top: 0px,
+
+  header {
+    badge {
+      fill[0].color: palette.colors.success,
+      contents: successGlyph
+    }
+
+    heading {
+      subtitle {
+        contents: "Released Dec 25, 2026"
+      }
+
+      updateTitle {
+        contents: "Einfach Mail 0.2.0 is ready"
+      }
+    }
+  }
+
+  footer {
+    skipButton {
+      display: .none
+    }
+
+    layout.stack.justify-content: .end,
+
+    actions {
+      commitButton {
+        label {
+          contents: "Restart now"
+        }
+      }
+
+      deferButton {
+        label {
+          contents: "Later"
+        }
+      }
+    }
+  }
+}
+
+export updateRestartBlockedWrite = frame : updateReadyToRestart {
+  doc: "RestartBlockedByActiveWrite disables Restart now until the active write finishes.",
+  left: 0px,
+  top: 650px,
+
+  footer {
+    actions {
+      commitButton {
+        border[0].color: palette.colors.hairline-strong,
+        fill[0].color: palette.colors.surface-sunken,
+        border[0].opacity: 1,
+        shadow[0]: .nil,
+        shadow[1]: .nil,
+
+        label {
+          fill[0].color: palette.colors.text-disabled
+        }
+      }
+    }
+  }
+
+  @with-variant(controls.warningInfoBar)
+  notice {
+    lead {
+      toneIcon {
+        contents: warningGlyph
+      }
+
+      message {
+        contents: "Wait for the current mail or calendar change to finish before restarting."
+      }
+    }
+
+    display: .visible
+  }
+
+  releaseNotes {
+    height: 184px
+  }
+}
+
+export updateRestartConfirmDraft = frame : updateReadyToRestart {
+  doc: "RestartNeedsDraftConfirmation asks before discarding the unsaved message (#769).",
+  left: 920px,
+  top: 650px,
+  overrides: [insert(restartConfirmation, after = updates.updateWindow.footer)],
+
+  restartConfirmation = frame : account.removeConfirmOverlay {
+    left: 0px,
+    top: 0px,
+    width: 100%,
+    height: 100%,
+
+    confirm {
+      confirmHeading {
+        contents: "Restart Einfach Mail?"
+      }
+
+      confirmBody {
+        contents: "The message you are writing is closed and not saved."
+      }
+
+      confirmButtons {
+        acceptButton {
+          label {
+            contents: "Restart anyway"
+          }
+        }
+      }
+    }
+  }
+}
+
+export updateFailed = frame : updates.updateWindow {
+  doc: "Installation or restart failed.",
+  left: 1840px,
+  top: 650px,
+
+  notice {
+    fill[0].color: palette.colors.danger-soft,
+    border[0].color: palette.colors.hairline,
+
+    lead {
+      toneIcon {
+        fill[0].color: palette.colors.danger,
+        contents: errorGlyph
+      }
+
+      message {
+        contents: "The update could not be verified and was not installed."
+      }
+    }
+
+    doc: "Use these messages without paths, URLs or account details. ErrorSignatureRejected uses the shown message. ErrorOfflineOrUnavailable: “Could not download the update. Check your connection and try again.” ErrorInvalidReleaseData: “Could not read the update information.” ErrorInstallFailed: “The update could not be installed.” For ErrRestartFailed (RestartFailed / ErrorRestartBlocked), keep the updateReadyToRestart header “Einfach Mail 0.2.0 is ready” and the Later / Restart now footer. Show “Einfach Mail could not restart.” in the inline danger notice.",
+    display: .visible
+  }
+
+  releaseNotes {
+    height: 184px
+  }
+
+  footer {
+    skipButton {
+      display: .none
+    }
+
+    layout.stack.justify-content: .end,
+
+    actions {
+      deferButton {
+        label {
+          contents: "Close"
+        }
+      }
+
+      commitButton {
+        label {
+          contents: "Try again"
+        }
+      }
+    }
+  }
+}
+
+export mailUpdateRolledBack = frame : mail.mailWorkspace {
+  doc: "Mail after the previous version is restored.",
+  left: 0px,
+  top: 1320px,
+
+  body {
+    readingPane {
+      readingCard {
+        overrides: [insert(rollbackBanner, after = .nil)]
+      }
+    }
+  }
+
+  rollbackBanner = frame : controls.warningInfoBar {
+    doc: "Show once when RolledBackVersion is present. Dismiss calls AcknowledgeRollback() to clear it. When no message is selected, on Calendar or Address Book, or before sign-in, show the banner at the top of the active workspace pane until dismissed.",
+    width: 100%,
+    border[0].color: palette.colors.warning,
+    border[0].opacity: 0.4,
+
+    actions {
+      overrides: [remove(controls.infoBar.actions.secondaryAction)],
+
+      primaryAction {
+        primaryActionLabel {
+          contents: "Dismiss"
+        }
+      }
+    }
+
+    lead {
+      toneIcon {
+        contents: warningGlyph
+      }
+
+      message {
+        contents: "Einfach Mail 0.2.0 could not start, so version 0.1.0 was restored."
+      }
+    }
+  }
+}
