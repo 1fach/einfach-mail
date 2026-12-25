@@ -142,9 +142,12 @@ type composerState struct {
 	doc           *richtext.Document
 	scroll        *ui.ScrollState
 	loadedVersion uint64
-	linkOpen      bool
-	linkURL       *ui.Signal[string]
-	linkErr       string
+	// signed is the text as the signature was inserted, so a body that is
+	// still only that holds nothing the person wrote.
+	signed   richtext.Text
+	linkOpen bool
+	linkURL  *ui.Signal[string]
+	linkErr  string
 }
 
 func newComposerState(mode composerMode, session uint64) *composerState {

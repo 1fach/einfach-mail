@@ -1,6 +1,9 @@
 package mail
 
-import "github.com/egoist/mygo/ui"
+import (
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/richtext"
+)
 
 // loadSignature reads off the UI thread. A composer that opened before the read
 // finished gets the signature when it arrives.
@@ -39,6 +42,7 @@ func (v *View) settleSignature(cs *composerState) {
 	if initial == "" {
 		return
 	}
-	cs.setBodyText(initial)
+	cs.signed = richtext.NewText(initial)
+	cs.doc.SetText(cs.signed)
 	cs.doc.SetSelection(0, 0)
 }
