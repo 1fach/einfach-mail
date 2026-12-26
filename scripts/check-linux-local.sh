@@ -210,7 +210,7 @@ CGO_ENABLED=0 go build ./...
 CGO_ENABLED=0 go vet ./...
 
 stage "3. MyGo UI vet"
-for pkg in . ./internal/app ./internal/ui/theme ./internal/ui/icons ./internal/ui/components ./internal/ui/settings ./internal/ui/account ./internal/ui/workspace ./internal/ui/mail ./internal/ui/calendar ./internal/ui/contacts; do
+for pkg in . ./internal/app ./internal/ui/theme ./internal/ui/icons ./internal/ui/components ./internal/ui/settings ./internal/ui/account ./internal/ui/workspace ./internal/ui/mail ./internal/ui/calendar ./internal/ui/contacts ./internal/ui/updates; do
   echo "mygo vet $pkg"
   go tool mygo vet "$pkg"
 done

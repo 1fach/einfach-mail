@@ -254,7 +254,7 @@ func mapMyGoUpdateError(err, fallback error) error {
 	}
 }
 
-type nativeMyGoUpdater struct{}
+type nativeMyGoUpdater struct{ quit *earlyQuitObserver }
 
 func (nativeMyGoUpdater) Version() string    { return mygo.App.Version() }
 func (nativeMyGoUpdater) IsDev() bool        { return mygo.IsDev() }
@@ -271,7 +271,10 @@ func (nativeMyGoUpdater) Install(ctx context.Context, up *mygo.Update, progress 
 
 func (nativeMyGoUpdater) Relaunch() { mygo.App.Relaunch() }
 
-func (nativeMyGoUpdater) OnBeforeQuit(fn func(*mygo.QuitEvent)) (off func()) {
+func (n nativeMyGoUpdater) OnBeforeQuit(fn func(*mygo.QuitEvent)) (off func()) {
+	if n.quit != nil {
+		return n.quit.listen(fn)
+	}
 	return mygo.App.OnBeforeQuit(fn)
 }
 

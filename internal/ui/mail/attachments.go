@@ -120,6 +120,20 @@ func (v *View) saveAttachment(pane *readerPane, att domainmail.Attachment, viewe
 			return
 		}
 
+		reservation, err := workflow.ReserveAttachmentExport()
+		if err != nil {
+			v.postFor(pane, func() {
+				if gen != pane.openAttachGen {
+					return
+				}
+				pane.detail.attachSaveActive = false
+				pane.detail.attachSaveID = ""
+				v.attachmentSaveFailed(pane, viewer, "Restart is in progress. The attachment was not saved.", false)
+			})
+			return
+		}
+		defer reservation.Release()
+
 		data, dlErr := workflow.DownloadMessageAttachment(ctx, folder, msgID, att)
 		if dlErr != nil {
 			v.postFor(pane, func() {

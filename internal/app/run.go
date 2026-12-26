@@ -108,6 +108,9 @@ func openMail(win *mygo.Window, ws *workspace.Workspace) {
 
 // Run blocks until the desktop event loop exits.
 func Run() error {
+	// Before MyGo starts, so its updater diagnostics are redacted too.
+	installDiagnosticLog(os.LookupEnv)
+
 	previewCfg, err := parsePreviewConfig(os.LookupEnv)
 	if err != nil {
 		return err
@@ -133,6 +136,7 @@ func Run() error {
 		cleanup         func()
 		notifier        *desktopNotifier
 		attachmentFiles *desktopAttachmentFiles
+		updates         *desktopUpdates
 	)
 	popouts := newDesktopPopoutHost(
 		getWin,
@@ -155,12 +159,14 @@ func Run() error {
 	} else {
 		notifier = newDesktopNotifier(func() { openMail(getWin(), ws) })
 		attachmentFiles = newDesktopAttachmentFiles(getWin)
+		updates = &desktopUpdates{main: getWin}
 		ws, cleanup, err = buildProductionWorkspace(productionOptions{
 			LookupEnv:        os.LookupEnv,
 			OnVibrancyChange: onVibrancyChange,
 			HTMLRenderer:     htmlRenderer,
 			Notifier:         notifier,
 			AttachmentFiles:  attachmentFiles,
+			Updates:          updates,
 			WindowControls:   windowControls(getWin, maximized, buttons),
 			PopoutHost:       popouts,
 		})
@@ -169,8 +175,13 @@ func Run() error {
 		}
 	}
 
+	if updates != nil {
+		mygo.App.OnBeforeQuit(updates.beforeQuit)
+	}
+
 	// A quit closes the pop-out windows whatever they hold, so none vetoes it.
-	mygo.App.OnBeforeQuit(func(_ *mygo.QuitEvent) { popouts.quit() })
+	mygo.App.OnBeforeQuit(func(_ *mygo.QuitEvent) { popouts.setQuitting(true) })
+	mygo.App.OnQuitCanceled(func() { popouts.setQuitting(false) })
 	mygo.App.OnWillQuit(func(_ *mygo.QuitEvent) {
 		popouts.quit()
 		ws.Close()

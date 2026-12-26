@@ -10,6 +10,7 @@ import (
 	"einfach-mail/internal/ui/components"
 	"einfach-mail/internal/ui/icons"
 	"einfach-mail/internal/ui/theme"
+	uiupdates "einfach-mail/internal/ui/updates"
 )
 
 var themeOptions = []ThemePreference{
@@ -36,6 +37,7 @@ type AccountsSection struct {
 type View struct {
 	state        *State
 	accounts     AccountsSection
+	updates      *uiupdates.Controller
 	sectionFocus components.FocusGroup[Section]
 	frame        components.ModalFrame
 }
@@ -53,11 +55,18 @@ func (v *View) State() *State { return v.state }
 // hidden without a body builder.
 func (v *View) SetAccountsSection(sec AccountsSection) { v.accounts = sec }
 
+func (v *View) SetUpdates(controller *uiupdates.Controller) { v.updates = controller }
+
 func (v *View) sections() []Section {
-	if v.accounts.BuildBody == nil {
-		return []Section{SectionAppearance, SectionNotifications, SectionExperimental}
+	var sections []Section
+	if v.accounts.BuildBody != nil {
+		sections = append(sections, SectionAccounts)
 	}
-	return []Section{SectionAccounts, SectionAppearance, SectionNotifications, SectionExperimental}
+	sections = append(sections, SectionAppearance, SectionNotifications)
+	if v.updates != nil {
+		sections = append(sections, SectionUpdates)
+	}
+	return append(sections, SectionExperimental)
 }
 
 func (v *View) buildSection(sec Section) {
@@ -69,6 +78,9 @@ func (v *View) buildSection(sec Section) {
 		v.buildAppearance()
 	case SectionNotifications:
 		v.buildNotifications()
+	case SectionUpdates:
+		v.updates.BuildSettings()
+		return
 	case SectionExperimental:
 		v.buildExperimental()
 	}
@@ -353,6 +365,8 @@ func sectionNavID(sec Section) string {
 		return "settings-section-accounts"
 	case SectionNotifications:
 		return "settings-section-notifications"
+	case SectionUpdates:
+		return "settings-section-updates"
 	case SectionExperimental:
 		return "settings-section-experimental"
 	default:
@@ -366,6 +380,8 @@ func sectionIcon(sec Section) *ui.SVG {
 		return icons.User
 	case SectionNotifications:
 		return icons.Bell
+	case SectionUpdates:
+		return icons.Sync
 	case SectionExperimental:
 		return icons.Flask
 	default:
@@ -380,6 +396,8 @@ func sectionHue(p theme.Palette, sec Section) s.Color {
 		return p.Folder.Inbox
 	case SectionNotifications:
 		return p.Folder.Deleted
+	case SectionUpdates:
+		return p.Folder.Sent
 	case SectionExperimental:
 		return p.Folder.Archive
 	default:
@@ -393,6 +411,8 @@ func sectionPageID(sec Section) string {
 		return "account-page"
 	case SectionNotifications:
 		return "settings-page-notifications"
+	case SectionUpdates:
+		return "settings-page-updates"
 	case SectionExperimental:
 		return "settings-page-experimental"
 	default:

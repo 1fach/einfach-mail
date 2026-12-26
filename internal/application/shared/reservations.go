@@ -17,10 +17,12 @@ import (
 // value is not ready. Use NewReservationRegistry. A registry is safe for
 // concurrent use.
 type ReservationRegistry struct {
-	mu       sync.Mutex
-	accounts map[domainshared.AccountID]struct{}
-	folders  map[mail.FolderReference]struct{}
-	views    map[viewKey]domainshared.AccountID
+	mu          sync.Mutex
+	restarting  bool
+	localWrites int
+	accounts    map[domainshared.AccountID]struct{}
+	folders     map[mail.FolderReference]struct{}
+	views       map[viewKey]domainshared.AccountID
 }
 
 func NewReservationRegistry() *ReservationRegistry {
@@ -48,7 +50,7 @@ func (r *Reservation) Release() {
 func (r *ReservationRegistry) ReserveAccount(account domainshared.AccountID) (*Reservation, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.accountBusyLocked(account) {
+	if r.restarting || r.accountBusyLocked(account) {
 		return nil, ErrOperationInProgress
 	}
 	r.accounts[account] = struct{}{}
@@ -63,6 +65,9 @@ func (r *ReservationRegistry) ReserveFolders(folders ...mail.FolderReference) (*
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.restarting {
+		return nil, ErrOperationInProgress
+	}
 	for folder := range unique {
 		_, accountHeld := r.accounts[folder.AccountID()]
 		_, folderHeld := r.folders[folder]
@@ -86,7 +91,7 @@ func (r *ReservationRegistry) ReserveCalendarView(view calendar.ViewReference) (
 	defer r.mu.Unlock()
 	_, accountHeld := r.accounts[view.AccountID()]
 	_, viewHeld := r.views[key]
-	if accountHeld || viewHeld {
+	if r.restarting || accountHeld || viewHeld {
 		return nil, ErrOperationInProgress
 	}
 	r.views[key] = view.AccountID()

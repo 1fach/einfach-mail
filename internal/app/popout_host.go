@@ -207,9 +207,11 @@ func (h *desktopPopoutHost) setVibrancy(translucent bool) {
 }
 
 // quit marks the application as quitting, so no window vetoes the close.
-func (h *desktopPopoutHost) quit() {
+func (h *desktopPopoutHost) quit() { h.setQuitting(true) }
+
+func (h *desktopPopoutHost) setQuitting(quitting bool) {
 	h.mu.Lock()
-	h.quitting = true
+	h.quitting = quitting
 	h.mu.Unlock()
 }
 
