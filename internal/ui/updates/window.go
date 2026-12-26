@@ -80,10 +80,15 @@ func (c *Controller) buildNotes() {
 			ui.Column().Style(s.Padding(theme.SpaceL), s.Gap(theme.SpaceS)).Children(func() {
 				ui.Text("Release notes").Style(s.FontWeight(s.Semibold), s.TextColor(p.Text))
 				ui.Show(c.hasNotes, func() {
-					// A view takes its text size when it is made, so it is made
-					// again when the size changes.
-					ui.DynamicOn(theme.Scale, func(float32) {
-						markdown.View(c.releaseNotesText, opts).Key("update-release-notes-text")
+					ui.Show(c.rendersAsMarkdown, func() {
+						// A view takes its text size when it is made, so it is made
+						// again when the size changes.
+						ui.DynamicOn(theme.Scale, func(float32) {
+							markdown.View(c.releaseNotesText, opts).Key("update-release-notes-text")
+						})
+					}, func() {
+						ui.Text(c.plainNotesText).Key("update-release-notes-text").
+							Style(s.FontSize(theme.Body), s.LineHeight(theme.LineBody), s.TextColor(p.Text))
 					})
 				}, func() {
 					c.buildNotesMessage("No release notes were provided.")
@@ -103,6 +108,10 @@ func (c *Controller) notesTruncated() bool {
 	c.rev.Follow()
 	return c.noteRelease.Notes().Truncated()
 }
+
+func (c *Controller) plainNotesText() string { return cutLongLines(c.releaseNotesText()) }
+
+func (c *Controller) rendersAsMarkdown() bool { return ordinaryNotes(c.releaseNotesText()) }
 
 func (c *Controller) releaseNotesText() string {
 	c.rev.Follow()
