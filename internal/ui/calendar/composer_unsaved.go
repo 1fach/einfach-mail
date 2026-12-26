@@ -2,6 +2,7 @@ package calendar
 
 import (
 	"reflect"
+	"slices"
 	"time"
 
 	domaincalendar "einfach-mail/internal/domain/calendar"
@@ -20,7 +21,9 @@ type editorValues struct {
 }
 
 func (c *composer) values() editorValues {
-	attendees := c.attendees.list
+	// The form removes attendees in place, so the values hold their own copy. A
+	// baseline that shared the list would change with it.
+	attendees := slices.Clone(c.attendees.list)
 	if len(attendees) == 0 {
 		// A list that was emptied again is the same as one that never had people.
 		attendees = nil
