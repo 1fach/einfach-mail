@@ -79,11 +79,11 @@ func requireWindowCloseDialogOpen(t *testing.T, tt *ui.Tester) {
 	if !ok {
 		t.Fatalf("missing %q alert dialog; texts=%q", windowCloseHeadingText, tt.Texts())
 	}
-	if dlg.Description != unsavedNoticeText {
-		t.Errorf("dialog description = %q, want %q", dlg.Description, unsavedNoticeText)
+	if dlg.Description != keptNoticeText {
+		t.Errorf("dialog description = %q, want %q", dlg.Description, keptNoticeText)
 	}
-	if !tt.HasText(unsavedNoticeText) {
-		t.Errorf("dialog missing unsaved notice %q; texts=%q", unsavedNoticeText, tt.Texts())
+	if !tt.HasText(keptNoticeText) {
+		t.Errorf("dialog missing the notice %q; texts=%q", keptNoticeText, tt.Texts())
 	}
 	if !tt.Focused("Cancel") {
 		t.Error("Cancel button does not have initial focus")
@@ -350,5 +350,33 @@ func TestDockingBackUnderTheCloseQuestionKeepsTheFocusOnCancel(t *testing.T) {
 	settleCloseDialog(f.tt)
 	if f.field("Subject") != "Synthetic plan" || f.field("Message") != "Alpha beta" {
 		t.Errorf("the docked message changed: subject=%q body=%q", f.field("Subject"), f.field("Message"))
+	}
+}
+
+func TestWindowCloseQuestionSaysKeptOnlyForAMessageThePaneKeeps(t *testing.T) {
+	for name, keeps := range map[string]bool{"kept": true, "not kept": false} {
+		t.Run(name, func(t *testing.T) {
+			f := newSignOutFixture(t)
+			f.pane.setUnsaved(true)
+			f.pane.setKeeps(keeps)
+			f.w.AskWindowClose()
+			f.tt.Frame()
+			want, other := keptNoticeText, unsavedNoticeText
+			if !keeps {
+				want, other = other, want
+			}
+			dlg, ok := f.tt.AccessByRole(ui.RoleAlertDialog, windowCloseHeadingText)
+			if !ok || dlg.Description != want || !f.tt.HasText(want) || f.tt.HasText(other) {
+				t.Fatalf("question = %+v, want only %q; texts=%q", dlg, want, f.tt.Texts())
+			}
+
+			// The answer follows the pane while the question is open.
+			f.pane.setKeeps(!keeps)
+			f.tt.Frame()
+			dlg, _ = f.tt.AccessByRole(ui.RoleAlertDialog, windowCloseHeadingText)
+			if dlg.Description != other || !f.tt.HasText(other) || f.tt.HasText(want) {
+				t.Fatalf("question after the change = %+v, want only %q; texts=%q", dlg, other, f.tt.Texts())
+			}
+		})
 	}
 }

@@ -41,6 +41,9 @@ type Options struct {
 	// SearchDebounce is the pause after the last keystroke. Zero means the
 	// default.
 	SearchDebounce time.Duration
+	// RecoveryDelay is the pause after the last edit before the message being
+	// written is kept in the cache. Zero means the default.
+	RecoveryDelay time.Duration
 	// Notifier, when nil, shows no desktop notifications.
 	Notifier DesktopNotifier
 	// NotificationMode is read at each notification, so a Settings change
@@ -343,6 +346,9 @@ type View struct {
 	draftNotice  draftNotice
 	draftBusy    bool
 
+	// recovery keeps the message being written in the cache.
+	recovery recoveryState
+
 	// signature is valid once signatureLoaded. A failed load settles as loaded
 	// with the empty signature.
 	signature       domainmail.Signature
@@ -455,6 +461,7 @@ func NewView(opts Options) *View {
 	v.pendingComposeTo = opts.InitialComposeTo
 	if opts.Workflow != nil {
 		v.loadSignature()
+		v.loadRecoveryOffer()
 	}
 	if opts.SkipInitialLoad || opts.Workflow == nil {
 		v.syncStatus = syncIdle
@@ -580,6 +587,7 @@ func (v *View) startDueSync() {
 
 // Close cancels background work and ignores later results.
 func (v *View) Close() {
+	v.flushRecovery()
 	v.mu.Lock()
 	v.closed = true
 	v.results = nil

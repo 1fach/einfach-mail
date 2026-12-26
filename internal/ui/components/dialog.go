@@ -12,7 +12,7 @@ import (
 const confirmWidth float32 = 440
 
 // UnsavedMessageNotice explains that confirming closes an unsaved composer
-// without saving it. Shared by Sign out and Window close so they cannot drift.
+// without saving it, as a sign-out does.
 const UnsavedMessageNotice = "The message you are writing is closed and not saved."
 
 // UnsavedEventNotice explains that confirming closes an event being edited
@@ -22,6 +22,14 @@ const UnsavedEventNotice = "The event you are editing is closed and not saved."
 // UnsavedMailAndEventNotice is UnsavedMessageNotice for a message and an event
 // that both hold unsaved input.
 const UnsavedMailAndEventNotice = "The message and event you are working on are closed and not saved."
+
+// KeptMessageNotice explains that closing the window ends the app, which keeps
+// the message being written in its encrypted cache for the next start.
+const KeptMessageNotice = "The message you are writing is kept on this computer. Einfach Mail offers it again when it starts."
+
+// KeptMailAndUnsavedEventNotice is the window-close question for a message that
+// the next start offers again and an event that is closed and not saved.
+const KeptMailAndUnsavedEventNotice = "The message you are writing is kept on this computer, but the event you are editing is closed and not saved."
 
 // dialogRise is how far below its place a dialog's panel starts.
 const dialogRise float32 = 6

@@ -19,10 +19,13 @@ import (
 )
 
 type fakeUIAttachmentFiles struct {
-	mu           sync.Mutex
-	picked       []SelectedLocalFile
-	pickErr      error
-	readFiles    map[string]domainmail.OutgoingAttachment
+	mu        sync.Mutex
+	picked    []SelectedLocalFile
+	pickErr   error
+	readFiles map[string]domainmail.OutgoingAttachment
+	// inspected is what InspectAttachment finds, by path. A path with no entry is
+	// not a regular file now.
+	inspected    map[string]SelectedLocalFile
 	readErr      error
 	savePath     string
 	saveChosen   bool
@@ -46,6 +49,15 @@ func (f *fakeUIAttachmentFiles) PickAttachments(context.Context) ([]SelectedLoca
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.picked, f.pickErr
+}
+
+func (f *fakeUIAttachmentFiles) InspectAttachment(_ context.Context, path string) (SelectedLocalFile, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if file, ok := f.inspected[path]; ok {
+		return file, nil
+	}
+	return SelectedLocalFile{}, errors.New("missing test file")
 }
 
 func (f *fakeUIAttachmentFiles) ReadAttachment(_ context.Context, path string, _ int64) (domainmail.OutgoingAttachment, error) {

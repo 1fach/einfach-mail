@@ -441,6 +441,16 @@ type MailCache interface {
 	// SaveSignature replaces the account's signature. The empty signature
 	// removes it.
 	SaveSignature(ctx context.Context, accountID domainshared.AccountID, signature domainmail.Signature) error
+	// LoadComposerRecovery returns the account's kept message, the one being
+	// written when a session ended without sending or saving it. The snapshot
+	// is user-authored text and file paths, stored only in the encrypted cache,
+	// and untrusted when it is read back.
+	LoadComposerRecovery(ctx context.Context, accountID domainshared.AccountID) (domainmail.ComposerRecovery, bool, error)
+	// SaveComposerRecovery replaces the account's kept message.
+	SaveComposerRecovery(ctx context.Context, accountID domainshared.AccountID, recovery domainmail.ComposerRecovery) error
+	// ClearComposerRecovery removes the account's kept message. None is not an
+	// error.
+	ClearComposerRecovery(ctx context.Context, accountID domainshared.AccountID) error
 }
 
 // MailProvider is the mail operations the application needs from the

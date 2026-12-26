@@ -23,6 +23,8 @@ type MailWorkflow struct {
 	reservations *appshared.ReservationRegistry
 	recovery     *appshared.AccountRecovery
 	notified     notifiedMessages
+
+	recoveryOrder composerRecoveryOrder
 }
 
 // NewMailWorkflow returns a workflow for accountID. Workflows that share

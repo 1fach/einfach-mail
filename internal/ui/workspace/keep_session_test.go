@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"context"
+	"sync/atomic"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -25,11 +26,17 @@ type heldPane struct {
 	// unsaved is a message the pane holds, as the test sets it. It sits in a
 	// plain field, as in the Mail pane, so only Follow tells a binding.
 	unsaved bool
-	rev     components.Revision
+	// keeps is whether the pane's recovery holds the unsaved message.
+	keeps bool
+	rev   components.Revision
+	// forgotten counts the calls that removed the message the pane keeps.
+	forgotten atomic.Int32
 }
 
-func (p *heldPane) Follow()                  { p.rev.Follow() }
-func (p *heldPane) HasUnsavedComposer() bool { return p.unsaved }
+func (p *heldPane) Follow()                    { p.rev.Follow() }
+func (p *heldPane) HasUnsavedComposer() bool   { return p.unsaved }
+func (p *heldPane) KeepsUnsavedComposer() bool { return p.keeps }
+func (p *heldPane) ForgetComposerRecovery()    { p.forgotten.Add(1) }
 
 func (p *heldPane) setUnsaved(unsaved bool) {
 	p.unsaved = unsaved

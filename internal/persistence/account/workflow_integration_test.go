@@ -264,3 +264,72 @@ func TestConcurrentSessionsShareCacheSafelyUnderRaceDetector(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+// A crash ends the session with no clear, so the next session finds the message.
+// A sign-out removes the cache, and the message goes with it. A write that comes
+// after the session closed fails and leaves nothing behind.
+func TestComposerRecoverySurvivesACrashAndGoesWithTheCacheOnSignOut(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	mgr, err := store.NewManager(store.Options{DataRoot: t.TempDir(), Secrets: crypto.NewFakeSecretStore()})
+	if err != nil {
+		t.Fatalf("NewManager failed: %v", err)
+	}
+	cacheFactory, err := persistaccount.NewFactory(mgr)
+	if err != nil {
+		t.Fatalf("NewFactory failed: %v", err)
+	}
+	accountID := applicationtest.AccountID("recovery")
+	sessions := appaccount.NewAccountSessionFactory(
+		testSessionProvider{MailProvider: applicationtest.NewMailProvider(), CalendarProvider: applicationtest.NewCalendarProvider()},
+		cacheFactory,
+	)
+	snapshot := applicationtest.Must(domainmail.NewComposerRecovery(domainmail.ComposerRecoveryInput{
+		Kind:    domainmail.RecoveryNewMessage,
+		To:      "grace@example.test",
+		Subject: "Synthetic crash",
+		Body:    "{}",
+		Files:   []string{"/tmp/synthetic/report.txt"},
+	}))
+
+	first, err := sessions.OpenSession(ctx, accountID)
+	if err != nil {
+		t.Fatalf("OpenSession failed: %v", err)
+	}
+	if err := first.Mail().KeepComposerRecovery(ctx, first.Mail().NextComposerRecoveryTicket(), snapshot); err != nil {
+		t.Fatalf("KeepComposerRecovery failed: %v", err)
+	}
+	// The process dies: the cache closes with no clear.
+	if err := first.Close(); err != nil {
+		t.Fatalf("Close failed: %v", err)
+	}
+	if err := first.Mail().KeepComposerRecovery(ctx, first.Mail().NextComposerRecoveryTicket(), snapshot); !errors.Is(err, appshared.ErrCacheUnavailable) {
+		t.Fatalf("a write after the session closed = %v, want ErrCacheUnavailable", err)
+	}
+
+	second, err := sessions.OpenSession(ctx, accountID)
+	if err != nil {
+		t.Fatalf("OpenSession after the crash failed: %v", err)
+	}
+	got, found, err := second.Mail().LoadComposerRecovery(ctx)
+	if err != nil || !found || got.Input().Subject != "Synthetic crash" || got.Input().Files[0] != "/tmp/synthetic/report.txt" {
+		t.Fatalf("LoadComposerRecovery after the crash = (found %v, %v), want the message kept", found, err)
+	}
+	if _, found, err := second.Mail().LoadPendingSend(ctx); err != nil || found {
+		t.Fatalf("a kept message left a send marker: (%v, %v)", found, err)
+	}
+
+	if err := second.RemoveAccountCache(ctx, accountID); err != nil {
+		t.Fatalf("RemoveAccountCache failed: %v", err)
+	}
+	_ = second.Close()
+	third, err := sessions.OpenSession(ctx, accountID)
+	if err != nil {
+		t.Fatalf("OpenSession after the sign-out failed: %v", err)
+	}
+	t.Cleanup(func() { _ = third.Close() })
+	if _, found, err := third.Mail().LoadComposerRecovery(ctx); err != nil || found {
+		t.Fatalf("LoadComposerRecovery after the sign-out = (found %v, %v), want none", found, err)
+	}
+}

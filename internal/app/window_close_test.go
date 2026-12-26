@@ -12,7 +12,7 @@ import (
 
 const (
 	windowCloseHeading = "Close Einfach Mail?"
-	windowCloseBody    = "The message you are writing is closed and not saved."
+	windowCloseBody    = "The message you are writing is kept on this computer. Einfach Mail offers it again when it starts."
 )
 
 type mainWindowCloseRig struct {
