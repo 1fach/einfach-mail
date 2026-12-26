@@ -60,6 +60,9 @@ func TestPillSegmentedThumbSlidesToTheNewChoiceAndTakesItsWidth(t *testing.T) {
 		if !radio(t, tt, "Rich text").Checked || radio(t, tt, "Plain text").Checked {
 			t.Error("the choice did not apply at once")
 		}
+		// The chosen label turns bold at once and some fonts size it wider, so
+		// the thumb ends where the segment is after the choice.
+		second = radio(t, tt, "Rich text").Bounds
 		tt.Advance(theme.MotionMove.Duration / 2)
 		left, right := thumbSpan(t, tt, a)
 		if left <= first.X+1 || left >= second.X-1 {
@@ -115,10 +118,11 @@ func TestPillSegmentedThumbStopsAskingForFramesWhenItArrives(t *testing.T) {
 
 func TestPillSegmentedThumbJumpsWhereTheDesktopAsksForLessMotion(t *testing.T) {
 	a := appearance{scale: 1}
-	tt, _, second := openSwitch(t, a, true)
+	tt, _, _ := openSwitch(t, a, true)
 	if err := tt.Click("Rich text"); err != nil {
 		t.Fatal(err)
 	}
+	second := radio(t, tt, "Rich text").Bounds
 	left, right := thumbSpan(t, tt, a)
 	if !approx(left, second.X, 2) || !approx(right, second.X+second.W, 2) {
 		t.Errorf("after one frame, the thumb spans %v to %v, want %v to %v", left, right, second.X, second.X+second.W)

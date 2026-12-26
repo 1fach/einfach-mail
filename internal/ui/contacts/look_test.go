@@ -44,5 +44,7 @@ func TestTheContactCardIs664WideAndNewMailIs32Tall(t *testing.T) {
 	near(t, "the address card's width", card.Bounds.W, 664, 0.5)
 	mail := f.button(t, "New mail").Bounds
 	near(t, "New mail's height", mail.H, 32, 0.5)
-	near(t, "New mail's width", mail.W, 117, 2)
+	if mail.X < card.Bounds.X || mail.X+mail.W > card.Bounds.X+card.Bounds.W {
+		t.Errorf("New mail spans %.1f to %.1f, outside the card's %.1f to %.1f", mail.X, mail.X+mail.W, card.Bounds.X, card.Bounds.X+card.Bounds.W)
+	}
 }

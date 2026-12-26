@@ -79,7 +79,8 @@ func TestInsetGroupSplitsRowsWithHairlinesButNotAtTheEnds(t *testing.T) {
 		app := &insetApp{}
 		tt := newTester(t, app.view, 600, 400, a.options())
 		g := mustRole(t, tt, ui.RoleGroup, "Notifications").Bounds
-		x := g.X + g.W/2
+		// The column is by the card's right edge, clear of every row's text in any font.
+		x := g.X + g.W - 14
 		rowLines := 0
 		img := tt.Image()
 		for y := g.Y + 2; y < g.Y+g.H-2; y++ {
