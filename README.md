@@ -28,9 +28,21 @@ A simple mail and calendar app for Linux. It works with Outlook.com, Microsoft 3
 
 The pictures show sample data.
 
-## Try it
+## Install
 
-There is no release yet. You need [Go](https://go.dev/dl/) and GTK 4.14 or later. WebKitGTK 6.0 is only needed to show messages as HTML.
+On Linux, run the install script. It installs Einfach Mail under `~/.local/einfach-mail.app`, checks the release signature and keeps the app up to date.
+
+```sh
+curl -fsSL https://github.com/1fach/einfach-mail/releases/latest/download/install.sh | sh
+```
+
+You need GTK 4.14 or later. WebKitGTK 6.0 is only needed to show messages as HTML.
+
+The [releases page](https://github.com/1fach/einfach-mail/releases) also has an AppImage that updates itself, and `.deb` and `.rpm` packages that your package manager updates.
+
+## Try it from source
+
+You need [Go](https://go.dev/dl/) and the same GTK and WebKitGTK versions.
 
 ```sh
 git clone https://github.com/1fach/einfach-mail.git
