@@ -1106,7 +1106,7 @@ Issue #795. The composer of a reply, a reply all and a forward attaches files wi
 - **The sidebar holds still.** While the editor is open, `showDate` and `SetPeriod` ignore the sidebar's mini month, so the period the editor was opened over is never swapped and writes are not marked as waiting for a sync. `Show` still syncs the same period on return. The calendar list is disabled while the editor writes (`calendarListBusy`).
 - **Not modal for the keyboard.** The Calendar behind the scrim is dimmed, not inert, so Tab can reach it. The panel is where a press, Escape and the opening focus go.
 
-**Unsaved input.** The event editor holds unsaved input once its values differ from the values it opened with: the defaults of a new event, or a loaded event (`composer.holdsUnsavedInput`). `Calendar View.HasUnsavedComposer` reports it, and `Workspace.unsavedNotice` names a message, an event or both in the window close question and in Sign out. Cancel keeps all of it.
+**Unsaved input.** The event editor holds unsaved input once its values differ from the values it opened with: the defaults of a new event, or a loaded event (`composer.holdsUnsavedInput`). Calendar's `View.HasUnsavedComposer` reports it. `Workspace.unsavedNotice` names a message, an event or both in Sign out. `Workspace.windowCloseNotice` answers the window close question and says whether Mail keeps the message on this computer. Cancel keeps all of it.
 
 **Session.** A hidden Calendar belongs to the session of the account it was made for. `closePanes` closes it with Mail before the session releases, so no cache handle outlives the session. Quitting the app does the same through `Workspace.Close`.
 

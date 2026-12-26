@@ -718,9 +718,10 @@ func loadPendingDraft(ctx context.Context, workflow *appmail.MailWorkflow) (*dom
 	return &pending, nil
 }
 
-// applyPendingDraft lets a failed marker read decide nothing: the save itself
-// refuses while the cache cannot say no marker is pending.
+// applyPendingDraft keeps the last known marker for the banner on a failed
+// read. The error keeps the recovery offer from saying nothing was sent or saved.
 func (v *View) applyPendingDraft(pending *domainmail.PendingDraftSave, err error) {
+	v.pendingDraftErr = err
 	if err == nil {
 		v.pendingDraft = pending
 	}

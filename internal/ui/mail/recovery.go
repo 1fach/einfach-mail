@@ -535,7 +535,7 @@ const nothingWrittenCaption = "Nothing was sent or saved to the server."
 // message never reached the server. A message kept through an uncertain write
 // may have, and the banners of the markers say so.
 func (v *View) writesAreClean() bool {
-	return v.pendingSendLoaded && v.pendingSendErr == nil && v.pendingSend == nil && v.pendingDraft == nil
+	return v.pendingSendLoaded && v.pendingSendErr == nil && v.pendingSend == nil && v.pendingDraftErr == nil && v.pendingDraft == nil
 }
 
 // buildRecoveryOffer is the question at the start: restore the message that was

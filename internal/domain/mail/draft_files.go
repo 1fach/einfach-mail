@@ -119,15 +119,14 @@ func attachmentKey(a Attachment) fileKey {
 	return fileKey{name: a.Name(), size: size}
 }
 
-// subtractFiles returns the files of got that are not in drop, matching by
-// name and length, and whether every file of drop was found in got. The rest
-// is the same whether or not all of drop matched.
-func subtractFiles(got, drop []Attachment) (rest []Attachment, allMatched bool) {
+// subtractFiles removes one file from got for each match in drop by name and
+// length, preserving the order of the remaining files.
+func subtractFiles(got, drop []Attachment) []Attachment {
 	pending := make(map[fileKey]int, len(drop))
 	for _, file := range drop {
 		pending[attachmentKey(file)]++
 	}
-	rest = make([]Attachment, 0, len(got))
+	rest := make([]Attachment, 0, len(got))
 	for _, file := range got {
 		key := attachmentKey(file)
 		if pending[key] > 0 {
@@ -136,12 +135,7 @@ func subtractFiles(got, drop []Attachment) (rest []Attachment, allMatched bool) 
 		}
 		rest = append(rest, file)
 	}
-	for _, left := range pending {
-		if left > 0 {
-			return rest, false
-		}
-	}
-	return rest, true
+	return rest
 }
 
 // filesMatch reports whether got is kept plus additions. Kept files come from
@@ -154,10 +148,7 @@ func filesMatch(kept []Attachment, additions []OutgoingAttachment, got []Attachm
 	if len(got) != len(kept)+len(additions) {
 		return false
 	}
-	extra, ok := subtractFiles(got, kept)
-	if !ok {
-		return false
-	}
+	extra := subtractFiles(got, kept)
 	byName := make(map[string][]int64, len(extra))
 	for _, file := range extra {
 		size, known := file.Size().Get()
@@ -232,8 +223,7 @@ func newFilesSince(before, after []Attachment) []Attachment {
 			unseen = append(unseen, file)
 		}
 	}
-	fresh, _ := subtractFiles(unmatched, unseen)
-	return fresh
+	return subtractFiles(unmatched, unseen)
 }
 
 // attributeNewFiles credits each new file, smallest first, to the unmatched

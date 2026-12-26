@@ -12,9 +12,8 @@ import (
 	uimail "einfach-mail/internal/ui/mail"
 )
 
-// keptPairFixture leaves Mail and Calendar both hidden under Address Book. Each
-// pane holds a cache handle of its own, so a pane that outlives its session
-// shows up as a handle that blocks the removal.
+// Each Mail and Calendar pane holds a cache handle of its own, so a pane that
+// outlives its session shows up as a handle that blocks the removal.
 type keptPairFixture struct {
 	t         *testing.T
 	w         *Workspace
@@ -26,6 +25,11 @@ type keptPairFixture struct {
 
 func newKeptPairFixture(t *testing.T) *keptPairFixture {
 	t.Helper()
+	return newPairFixture(t, DestinationAddressBook)
+}
+
+func newPairFixture(t *testing.T, dest Destination) *keptPairFixture {
+	t.Helper()
 	w, _, caches, _ := newLeaseWorkspace(t)
 	f := &keptPairFixture{t: t, w: w, caches: caches}
 	w.mailFactory = f.holder("Mail", &f.mails)
@@ -35,8 +39,16 @@ func newKeptPairFixture(t *testing.T) *keptPairFixture {
 	waitWorkspaceUntil(t, f.tt, func() bool { return w.activePane != nil }, "Mail pane open")
 	w.NavigateTo(DestinationCalendar)
 	waitWorkspaceUntil(t, f.tt, func() bool { return w.Destination() == DestinationCalendar && len(w.kept) == 1 }, "Calendar open, Mail kept")
-	w.NavigateTo(DestinationAddressBook)
-	waitWorkspaceUntil(t, f.tt, func() bool { return w.Destination() == DestinationAddressBook && len(w.kept) == 2 }, "Address Book open, Mail and Calendar kept")
+	if dest != DestinationCalendar {
+		w.NavigateTo(dest)
+		kept := 1
+		if dest == DestinationAddressBook {
+			kept = 2
+		}
+		waitWorkspaceUntil(t, f.tt, func() bool {
+			return w.pageDest == dest && w.activePane != nil && len(w.kept) == kept
+		}, "destination open with its hidden panes")
+	}
 	return f
 }
 
@@ -206,9 +218,7 @@ func TestAppShutdownClosesBothHiddenPanesAndReleasesTheirHandles(t *testing.T) {
 	}
 }
 
-// The window-close question says what a quit does to each hidden pane's input:
-// a message is kept only where its pane says so, and an event never is.
-func TestClosingTheWindowSaysWhatEachHiddenPaneKeeps(t *testing.T) {
+func TestClosingTheWindowSaysWhatTheMountedAndHiddenPanesKeep(t *testing.T) {
 	tests := []struct {
 		name            string
 		mail, keeps     bool
@@ -221,14 +231,23 @@ func TestClosingTheWindowSaysWhatEachHiddenPaneKeeps(t *testing.T) {
 		{"a kept message and an event", true, true, true, components.KeptMailAndUnsavedEventNotice},
 		{"a message that is not kept and an event", true, false, true, components.UnsavedMailAndEventNotice},
 	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			f := newKeptPairFixture(t)
-			f.mail().keeps = tc.keeps
-			f.mail().setUnsaved(tc.mail)
-			f.calendar().setUnsaved(tc.calendarUnsaved)
-			f.askCloseWindow(tc.want)
-		})
+	for _, layout := range []struct {
+		name string
+		dest Destination
+	}{
+		{"both hidden", DestinationAddressBook},
+		{"Mail mounted", DestinationMail},
+		{"Calendar mounted", DestinationCalendar},
+	} {
+		for _, tc := range tests {
+			t.Run(layout.name+"/"+tc.name, func(t *testing.T) {
+				f := newPairFixture(t, layout.dest)
+				f.mail().keeps = tc.keeps
+				f.mail().setUnsaved(tc.mail)
+				f.calendar().setUnsaved(tc.calendarUnsaved)
+				f.askCloseWindow(tc.want)
+			})
+		}
 	}
 }
 

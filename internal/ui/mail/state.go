@@ -342,9 +342,10 @@ type View struct {
 
 	// pendingDraft marks a save that may have created a draft. draftBusy covers
 	// a draft read or recovery.
-	pendingDraft *domainmail.PendingDraftSave
-	draftNotice  draftNotice
-	draftBusy    bool
+	pendingDraft    *domainmail.PendingDraftSave
+	pendingDraftErr error
+	draftNotice     draftNotice
+	draftBusy       bool
 
 	// recovery keeps the message being written in the cache.
 	recovery recoveryState
