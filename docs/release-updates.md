@@ -1,11 +1,8 @@
 # Linux update releases
 
-## Before enabling releases
+## Publishing a draft
 
-- Implement migrated-cache rollback and synchronize the TLA+ models with the cache lifecycle changes.
-- Address MyGo's internal install and rollback diagnostics before enabling the updater. The adapter redacts returned errors, but the pinned library can log local paths or URLs itself.
-- Demonstrate a signed upgrade and rollback between two versions in isolated installations. Verify cache compatibility and rollback notice behavior there.
-- Enable **immutable releases** in the GitHub repository settings before enabling the workflow. The release workflow verifies the setting through the GitHub repository API in preflight and again before upload. Both checks stop the job if immutability is disabled or cannot be verified. Immutability prevents uploads from changing a release if someone publishes it during the build. Wait for the upload to finish before publishing so the release includes both architectures. [GitHub immutable releases](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases)
+Releases are immutable, so assets cannot change after publishing. Wait for the upload job to finish before publishing the draft, so it includes both architectures. [GitHub immutable releases](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases)
 
 ## In-app update behavior
 
@@ -17,32 +14,24 @@ A new release opens the **Einfach Mail Update** window. Release notes are plain 
 
 ## Owner setup
 
-1. Run `go tool mygo keygen` using the pinned MyGo tool. By default it writes the keys to `$XDG_CONFIG_HOME/mygo/update-keys` or `~/.config/mygo/update-keys`. Keep `mygo-update.key` outside the repository and make an encrypted offline backup. Installed clients trust the corresponding public key.
-2. Add the public key from `mygo-update.pub` to `mygo.json` once the release blockers are closed.
-
-   ```json
-   {
-     "updates": {
-       "publicKey": "<contents of mygo-update.pub>",
-       "github": "1fach/einfach-mail"
-     }
-   }
-   ```
-
-3. In repository **Settings → Environments**, create `release`. Restrict deployments to selected tags matching `v*`, add required reviewers, and disable administrator bypass. Enable prevention of self-review when a separate reviewer is available. Restrict creation and updates of `v*` tags to release owners through a tag ruleset. Store the contents of `mygo-update.key` in the `MYGO_UPDATER_PRIVATE_KEY` secret scoped to the `release` environment. [GitHub environment protection rules](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments)
-4. Configure the repository Actions secret `RELEASE_IMMUTABILITY_TOKEN` with a fine-grained token scoped to this repository with **Administration: read**. GitHub requires that permission for the immutability check. [GitHub repository API](https://docs.github.com/en/rest/repos/repos#check-if-immutable-releases-are-enabled-for-a-repository)
-5. For AppImage distribution, add `appimage` to `linux.formats` alongside the package formats you want to ship. Keep shipping signed AppImages for installed AppImage clients. [MyGo Linux distribution guide](https://github.com/egoist/mygo/blob/v1.0.0-beta.15/docs/distribution.md#appimage)
+1. `mygo.json` already sets `updates.publicKey` and `updates.github` (`1fach/einfach-mail`), `"license": "Apache-2.0"` and `linux.formats` of `deb`, `rpm`, `pkgbuild` and `appimage`. Installed clients trust the public key. Keep the matching `mygo-update.key` outside the repository with an encrypted offline backup. `go tool mygo keygen` writes new keys to `$XDG_CONFIG_HOME/mygo/update-keys` or `~/.config/mygo/update-keys`.
+2. In repository **Settings → Environments**, create `release`. Restrict deployments to selected tags matching `v*`, add required reviewers, and disable administrator bypass. Enable prevention of self-review when a separate reviewer is available. Restrict creation and updates of `v*` tags to release owners through a tag ruleset. Store the contents of `mygo-update.key` in the `MYGO_UPDATER_PRIVATE_KEY` secret scoped to the `release` environment. [GitHub environment protection rules](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments)
+3. `.github/release.yml` groups the generated GitHub Release notes into Features, Bug Fixes, Maintenance and Other Changes by label. `.github/workflows/release.yml` creates the draft with `gh release create --generate-notes`.
+4. `.github/workflows/release-please.yml` runs on pushes to `main` and manually. It uses `release-please-config.json` and `.release-please-manifest.json` to open a Release PR that updates `CHANGELOG.md` and the `version` in `mygo.json`. It sets `skip-github-release: true`, so it never creates tags or releases and cannot reach the `release` environment or `MYGO_UPDATER_PRIVATE_KEY`. Enable **Allow GitHub Actions to create and approve pull requests** in **Settings → Actions → General → Workflow permissions** so it can open the PR. Merging the Release PR does not start a release. Push the `v<version>` tag as described in the checklist.
 
 ## Release checklist
 
-- Match the version in `mygo.json` to the version heading in `CHANGELOG.md` and run `scripts/check-linux-local.sh --all`.
-- Tag the reviewed commit with `v<version>` and push the tag. Approve the protected `release` job once after verifying the tag and commit. It builds both Linux targets sequentially and uploads one combined checksum file.
+- Merge the Release PR from Release Please, or match the version in `mygo.json` to the version heading in `CHANGELOG.md` by hand. Run `scripts/check-linux-local.sh --all`.
+- Tag the reviewed commit with `v<version>` and push the tag. The preflight job requires the tag to equal `v` plus the `mygo.json` version, then runs `go vet ./...` and `go test -count=1 ./...`. Approve the protected `release` job once after verifying the tag and commit. It builds both Linux targets sequentially and uploads one combined checksum file.
 - Wait for that job to finish, then verify the draft has these assets. Match the manifest versions and release notes to the tagged source and verify the checksums for both archives.
 
   - `update-linux-amd64.json`
   - `update-linux-arm64.json`
   - `einfach-mail-<version>-linux-amd64.tar.gz`
   - `einfach-mail-<version>-linux-arm64.tar.gz`
+  - `einfach-mail-<version>-linux-x86_64.AppImage`
+  - `einfach-mail-<version>-linux-arm64.AppImage`
+  - the `.deb` and `.rpm` packages for both architectures
   - `install.sh`
   - `SHA256SUMS`
 
