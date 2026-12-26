@@ -205,3 +205,85 @@ func TestAppShutdownClosesBothHiddenPanesAndReleasesTheirHandles(t *testing.T) {
 		t.Errorf("%d cache handles stayed open after shutdown", n)
 	}
 }
+
+// The window-close question says what a quit does to each hidden pane's input:
+// a message is kept only where its pane says so, and an event never is.
+func TestClosingTheWindowSaysWhatEachHiddenPaneKeeps(t *testing.T) {
+	tests := []struct {
+		name            string
+		mail, keeps     bool
+		calendarUnsaved bool
+		want            string
+	}{
+		{"a kept message", true, true, false, components.KeptMessageNotice},
+		{"a message that is not kept", true, false, false, components.UnsavedMessageNotice},
+		{"an event alone", false, false, true, components.UnsavedEventNotice},
+		{"a kept message and an event", true, true, true, components.KeptMailAndUnsavedEventNotice},
+		{"a message that is not kept and an event", true, false, true, components.UnsavedMailAndEventNotice},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newKeptPairFixture(t)
+			f.mail().keeps = tc.keeps
+			f.mail().setUnsaved(tc.mail)
+			f.calendar().setUnsaved(tc.calendarUnsaved)
+			f.askCloseWindow(tc.want)
+		})
+	}
+}
+
+func TestTheQuestionFollowsWhetherTheHiddenMessageIsKept(t *testing.T) {
+	f := newKeptPairFixture(t)
+	f.mail().keeps = true
+	f.mail().setUnsaved(true)
+	f.calendar().setUnsaved(true)
+	f.askCloseWindow(components.KeptMailAndUnsavedEventNotice)
+
+	f.mail().keeps = false
+	f.mail().rev.Bump()
+	waitWorkspaceUntil(t, f.tt, func() bool {
+		dlg, ok := f.tt.AccessByRole(ui.RoleAlertDialog, windowCloseHeadingText)
+		return ok && dlg.Description == components.UnsavedMailAndEventNotice
+	}, "the question to stop saying the message is kept")
+}
+
+func TestSignOutForgetsTheMessageOfAHiddenMailPaneBehindTheAddressBook(t *testing.T) {
+	f := newKeptPairFixture(t)
+	f.mail().keeps = true
+	f.mail().setUnsaved(true)
+	f.w.NavigateTo(DestinationSettings)
+	f.tt.Frame()
+
+	if err := f.tt.Click("Sign out"); err != nil {
+		t.Fatalf("click Sign out: %v", err)
+	}
+	waitWorkspaceUntil(t, f.tt, func() bool {
+		return f.tt.HasText(removalBodyText) && f.tt.HasText(components.UnsavedMessageNotice)
+	}, "the sign-out question, which says the message is not saved")
+	if f.tt.HasText(components.KeptMessageNotice) {
+		t.Error("sign-out says the message is kept, and it removes it")
+	}
+	if f.mail().forgotten.Load() != 0 {
+		t.Fatal("the message was forgotten before the sign-out was confirmed")
+	}
+	if err := f.tt.Click("Sign out"); err != nil {
+		t.Fatalf("confirm Sign out: %v", err)
+	}
+	waitWorkspaceUntil(t, f.tt, func() bool {
+		return f.w.Account().Status().Kind == uiaccount.StatusDisconnected || f.w.Account().CacheRemovalError() != nil
+	}, "the sign-out outcome")
+	if got := f.mail().forgotten.Load(); got != 1 {
+		t.Fatalf("the hidden Mail pane was told to forget %d times, want once", got)
+	}
+}
+
+func TestAQuitLeavesTheHiddenMailPaneItsMessage(t *testing.T) {
+	f := newKeptPairFixture(t)
+	f.mail().keeps = true
+	f.mail().setUnsaved(true)
+	f.w.Close()
+	waitWorkspaceUntil(t, f.tt, func() bool { return f.mail().closed.Load() }, "the hidden Mail pane to close")
+	if got := f.mail().forgotten.Load(); got != 0 {
+		t.Fatalf("a quit told the hidden Mail pane to forget %d times, want none", got)
+	}
+}
