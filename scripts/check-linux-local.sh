@@ -86,7 +86,8 @@ MODULE = "einfach-mail"
 FULL_RUN_FILES = ("go.mod", "go.sum", "scripts/check-linux-local.sh")
 MODEL_FILES = ("scripts/check-everystate.sh",)
 MODEL_DIRS = ("formal/",)
-HARMLESS_DIRS = ("docs/", ".agents/", ".claude/")
+HARMLESS_DIRS = ("docs/", ".agents/", ".claude/", ".github/")
+HARMLESS_FILES = ("LICENSE", "mygo.json", "release-please-config.json", ".release-please-manifest.json")
 # Tests that read files outside their own package: path prefix -> package.
 READ_BY = {"design/": MODULE + "/internal/ui/icons"}
 
@@ -150,7 +151,7 @@ for path in changed:
         full(path + " changed")
     if path in MODEL_FILES or path.startswith(MODEL_DIRS):
         models = True
-    elif path.endswith(".md") or path.startswith(HARMLESS_DIRS):
+    elif path.endswith(".md") or path.startswith(HARMLESS_DIRS) or path in HARMLESS_FILES:
         continue
     elif owner(path) is None:
         full("cannot map " + path + " to a package")
