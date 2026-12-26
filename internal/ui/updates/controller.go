@@ -33,6 +33,7 @@ type Controller struct {
 
 	state             domainupdates.Snapshot
 	noteRelease       domainupdates.AvailableUpdate
+	notes             noteDisplay
 	busy              bool
 	preferenceFailure bool
 	restartBlocked    bool
@@ -102,7 +103,7 @@ func (c *Controller) apply(snapshot domainupdates.Snapshot) {
 			c.restartFailed = false
 		}
 		if release, ok := snapshot.Available.Get(); ok {
-			c.noteRelease = release
+			c.showRelease(release)
 		}
 	})
 }

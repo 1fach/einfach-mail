@@ -70,6 +70,15 @@ func (c *Controller) windowSubtitle() string {
 	return current
 }
 
+// showRelease makes release the one the window shows. Its notes are read again
+// only when their text changed.
+func (c *Controller) showRelease(release domainupdates.AvailableUpdate) {
+	if text := release.Notes().Text(); text != c.notes.text {
+		c.notes = newNoteDisplay(text)
+	}
+	c.noteRelease = release
+}
+
 func (c *Controller) buildNotes() {
 	p := theme.Of()
 	opts := notesMarkdownOptions(ui.Current())
@@ -109,13 +118,19 @@ func (c *Controller) notesTruncated() bool {
 	return c.noteRelease.Notes().Truncated()
 }
 
-func (c *Controller) plainNotesText() string { return cutLongLines(c.releaseNotesText()) }
+func (c *Controller) plainNotesText() string {
+	c.rev.Follow()
+	return c.notes.plain
+}
 
-func (c *Controller) rendersAsMarkdown() bool { return ordinaryNotes(c.releaseNotesText()) }
+func (c *Controller) rendersAsMarkdown() bool {
+	c.rev.Follow()
+	return c.notes.markdown
+}
 
 func (c *Controller) releaseNotesText() string {
 	c.rev.Follow()
-	return c.noteRelease.Notes().Text()
+	return c.notes.text
 }
 
 // notesMarkdownOptions draw untrusted notes inertly. With no HTML builder, HTML

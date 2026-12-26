@@ -37,7 +37,9 @@ func notesController(t *testing.T, notes domainupdates.ReleaseNotes) *Controller
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &Controller{noteRelease: release}
+	c := &Controller{}
+	c.showRelease(release)
+	return c
 }
 
 func notesTester(t *testing.T, c *Controller) *ui.Tester {
@@ -152,7 +154,7 @@ func TestReleaseNotesLoadNoImagesAndKeepTheirMessages(t *testing.T) {
 	if !long.Truncated() {
 		t.Fatal("synthetic notes were not shortened")
 	}
-	c.commit(func() { c.noteRelease = notesController(t, long).noteRelease })
+	c.commit(func() { c.showRelease(notesController(t, long).noteRelease) })
 	tt.Frame()
 	if tt.HasText("No release notes were provided.") || !tt.HasText("Release notes were shortened.") || !tt.HasText("Big") {
 		t.Fatalf("shortened notes show %q", tt.Texts())
