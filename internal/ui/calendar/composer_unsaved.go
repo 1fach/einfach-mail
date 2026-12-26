@@ -63,6 +63,8 @@ func (c *composer) holdsUnsavedInput() bool {
 }
 
 // editable reports that the form shows its fields and nothing was sent from it.
+// A rejected creation and one that needs resolving cannot be sent again, so they
+// are left out, as the other settled phases are.
 func (c *composer) editable() bool {
 	switch c.phase {
 	case phaseDraft, phaseInvalidDraft, phaseDraftFailed,

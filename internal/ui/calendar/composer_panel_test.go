@@ -247,11 +247,15 @@ func TestEscapeStillClosesTheEditorAfterAPressOnTheScrimOrTheBarePanel(t *testin
 	h.openNewEvent("Synthetic planning")
 	panel := h.editorBounds()
 
-	for name, at := range map[string]ui.Point{
-		"scrim":      {X: panel.X - 12, Y: panel.Y + 40},
-		"bare panel": {X: panel.X + 1, Y: panel.Y + panel.H/2},
+	for _, press := range []struct {
+		name string
+		at   ui.Point
+	}{
+		{"scrim", ui.Point{X: panel.X - 12, Y: panel.Y + 40}},
+		{"bare panel", ui.Point{X: panel.X + 1, Y: panel.Y + panel.H/2}},
 	} {
-		h.tt.ClickAt(at)
+		name := press.name
+		h.tt.ClickAt(press.at)
 		h.tt.Frame()
 		if h.cal.composer == nil || h.cal.composer.subject != "Synthetic planning" {
 			t.Fatalf("a press on the %s dropped the event: %+v", name, h.cal.composer)
@@ -264,6 +268,26 @@ func TestEscapeStillClosesTheEditorAfterAPressOnTheScrimOrTheBarePanel(t *testin
 	h.tt.Frame()
 	if h.cal.composer != nil {
 		t.Fatal("Escape did not close the editor after a press on the scrim")
+	}
+}
+
+func TestTheScrimTakesPressesWithoutShowingToAssistiveTechnology(t *testing.T) {
+	h := newHarness(t, domainaccount.FullCalendarCapabilities(), nil)
+	h.openNewEvent("Synthetic planning")
+
+	for _, info := range h.tt.AccessAll() {
+		// A pressable box without a role or a name is what the scrim would be.
+		if info.Role == ui.AccessRole(0) && info.Name == "" {
+			t.Errorf("an unnamed node of no role shows in the access tree at %v", info.Bounds)
+		}
+	}
+	// It still takes the press: the Calendar behind it is not reached.
+	panel := h.editorBounds()
+	h.tt.ClickAt(ui.Point{X: panel.X - 12, Y: panel.Y + 40})
+	h.tt.Key(0, ui.KeyEscape)
+	h.tt.Frame()
+	if h.cal.composer != nil {
+		t.Error("Escape did not close the editor after a press on the scrim")
 	}
 }
 
@@ -285,6 +309,34 @@ func TestAChangeOfFirstWeekdayWaitsWhileTheEditorIsOpen(t *testing.T) {
 	h.tt.Frame()
 	if got := h.cal.period.FirstWeekday(); got != time.Sunday {
 		t.Errorf("the period still starts on %v once the editor closed, want Sunday", got)
+	}
+}
+
+func TestAFirstWeekdayChangedAndRevertedWhileTheEditorIsOpenChangesNothing(t *testing.T) {
+	h := newHarness(t, domainaccount.FullCalendarCapabilities(), nil)
+	h.openNewEvent("Synthetic planning")
+	period := h.cal.period
+
+	h.tt.SetRegion(regionUS)
+	h.tt.Frame()
+	h.tt.SetRegion(regionDE)
+	h.tt.Frame()
+	h.cal.CloseComposer()
+	h.tt.Frame()
+	if h.cal.period != period {
+		t.Errorf("a weekday that was changed and reverted moved the period to %v starting %v", h.cal.period.Start(), h.cal.period.FirstWeekday())
+	}
+}
+
+func TestTheDayViewLeavesThePeriodAndTheAnchorAloneWhileTheEditorIsOpen(t *testing.T) {
+	h := newHarness(t, domainaccount.FullCalendarCapabilities(), nil)
+	h.openNewEvent("Synthetic planning")
+	period, anchor := h.cal.period, h.cal.anchor
+
+	h.cal.showDay(period.Start().AddDays(3))
+	h.tt.Frame()
+	if h.cal.period != period || h.cal.anchor != anchor {
+		t.Errorf("showDay moved the period to %v and the anchor to %v", h.cal.period.Start(), h.cal.anchor)
 	}
 }
 

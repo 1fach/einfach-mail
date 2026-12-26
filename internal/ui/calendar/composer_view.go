@@ -67,6 +67,9 @@ func (v *View) buildComposerPanel(mode func() components.NavigationMode) {
 		}
 		var panel ui.Element
 		ui.Box().Key("event-composer-backdrop").
+			// The pointer handler makes the scrim a pressable node, which has no
+			// name, so it is left out of what assistive technology reads.
+			Role(ui.RoleNone).
 			Style(
 				s.Position(s.Absolute), s.Insets(0), s.Align(s.Center), s.Justify(s.Center),
 				s.Padding(composerBackdropPadding), s.Background(theme.Of().Overlay),
@@ -85,8 +88,7 @@ func (v *View) buildComposerPanel(mode func() components.NavigationMode) {
 // have one.
 func (v *View) buildComposerFrame(comp *composer, mode func() components.NavigationMode) ui.Element {
 	p := theme.Of()
-	var panel ui.Element
-	panel = ui.Column().Key("event-composer").
+	panel := ui.Column().Key("event-composer").
 		Role(ui.RoleDialog).
 		Label(live(v, func() string { return v.composerLabel(comp) })).
 		Style(
@@ -99,9 +101,10 @@ func (v *View) buildComposerFrame(comp *composer, mode func() components.Navigat
 		).
 		TabStop(false).
 		AutoFocus().
-		// An element takes the pointer only with a handler, so a press on a bare
-		// part of the panel would reach the scrim.
-		OnPointer(keepFocusOnPress(&panel)).
+		// An element takes the pointer only with a handler. The panel takes the
+		// focus from a press itself, so this one only keeps the press from
+		// reaching the scrim.
+		OnHover(func(bool) {}).
 		OnShortcut(0, ui.KeyEscape, v.CloseComposer)
 	styleDialogPanel(panel)
 	panel.Children(func() { v.buildComposerBody(comp, mode) })

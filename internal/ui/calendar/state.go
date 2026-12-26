@@ -445,6 +445,10 @@ func (v *View) followRegion(region i18n.Region) {
 	v.shown++
 	first := !v.regionRead
 	v.regionRead = true
+	if !first {
+		// A held weekday is stale once another region arrives.
+		v.regionHeld = false
+	}
 	if !first && region.FirstWeekday == v.period.FirstWeekday() {
 		return
 	}

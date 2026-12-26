@@ -164,6 +164,36 @@ func TestASentOrSettledEventHoldsNoUnsavedInput(t *testing.T) {
 	}
 }
 
+func TestAnEditedFormThatFailedOrIsInvalidStillHoldsUnsavedInput(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		edit  bool
+		phase composerPhase
+	}{
+		{"new event invalid", false, phaseInvalidDraft},
+		{"new event refused", false, phaseDraftFailed},
+		{"loaded event invalid", true, phaseEditInvalid},
+		{"loaded event update failed", true, phaseUpdateFailed},
+		{"loaded event delete failed", true, phaseDeleteFailed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t, domainaccount.FullCalendarCapabilities(), func(h *harness) {
+				h.seedDelta(h.event("standup", "Synthetic standup", 9*time.Hour))
+			})
+			if tc.edit {
+				h.openEditor("Synthetic standup")
+				h.change(func() { h.cal.composer.subject = "Synthetic standup moved" })
+			} else {
+				h.openNewEvent("Synthetic planning")
+			}
+			h.change(func() { h.cal.composer.phase = tc.phase })
+			if !h.cal.HasUnsavedComposer() {
+				t.Fatal("an edited form that failed or is invalid does not hold unsaved input")
+			}
+		})
+	}
+}
+
 func TestRemovingAndReplacingAnAttendeeOfALoadedEventStillHoldsUnsavedInput(t *testing.T) {
 	h := newHarness(t, domainaccount.FullCalendarCapabilities(), func(h *harness) {
 		event := h.event("standup", "Synthetic standup", 9*time.Hour)
