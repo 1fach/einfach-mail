@@ -46,6 +46,13 @@ func (v *View) holdsUnsavedInput() bool {
 	return v.hooks.UnsavedInput != nil && v.hooks.UnsavedInput()
 }
 
+func (v *View) unsavedNotice() string {
+	if v.hooks.UnsavedNotice == nil {
+		return components.UnsavedMessageNotice
+	}
+	return v.hooks.UnsavedNotice()
+}
+
 // removalPromptFor is the confirmation the current status offers, or the zero
 // value when it offers none.
 func (v *View) removalPromptFor() removalPrompt {
@@ -140,7 +147,7 @@ func (v *View) buildRemovalDialog() {
 		components.ConfirmPanel(panel).Key("remove-confirm-modal").Role(ui.RoleAlertDialog).Label(prompt.heading())
 		components.DialogHeading(prompt.heading())
 		components.DialogBody(removalBody)
-		ui.Show(v.holdsUnsavedInput, func() { components.DialogBody(components.UnsavedMessageNotice) })
+		ui.Show(v.holdsUnsavedInput, func() { components.DialogBody(v.unsavedNotice) })
 		components.DialogButtons(func() {
 			components.DialogCancelButton("Cancel").Key("cancel-removal").
 				AutoFocus().

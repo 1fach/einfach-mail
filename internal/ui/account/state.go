@@ -261,6 +261,9 @@ type Hooks struct {
 	// being written and not saved. The confirmation says so, so it is read in a
 	// binding and must follow the workspace's own state.
 	UnsavedInput func() bool
+	// UnsavedNotice names what signing out would lose, in the confirmation. Read
+	// in a binding. Nil names a message.
+	UnsavedNotice func() string
 	// CacheOpenError is the error that kept the account's cache from opening, or
 	// nil. OpeningLabel names what the workspace is opening, or is empty. Both
 	// are read in bindings, so they must follow the workspace's own state.

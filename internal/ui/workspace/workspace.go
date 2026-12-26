@@ -46,11 +46,11 @@ type Workspace struct {
 	clearNotifications func()
 
 	// paneAccount is the account activePane shows: the one it was made for, or
-	// the one a permission review handed it since. kept is the pane of
-	// another destination that waits hidden, with the message or form it holds.
-	// It belongs to the same session, and closes before the session does.
+	// the one a permission review handed it since. kept holds the panes that wait
+	// hidden with the message or form they hold, one for each destination that can
+	// hide. They belong to the same session, and close before the session does.
 	paneAccount appaccount.ConnectedAccount
-	kept        *keptPane
+	kept        map[Destination]*keptPane
 
 	// sessionGen and paneGen change whenever session and activePane do. The
 	// views that follow them key on these counters, because a key is printed by
@@ -108,6 +108,7 @@ func NewWorkspace(opts Options) *Workspace {
 		settingsView:    uisettings.NewView(settingsState),
 		sessionFactory:  opts.SessionFactory,
 		destination:     DestinationSettings,
+		kept:            map[Destination]*keptPane{},
 		mailFactory:     opts.MailViewFactory,
 		calendarFactory: opts.CalendarViewFactory,
 		contactsFactory: opts.ContactsViewFactory,
@@ -132,6 +133,7 @@ func NewWorkspace(opts Options) *Workspace {
 			OnAccountUpdated:  w.onAccountUpdated,
 			SignOutBlock:      w.signOutBlock,
 			UnsavedInput:      live(w, w.hasUnsavedInput),
+			UnsavedNotice:     live(w, w.unsavedNotice),
 			CacheOpenError:    live(w, func() error { return w.sessionOpenErr }),
 			OpeningLabel:      live(w, w.openingLabel),
 			PostUI:            w.postUI,
@@ -145,7 +147,6 @@ func NewWorkspace(opts Options) *Workspace {
 // keptPane is a hidden pane that outlives its destination's screen.
 type keptPane struct {
 	pane    HideablePane
-	dest    Destination
 	account appaccount.ConnectedAccount
 }
 
@@ -307,29 +308,45 @@ func (w *Workspace) closeActivePane() {
 	}
 }
 
-// closePanes closes the mounted pane and the hidden one. Every path that ends
+// closePanes closes the mounted pane and the hidden ones. Every path that ends
 // the panes of a session, rather than moving between destinations, goes through
 // it.
 func (w *Workspace) closePanes() {
 	w.windowClosePrompt = false
 	w.dismissDockedComposerNotice()
 	w.closeActivePane()
-	if w.kept != nil {
-		w.kept.pane.Close()
-		w.kept = nil
+	w.eachKept(func(_ Destination, kept *keptPane) { kept.pane.Close() })
+	clear(w.kept)
+}
+
+// hiddenPane is the pane of dest that waits hidden, or nil.
+func (w *Workspace) hiddenPane(dest Destination) HideablePane {
+	if kept := w.kept[dest]; kept != nil {
+		return kept.pane
+	}
+	return nil
+}
+
+// eachKept calls fn for each hidden pane, in destination order.
+func (w *Workspace) eachKept(fn func(Destination, *keptPane)) {
+	for _, dest := range allDestinations {
+		if kept := w.kept[dest]; kept != nil {
+			fn(dest, kept)
+		}
 	}
 }
 
 // leaveActivePane takes the pane off the screen for another destination. A pane
-// that can wait is hidden and kept, unless one is already, and any other closes.
+// that can wait is hidden and kept in the slot of its destination. A pane that
+// cannot wait, or whose destination already has one kept, closes.
 func (w *Workspace) leaveActivePane() {
 	pane, canWait := w.activePane.(HideablePane)
-	if !canWait || w.kept != nil {
+	if !canWait || w.kept[w.pageDest] != nil {
 		w.closeActivePane()
 		return
 	}
 	pane.Hide()
-	w.kept = &keptPane{pane: pane, dest: w.pageDest, account: w.paneAccount}
+	w.kept[w.pageDest] = &keptPane{pane: pane, account: w.paneAccount}
 	w.setActivePane(nil)
 	w.pageDest = 0
 }
@@ -341,11 +358,11 @@ func (w *Workspace) leaveActivePane() {
 // hidden pane its new account at once, in onAccountUpdated, so this covers only a
 // change nothing handed it.
 func (w *Workspace) restoreKeptPane(target Destination, acc appaccount.ConnectedAccount) bool {
-	kept := w.kept
-	if kept == nil || kept.dest != target {
+	kept := w.kept[target]
+	if kept == nil {
 		return false
 	}
-	w.kept = nil
+	delete(w.kept, target)
 	if !sameAccount(kept.account, acc) && !holdsUnsavedInput(kept.pane) {
 		kept.pane.Close()
 		return false
@@ -534,7 +551,7 @@ func (w *Workspace) showDockedComposerNotice(mail *uimail.View) {
 	}
 	stillAway := func() bool {
 		return !w.isClosed() && w.destination != DestinationMail &&
-			(w.activePane == mail || w.kept != nil && w.kept.pane == mail) && mail.HasUnsavedComposer()
+			(w.activePane == mail || w.hiddenPane(DestinationMail) == mail) && mail.HasUnsavedComposer()
 	}
 	window.Post(func() {
 		if stillAway() {
@@ -596,10 +613,10 @@ func (w *Workspace) onAccountUpdated(acc appaccount.ConnectedAccount) {
 			w.paneAccount = acc
 			w.activePane.SetAccount(acc)
 		}
-		if w.kept != nil {
-			w.kept.account = acc
-			w.kept.pane.SetAccount(acc)
-		}
+		w.eachKept(func(_ Destination, kept *keptPane) {
+			kept.account = acc
+			kept.pane.SetAccount(acc)
+		})
 	})
 }
 
@@ -671,13 +688,40 @@ func (w *Workspace) signOutBlock() func(context.Context) error {
 	}
 }
 
-// hasUnsavedInput is true while the open pane, or the hidden one, holds a message
-// that signing out would close without saving it. Read it in a binding.
-func (w *Workspace) hasUnsavedInput() bool {
-	if holdsUnsavedInput(w.activePane) {
-		return true
+// unsavedDestinations lists the destinations whose open or hidden pane holds
+// input that signing out or closing would lose. Read it in a binding.
+func (w *Workspace) unsavedDestinations() []Destination {
+	var unsaved []Destination
+	if w.activePane != nil && holdsUnsavedInput(w.activePane) {
+		unsaved = append(unsaved, w.pageDest)
 	}
-	return w.kept != nil && holdsUnsavedInput(w.kept.pane)
+	w.eachKept(func(dest Destination, kept *keptPane) {
+		if holdsUnsavedInput(kept.pane) {
+			unsaved = append(unsaved, dest)
+		}
+	})
+	return unsaved
+}
+
+// hasUnsavedInput is true while the open pane, or a hidden one, holds a message or
+// an event that signing out or closing would lose. Read it in a binding.
+func (w *Workspace) hasUnsavedInput() bool {
+	return len(w.unsavedDestinations()) > 0
+}
+
+// unsavedNotice names what closing would lose: a message, an event or both. Read
+// it in a binding.
+func (w *Workspace) unsavedNotice() string {
+	dests := w.unsavedDestinations()
+	mail, calendar := slices.Contains(dests, DestinationMail), slices.Contains(dests, DestinationCalendar)
+	switch {
+	case mail && calendar:
+		return components.UnsavedMailAndEventNotice
+	case calendar:
+		return components.UnsavedEventNotice
+	default:
+		return components.UnsavedMessageNotice
+	}
 }
 
 // HasUnsavedComposer includes the kept mail pane and its popped-out composer.
@@ -691,9 +735,7 @@ func (w *Workspace) UnsavedComposerEdits() []uimail.ComposerEdit {
 		return nil
 	}
 	edits := appendComposerEdit(nil, w.activePane)
-	if w.kept != nil {
-		edits = appendComposerEdit(edits, w.kept.pane)
-	}
+	w.eachKept(func(_ Destination, kept *keptPane) { edits = appendComposerEdit(edits, kept.pane) })
 	return edits
 }
 
@@ -856,9 +898,9 @@ func (w *Workspace) buildWindowCloseDialog() {
 		components.ConfirmPanel(panel).Key("window-close-confirm-modal").
 			Role(ui.RoleAlertDialog).
 			Label(windowCloseHeading).
-			Description(components.UnsavedMessageNotice)
+			Description(live(w, w.unsavedNotice))
 		components.DialogHeading(windowCloseHeading)
-		components.DialogBody(components.UnsavedMessageNotice)
+		components.DialogBody(live(w, w.unsavedNotice))
 		components.DialogButtons(func() {
 			components.DialogCancelButton("Cancel").Key("cancel-window-close").
 				AutoFocus().

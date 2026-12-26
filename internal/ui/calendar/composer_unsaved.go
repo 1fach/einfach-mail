@@ -1,0 +1,60 @@
+package calendar
+
+import (
+	"reflect"
+	"time"
+
+	domaincalendar "einfach-mail/internal/domain/calendar"
+)
+
+// editorValues are the controls of the event editor as the person left them.
+// The editor keeps the baseline it opened with, so a difference is input that
+// closing the editor would lose.
+type editorValues struct {
+	subject, reminderChoice, attendeeInput string
+	attendeeKind                           int
+	attendees                              []domaincalendar.Attendee
+	allDay, meetingOn                      bool
+	start, end                             time.Time
+	repeat                                 repeatForm
+}
+
+func (c *composer) values() editorValues {
+	attendees := c.attendees.list
+	if len(attendees) == 0 {
+		// A list that was emptied again is the same as one that never had people.
+		attendees = nil
+	}
+	return editorValues{
+		subject:        c.subject,
+		reminderChoice: c.reminderChoice,
+		attendeeInput:  c.attendees.input,
+		attendeeKind:   c.attendees.kind,
+		attendees:      attendees,
+		allDay:         c.allDay,
+		meetingOn:      c.meetingOn,
+		start:          c.start,
+		end:            c.end,
+		repeat:         c.repeat,
+	}
+}
+
+// markBaseline records the values the editor opens with. It runs once the
+// editor holds what it shows, a new event's defaults or a loaded event.
+func (c *composer) markBaseline() {
+	c.baseline = c.values()
+}
+
+// holdsUnsavedInput reports whether the editor holds input that closing it would
+// lose. A new event with nothing changed holds none, and neither does a loaded
+// event that was not edited.
+func (c *composer) holdsUnsavedInput() bool {
+	return !reflect.DeepEqual(c.values(), c.baseline)
+}
+
+// HasUnsavedComposer reports whether the event editor, shown or hidden, holds
+// input that closing it would lose. Read it in a binding, with [View.Follow], and
+// it follows typing.
+func (v *View) HasUnsavedComposer() bool {
+	return v.composer != nil && v.composer.holdsUnsavedInput()
+}

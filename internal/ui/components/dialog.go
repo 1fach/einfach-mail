@@ -15,6 +15,14 @@ const confirmWidth float32 = 440
 // without saving it. Shared by Sign out and Window close so they cannot drift.
 const UnsavedMessageNotice = "The message you are writing is closed and not saved."
 
+// UnsavedEventNotice explains that confirming closes an event being edited
+// without saving it. Shared by Sign out and Window close, as UnsavedMessageNotice.
+const UnsavedEventNotice = "The event you are editing is closed and not saved."
+
+// UnsavedMailAndEventNotice is UnsavedMessageNotice for a message and an event
+// that both hold unsaved input.
+const UnsavedMailAndEventNotice = "The message and event you are working on are closed and not saved."
+
 // dialogRise is how far below its place a dialog's panel starts.
 const dialogRise float32 = 6
 

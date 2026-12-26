@@ -514,14 +514,14 @@ func TestACloseOfAnyKindClosesTheHiddenMailToo(t *testing.T) {
 				t.Fatalf("%d windows are open", f.host.open())
 			}
 			f.goTo(DestinationCalendar)
-			if f.host.open() != 1 || f.w.kept == nil {
-				t.Fatalf("the window or the kept Mail is gone: %d, %v", f.host.open(), f.w.kept)
+			if f.host.open() != 1 || len(f.w.kept) == 0 {
+				t.Fatalf("the window or the kept Mail is gone: %d, %d", f.host.open(), len(f.w.kept))
 			}
 
 			run(f)
 
-			if f.w.kept != nil || f.host.open() != 0 {
-				t.Errorf("kept %v, windows open %d", f.w.kept != nil, f.host.open())
+			if len(f.w.kept) > 0 || f.host.open() != 0 {
+				t.Errorf("kept %v, windows open %d", len(f.w.kept) > 0, f.host.open())
 			}
 		})
 	}

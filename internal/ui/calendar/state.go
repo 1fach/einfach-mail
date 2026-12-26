@@ -139,6 +139,9 @@ type View struct {
 	refreshCancel context.CancelFunc
 	workers       sync.WaitGroup
 	closed        bool
+	// hidden is set while the workspace keeps the view out of sight. Nothing of it
+	// starts then, and Show loads it again.
+	hidden bool
 
 	eventFocus components.FocusGroup[drawnKey]
 	// deleteButton is the details' Delete… button, which takes the focus back
@@ -228,7 +231,8 @@ func (v *View) SetAccount(account appaccount.ConnectedAccount) {
 		if v.composer != nil {
 			v.composer.reviewAnswered()
 		}
-		if v.status == statusFailed && errors.Is(v.statusErr, appshared.ErrAccessDenied) {
+		// A hidden view loads when it shows again, so it starts nothing now.
+		if v.status == statusFailed && errors.Is(v.statusErr, appshared.ErrAccessDenied) && !v.hidden {
 			v.Refresh()
 		}
 	})
@@ -244,6 +248,20 @@ func (v *View) Close() {
 	v.mu.Lock()
 	v.results = nil
 	v.mu.Unlock()
+}
+
+// Hide is for a view the workspace keeps out of sight, while another destination
+// shows. Nothing of it is built then, so it draws nothing and starts no load. The
+// event editor stays with what the person typed, and a load or write that already
+// runs carries on, as its result is applied to the view the same way.
+func (v *View) Hide() { v.commit(func() { v.hidden = true }) }
+
+// Show is for the view that comes back after Hide. It loads the period once, as a
+// view made anew does. Calendar has no new-message address, so composeTo is
+// ignored.
+func (v *View) Show(_ string) {
+	v.commit(func() { v.hidden = false })
+	v.Refresh()
 }
 
 func (v *View) capabilities() domainaccount.CalendarCapabilities {
