@@ -19,6 +19,7 @@ func (v *View) commit(change func()) {
 	}
 	v.announceFeedback()
 	v.syncControls()
+	v.trackRecovery()
 	v.rev.Bump()
 }
 

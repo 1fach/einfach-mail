@@ -94,7 +94,7 @@ func (v *View) buildTopFeedbackBanners(clock func() components.LocalClock) {
 	}
 	syncFailure := func() (components.InfoBarSpec, bool) { return v.syncFailureNotice(clock().Now()) }
 	v.show(func() bool {
-		if v.syncStatus == syncFailed || v.pendingSend != nil || v.pendingDraft != nil {
+		if v.syncStatus == syncFailed || v.pendingSend != nil || v.pendingDraft != nil || v.recovery.offer != nil {
 			return true
 		}
 		return slices.ContainsFunc(notices, func(notice func() (components.InfoBarSpec, bool)) bool {
@@ -106,6 +106,7 @@ func (v *View) buildTopFeedbackBanners(clock func() components.LocalClock) {
 			v.notice(syncFailure)
 			v.notice(v.pendingSendNotice)
 			v.buildPendingDraftBanner(pendingDraftID)
+			v.buildRecoveryOffer("mail-recovery-offer")
 			for _, notice := range notices {
 				v.notice(notice)
 			}

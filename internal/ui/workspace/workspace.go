@@ -308,6 +308,19 @@ func (w *Workspace) closeActivePane() {
 	}
 }
 
+// forgetRecovery tells the mounted pane and every hidden one to remove the
+// message they keep for the next start. Only a sign-out calls it, before the
+// panes close.
+func (w *Workspace) forgetRecovery() {
+	forget := func(pane FeaturePane) {
+		if forgetter, ok := pane.(RecoveryForgetter); ok {
+			forgetter.ForgetComposerRecovery()
+		}
+	}
+	forget(w.activePane)
+	w.eachKept(func(_ Destination, kept *keptPane) { forget(kept.pane) })
+}
+
 // closePanes closes the mounted pane and the hidden ones. Every path that ends
 // the panes of a session, rather than moving between destinations, goes through
 // it.
@@ -655,6 +668,7 @@ func (w *Workspace) onSignOutRequested() {
 	w.commit(func() {
 		w.pendingComposeTo = ""
 		w.clearShownNotifications()
+		w.forgetRecovery()
 		w.closePanes()
 		w.showAccountsSection()
 		w.sessionOpenErr = nil
@@ -707,6 +721,41 @@ func (w *Workspace) unsavedDestinations() []Destination {
 // an event that signing out or closing would lose. Read it in a binding.
 func (w *Workspace) hasUnsavedInput() bool {
 	return len(w.unsavedDestinations()) > 0
+}
+
+// windowCloseNotice names what closing the window does to the unsaved input. A
+// quit keeps a message only where its pane says it keeps it, and closes an event
+// without saving it. Sign-out has its own notice, because it forgets the kept
+// message. Read it in a binding.
+func (w *Workspace) windowCloseNotice() string {
+	var mailUnsaved, mailKept, calendarUnsaved bool
+	note := func(dest Destination, pane FeaturePane) {
+		if !holdsUnsavedInput(pane) {
+			return
+		}
+		switch dest {
+		case DestinationMail:
+			mailUnsaved = true
+			reporter, ok := pane.(KeptInputReporter)
+			mailKept = ok && reporter.KeepsUnsavedComposer()
+		case DestinationCalendar:
+			calendarUnsaved = true
+		}
+	}
+	note(w.pageDest, w.activePane)
+	w.eachKept(func(dest Destination, kept *keptPane) { note(dest, kept.pane) })
+	switch {
+	case mailUnsaved && calendarUnsaved && mailKept:
+		return components.KeptMailAndUnsavedEventNotice
+	case mailUnsaved && calendarUnsaved:
+		return components.UnsavedMailAndEventNotice
+	case calendarUnsaved:
+		return components.UnsavedEventNotice
+	case mailUnsaved && mailKept:
+		return components.KeptMessageNotice
+	default:
+		return components.UnsavedMessageNotice
+	}
 }
 
 // unsavedNotice names what closing would lose: a message, an event or both. Read
@@ -898,9 +947,9 @@ func (w *Workspace) buildWindowCloseDialog() {
 		components.ConfirmPanel(panel).Key("window-close-confirm-modal").
 			Role(ui.RoleAlertDialog).
 			Label(windowCloseHeading).
-			Description(live(w, w.unsavedNotice))
+			Description(live(w, w.windowCloseNotice))
 		components.DialogHeading(windowCloseHeading)
-		components.DialogBody(live(w, w.unsavedNotice))
+		components.DialogBody(live(w, w.windowCloseNotice))
 		components.DialogButtons(func() {
 			components.DialogCancelButton("Cancel").Key("cancel-window-close").
 				AutoFocus().

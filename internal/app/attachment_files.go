@@ -111,20 +111,40 @@ func (d *desktopAttachmentFiles) PickAttachments(ctx context.Context) ([]uimail.
 		if p == "" {
 			continue
 		}
-		info, err := os.Lstat(p)
-		if err != nil || !info.Mode().IsRegular() {
-			return nil, errAttachmentNotRegularFile
+		file, err := inspectLocalFile(p)
+		if err != nil {
+			return nil, err
 		}
-		name := domainmail.SanitizeAttachmentName(filepath.Base(p))
-		ct := domainmail.SanitizeAttachmentContentType(mime.TypeByExtension(filepath.Ext(name)))
-		out = append(out, uimail.SelectedLocalFile{
-			Path:        p,
-			Name:        name,
-			ContentType: ct,
-			Size:        info.Size(),
-		})
+		out = append(out, file)
 	}
 	return out, nil
+}
+
+// InspectAttachment looks at a file again that was picked in an earlier
+// session, without reading its content. The path is untrusted: it names what is
+// there now, which must be a regular file and not a link.
+func (d *desktopAttachmentFiles) InspectAttachment(ctx context.Context, path string) (uimail.SelectedLocalFile, error) {
+	if err := ctx.Err(); err != nil {
+		return uimail.SelectedLocalFile{}, err
+	}
+	if !d.usable() {
+		return uimail.SelectedLocalFile{}, errAttachmentFilesUnavailable
+	}
+	return inspectLocalFile(path)
+}
+
+func inspectLocalFile(path string) (uimail.SelectedLocalFile, error) {
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() {
+		return uimail.SelectedLocalFile{}, errAttachmentNotRegularFile
+	}
+	name := domainmail.SanitizeAttachmentName(filepath.Base(path))
+	return uimail.SelectedLocalFile{
+		Path:        path,
+		Name:        name,
+		ContentType: domainmail.SanitizeAttachmentContentType(mime.TypeByExtension(filepath.Ext(name))),
+		Size:        info.Size(),
+	}, nil
 }
 
 // ReadAttachment does not read oversized files into memory.

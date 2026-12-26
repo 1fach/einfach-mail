@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"sync/atomic"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -14,7 +15,12 @@ import (
 // The Mail pane the app builds is what the sign-out confirmation asks.
 var _ UnsavedInputReporter = (*uimail.View)(nil)
 
-const unsavedNoticeText = "The message you are writing is closed and not saved."
+const (
+	unsavedNoticeText = "The message you are writing is closed and not saved."
+	// keptNoticeText is the window-close question, which a quit answers by keeping
+	// the message for the next start.
+	keptNoticeText = "The message you are writing is kept on this computer. Einfach Mail offers it again when it starts."
+)
 
 // composingPane is a Mail pane that reports unsaved input as the test sets it.
 // It keeps the state in a plain field, as the Mail pane does, so only the
@@ -23,6 +29,15 @@ type composingPane struct {
 	*testFeaturePane
 	unsaved bool
 	rev     components.Revision
+	// forgotten is when the pane was told to remove the message it keeps, and
+	// closedAtForget says whether it was still open then.
+	forgotten      atomic.Int32
+	closedAtForget atomic.Bool
+}
+
+func (p *composingPane) ForgetComposerRecovery() {
+	p.forgotten.Add(1)
+	p.closedAtForget.Store(p.closed.Load())
 }
 
 func (p *composingPane) Follow()                  { p.rev.Follow() }
@@ -149,5 +164,46 @@ func TestAConfirmedSignOutClosesThePaneOnceTheCheckPassed(t *testing.T) {
 	waitWorkspaceUntil(t, f.tt, func() bool { return f.removals() == 1 }, "the cache removal")
 	if !pane.closed.Load() {
 		t.Error("the pane was not closed by the sign-out")
+	}
+}
+
+func TestAConfirmedSignOutTellsThePaneToForgetItsKeptMessageBeforeClosing(t *testing.T) {
+	f := newSignOutFixture(t)
+	pane := f.pane
+	f.askSignOut(t)
+	if err := f.tt.Click("Sign out"); err != nil {
+		t.Fatalf("confirm: %v", err)
+	}
+	waitWorkspaceUntil(t, f.tt, func() bool { return f.removals() == 1 }, "the cache removal")
+	if got := pane.forgotten.Load(); got != 1 {
+		t.Fatalf("forget calls = %d, want one", got)
+	}
+	if pane.closedAtForget.Load() {
+		t.Error("the pane was already closed when it was told to forget")
+	}
+}
+
+func TestARefusedSignOutKeepsTheMessageTheCacheHolds(t *testing.T) {
+	f := newSignOutFixture(t)
+	f.cacheFactory.pendingSend.Store(true)
+	if err := f.tt.Click("Sign out"); err != nil {
+		t.Fatalf("click Sign out: %v", err)
+	}
+	message := uiaccount.CacheRemovalErrorMessage(appaccount.ErrPendingMailSend)
+	waitWorkspaceUntil(t, f.tt, func() bool { return f.tt.HasText(message) }, "the block")
+	if got := f.pane.forgotten.Load(); got != 0 {
+		t.Fatalf("forget calls = %d after a sign-out that never began, want none", got)
+	}
+}
+
+func TestAQuitClosesThePaneWithoutForgettingItsKeptMessage(t *testing.T) {
+	f := newSignOutFixture(t)
+	f.pane.setUnsaved(true)
+	f.w.Close()
+	if !f.pane.closed.Load() {
+		t.Fatal("the quit did not close the pane")
+	}
+	if got := f.pane.forgotten.Load(); got != 0 {
+		t.Fatalf("forget calls = %d on a quit, want none: the message is kept for the next start", got)
 	}
 }

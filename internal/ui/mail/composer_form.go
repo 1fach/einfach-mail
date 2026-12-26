@@ -329,6 +329,11 @@ func (v *View) composerFooterNotes(cs *composerState) []composerFooterNote {
 			},
 			text: func() string { return ccBccNote(v.draftWritesSupported()) },
 		},
+		{
+			key:     "mail-composer-recovery-note",
+			visible: func() bool { return !cs.bound && v.recovery.unkept() },
+			text:    func() string { return recoveryFailureNote },
+		},
 	}
 }
 

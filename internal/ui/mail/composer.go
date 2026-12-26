@@ -470,6 +470,7 @@ func (v *View) buildComposerPane(compact bool) {
 		if cs == nil {
 			return
 		}
+		v.watchComposerInput(cs)
 		ui.Column().Key("mail-composer").
 			Role(ui.RoleGroup).
 			Label("Composer").

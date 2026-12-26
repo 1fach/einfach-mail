@@ -26,8 +26,10 @@ func (v *View) canAttachFiles(cs *composerState) bool {
 }
 
 // sendAction is the account capability that sends this kind of message.
-func (cs *composerState) sendAction() domainaccount.MailAction {
-	switch cs.mode {
+func (cs *composerState) sendAction() domainaccount.MailAction { return sendActionOf(cs.mode) }
+
+func sendActionOf(mode composerMode) domainaccount.MailAction {
+	switch mode {
 	case composerReply:
 		return domainaccount.MailActionReply
 	case composerReplyAll:

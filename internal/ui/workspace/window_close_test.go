@@ -79,11 +79,11 @@ func requireWindowCloseDialogOpen(t *testing.T, tt *ui.Tester) {
 	if !ok {
 		t.Fatalf("missing %q alert dialog; texts=%q", windowCloseHeadingText, tt.Texts())
 	}
-	if dlg.Description != unsavedNoticeText {
-		t.Errorf("dialog description = %q, want %q", dlg.Description, unsavedNoticeText)
+	if dlg.Description != keptNoticeText {
+		t.Errorf("dialog description = %q, want %q", dlg.Description, keptNoticeText)
 	}
-	if !tt.HasText(unsavedNoticeText) {
-		t.Errorf("dialog missing unsaved notice %q; texts=%q", unsavedNoticeText, tt.Texts())
+	if !tt.HasText(keptNoticeText) {
+		t.Errorf("dialog missing the notice %q; texts=%q", keptNoticeText, tt.Texts())
 	}
 	if !tt.Focused("Cancel") {
 		t.Error("Cancel button does not have initial focus")
