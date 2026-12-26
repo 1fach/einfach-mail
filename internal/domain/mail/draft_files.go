@@ -1,6 +1,7 @@
 package mail
 
 import (
+	"cmp"
 	"errors"
 	"slices"
 )
@@ -106,9 +107,8 @@ func keptAttachments(files []Attachment, removals []AttachmentID) ([]Attachment,
 	return kept, nil
 }
 
-// fileKey identifies a file by what the user sees. Servers issue the IDs, and
-// an ID is no proof that a file the app uploaded landed, so a read is checked by
-// name and length.
+// fileKey identifies a server file by name and length. Both sides of a match
+// come from the server, so the lengths are the same kind of number.
 type fileKey struct {
 	name string
 	size int64
@@ -119,29 +119,71 @@ func attachmentKey(a Attachment) fileKey {
 	return fileKey{name: a.Name(), size: size}
 }
 
-func outgoingKey(a OutgoingAttachment) fileKey {
-	return fileKey{name: a.Name(), size: a.Size()}
+// subtractFiles returns the files of got that are not in drop, matching by
+// name and length, and false if a file of drop has no match in got.
+func subtractFiles(got, drop []Attachment) ([]Attachment, bool) {
+	pending := make(map[fileKey]int, len(drop))
+	for _, file := range drop {
+		pending[attachmentKey(file)]++
+	}
+	rest := make([]Attachment, 0, len(got))
+	for _, file := range got {
+		key := attachmentKey(file)
+		if pending[key] > 0 {
+			pending[key]--
+			continue
+		}
+		rest = append(rest, file)
+	}
+	for _, left := range pending {
+		if left > 0 {
+			return nil, false
+		}
+	}
+	return rest, true
 }
 
-// filesMatch reports whether got is exactly kept plus additions, as multisets of
-// name and length.
+// filesMatch reports whether got is kept plus additions. Kept files come from
+// the server, so they match by name and length. An uploaded file is read back
+// with the size the server keeps for it. Exchange and Graph report the MAPI
+// attachment size, the sum of all properties of the attachment, so it is the
+// uploaded length or more. A file matches an addition of the same name whose
+// length is no larger than the size reported, and a shorter file never does.
 func filesMatch(kept []Attachment, additions []OutgoingAttachment, got []Attachment) bool {
 	if len(got) != len(kept)+len(additions) {
 		return false
 	}
-	want := make(map[fileKey]int, len(got))
-	for _, file := range kept {
-		want[attachmentKey(file)]++
+	extra, ok := subtractFiles(got, kept)
+	if !ok {
+		return false
 	}
-	for _, file := range additions {
-		want[outgoingKey(file)]++
-	}
-	for _, file := range got {
-		key := attachmentKey(file)
-		if want[key] == 0 {
+	byName := make(map[string][]int64, len(extra))
+	for _, file := range extra {
+		size, known := file.Size().Get()
+		if !known || size <= 0 {
 			return false
 		}
-		want[key]--
+		byName[file.Name()] = append(byName[file.Name()], size)
+	}
+	wanted := make(map[string][]int64, len(additions))
+	for _, file := range additions {
+		wanted[file.Name()] = append(wanted[file.Name()], file.Size())
+	}
+	if len(byName) != len(wanted) {
+		return false
+	}
+	for name, sizes := range byName {
+		lengths := wanted[name]
+		if len(lengths) != len(sizes) {
+			return false
+		}
+		slices.Sort(sizes)
+		slices.Sort(lengths)
+		for i := range sizes {
+			if sizes[i] < lengths[i] {
+				return false
+			}
+		}
 	}
 	return true
 }
@@ -155,21 +197,55 @@ func FilesMatchAdditions(additions []OutgoingAttachment, files []Attachment) boo
 // LandedAdditions reports, for each addition, whether the files after a save
 // that stopped early hold a file that the files before it did not, so the
 // composer uploads only the rest on the next save. Each new file accounts for
-// at most one addition.
+// at most one addition. Files already there are taken off first by ID, name
+// and length, then by name and length alone for a server that renumbers its
+// IDs. Each new file then stands for the unmatched addition of its name with
+// the largest length that its size can hold.
 func LandedAdditions(before, after []Attachment, additions []OutgoingAttachment) []bool {
-	extra := make(map[fileKey]int, len(after))
-	for _, file := range after {
-		extra[attachmentKey(file)]++
+	type idKey struct {
+		id AttachmentID
+		fileKey
 	}
+	keyOf := func(a Attachment) idKey { return idKey{id: a.ID(), fileKey: attachmentKey(a)} }
+	known := make(map[idKey]int, len(before))
 	for _, file := range before {
-		extra[attachmentKey(file)]--
+		known[keyOf(file)]++
 	}
+	var unmatched []Attachment
+	for _, file := range after {
+		if key := keyOf(file); known[key] > 0 {
+			known[key]--
+			continue
+		}
+		unmatched = append(unmatched, file)
+	}
+	var older []Attachment
+	for _, file := range before {
+		if key := keyOf(file); known[key] > 0 {
+			known[key]--
+			older = append(older, file)
+		}
+	}
+	extra, _ := subtractFiles(unmatched, older)
+	slices.SortStableFunc(extra, func(a, b Attachment) int {
+		x, _ := a.Size().Get()
+		y, _ := b.Size().Get()
+		return cmp.Compare(x, y)
+	})
 	landed := make([]bool, len(additions))
-	for i, addition := range additions {
-		key := outgoingKey(addition)
-		if extra[key] > 0 {
-			extra[key]--
-			landed[i] = true
+	for _, file := range extra {
+		size, _ := file.Size().Get()
+		best := -1
+		for i, addition := range additions {
+			if landed[i] || addition.Name() != file.Name() || addition.Size() > size {
+				continue
+			}
+			if best < 0 || addition.Size() > additions[best].Size() {
+				best = i
+			}
+		}
+		if best >= 0 {
+			landed[best] = true
 		}
 	}
 	return landed

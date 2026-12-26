@@ -1749,8 +1749,13 @@ func (p *MailProvider) UpdateServerDraft(
 	return draft.WithAttachments(uploadedFiles(update.KeptFiles(), update.Additions()))
 }
 
+// AttachSizeOverhead is what the fake adds to the length of an uploaded file,
+// as Exchange and Graph report the MAPI attachment size, which counts every
+// property of the attachment object and not the content alone.
+const AttachSizeOverhead int64 = 384
+
 // uploadedFiles is the file list a server holds after it kept the files in kept
-// and stored the additions under new IDs.
+// and stored the additions under new IDs, each with the reported size.
 func uploadedFiles(kept []domainmail.Attachment, additions []domainmail.OutgoingAttachment) []domainmail.Attachment {
 	files := slices.Clone(kept)
 	for i, addition := range additions {
@@ -1759,7 +1764,7 @@ func uploadedFiles(kept []domainmail.Attachment, additions []domainmail.Outgoing
 			continue
 		}
 		file, err := domainmail.NewAttachment(
-			id, addition.Name(), addition.ContentType(), domainshared.Some(addition.Size()), domainmail.AttachmentKindFile, false,
+			id, addition.Name(), addition.ContentType(), domainshared.Some(addition.Size()+AttachSizeOverhead), domainmail.AttachmentKindFile, false,
 		)
 		if err == nil {
 			files = append(files, file)

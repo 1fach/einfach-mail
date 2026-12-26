@@ -3,6 +3,7 @@ package router_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 
 	appaccount "einfach-mail/internal/application/account"
@@ -274,6 +275,23 @@ func TestRouter_DraftFilesNeedSendAttachmentsAndValidFilesBeforeDispatch(t *test
 		}
 		if backend.MailProvider.Count("UpdateServerDraft") != 0 {
 			t.Fatal("an update reached the backend")
+		}
+	})
+	t.Run("an update that fills the file bounds reaches the backend", func(t *testing.T) {
+		t.Parallel()
+		r, backend := connect(t, save, attach)
+		kept := make([]domainmail.Attachment, 0, domainmail.MaxOutgoingAttachments-1)
+		for i := range domainmail.MaxOutgoingAttachments - 1 {
+			kept = append(kept, applicationtest.Must(domainmail.NewAttachment(
+				applicationtest.Must(domainmail.NewAttachmentID(fmt.Sprintf("k%d", i))), "k.txt", "text/plain", domainshared.Some(int64(1)), domainmail.AttachmentKindFile, false)))
+		}
+		full := applicationtest.Must(applicationtest.ServerDraft(accountID, applicationtest.MessageID("draft-2"), "v1", content).WithAttachments(kept))
+		update := applicationtest.Must(domainmail.NewDraftFilesUpdate(full, content, []domainmail.OutgoingAttachment{file}, nil))
+		if _, err := r.UpdateServerDraft(ctx, accountID, update); err != nil {
+			t.Fatalf("error = %v", err)
+		}
+		if backend.MailProvider.Count("UpdateServerDraft") != 1 {
+			t.Fatal("the update did not reach the backend")
 		}
 	})
 	t.Run("an update with the capability reaches the backend", func(t *testing.T) {

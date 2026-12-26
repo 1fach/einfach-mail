@@ -123,10 +123,16 @@ func TestDraftFilesUpdateNamesAdditionsAndRemovals(t *testing.T) {
 	if !update.ConfirmsFiles([]mail.Attachment{plainFile(t, "new-b", "b.txt", 4), plainFile(t, "new-c", "c.txt", 5)}) {
 		t.Error("files that match by name and length, under new IDs, were not confirmed")
 	}
+	if !update.ConfirmsFiles([]mail.Attachment{plainFile(t, "b", "b.txt", 4), plainFile(t, "new-c", "c.txt", 5+exchangeOverhead)}) {
+		t.Error("an upload read back with the Exchange attachment overhead was not confirmed")
+	}
 	for name, got := range map[string][]mail.Attachment{
 		"the removed file stayed": {plainFile(t, "a", "a.txt", 3), plainFile(t, "b", "b.txt", 4), plainFile(t, "c", "c.txt", 5)},
 		"the addition is missing": {plainFile(t, "b", "b.txt", 4)},
-		"the length differs":      {plainFile(t, "b", "b.txt", 4), plainFile(t, "c", "c.txt", 6)},
+		"the file is truncated":   {plainFile(t, "b", "b.txt", 4), plainFile(t, "c", "c.txt", 4)},
+		"a kept file changed":     {plainFile(t, "b", "b.txt", 5), plainFile(t, "c", "c.txt", 5)},
+		"the name differs":        {plainFile(t, "b", "b.txt", 4), plainFile(t, "c", "d.txt", 5)},
+		"an unknown length":       {plainFile(t, "b", "b.txt", 4), unsizedFile(t, "c", "c.txt")},
 		"an extra file":           {plainFile(t, "b", "b.txt", 4), plainFile(t, "c", "c.txt", 5), plainFile(t, "d", "d.txt", 1)},
 	} {
 		if update.ConfirmsFiles(got) {
@@ -180,9 +186,6 @@ func TestPendingDraftSavePhases(t *testing.T) {
 	if created.Phase() != mail.DraftSaveCreateUncertain || created.DraftID().IsSome() || created.HasFiles() {
 		t.Fatal("a new marker is an uncertain create with no draft and no files")
 	}
-	if _, err := created.Reconciled(); !errors.Is(err, mail.ErrDraftSavePhaseTransition) {
-		t.Errorf("reconciling a create that named no draft error = %v, want ErrDraftSavePhaseTransition", err)
-	}
 	step := created.WithFiles().ForDraft(draft, true)
 	if step.Phase() != mail.DraftSaveStepUncertain || !step.HasFiles() || step.DraftID() != shared.Some(draft) {
 		t.Fatalf("a stopped uncertain step = (%v, files %v)", step.Phase(), step.HasFiles())
@@ -190,9 +193,8 @@ func TestPendingDraftSavePhases(t *testing.T) {
 	if refused := created.ForDraft(draft, false); refused.Phase() != mail.DraftSaveIncomplete {
 		t.Errorf("a refused step phase = %v, want incomplete", refused.Phase())
 	}
-	incomplete, err := step.Reconciled()
-	if err != nil || incomplete.Phase() != mail.DraftSaveIncomplete {
-		t.Fatalf("Reconciled() = (%v, %v), want incomplete", incomplete.Phase(), err)
+	if incomplete := step.ForDraft(draft, false); incomplete.Phase() != mail.DraftSaveIncomplete || !incomplete.HasFiles() {
+		t.Fatalf("a read that shows the draft = (%v, files %v), want incomplete with files", incomplete.Phase(), incomplete.HasFiles())
 	}
 	for name, restore := range map[string]func() (mail.PendingDraftSave, error){
 		"create with a draft": func() (mail.PendingDraftSave, error) {
@@ -220,6 +222,111 @@ func TestPendingDraftSavePhases(t *testing.T) {
 	} {
 		if phase.String() != want {
 			t.Errorf("phase name = %q, want %q: it is the stored value", phase.String(), want)
+		}
+	}
+}
+
+// exchangeOverhead stands for what PidTagAttachSize adds to the bytes of a
+// file: the sizes of the other properties of the attachment object.
+const exchangeOverhead = 384
+
+func unsizedFile(t *testing.T, id, name string) mail.Attachment {
+	t.Helper()
+	file, err := mail.NewAttachment(mustAttachmentID(t, id), name, "text/plain", shared.None[int64](), mail.AttachmentKindFile, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return file
+}
+
+func TestFilesMatchAdditionsAcceptsTheServerSizeOfAnAttachment(t *testing.T) {
+	t.Parallel()
+	additions := []mail.OutgoingAttachment{outgoing(t, "a.txt", 5), outgoing(t, "b.txt", 9)}
+	for name, tc := range map[string]struct {
+		got  []mail.Attachment
+		want bool
+	}{
+		"the exact length":                 {[]mail.Attachment{plainFile(t, "1", "a.txt", 5), plainFile(t, "2", "b.txt", 9)}, true},
+		"the Exchange overhead":            {[]mail.Attachment{plainFile(t, "1", "a.txt", 5+exchangeOverhead), plainFile(t, "2", "b.txt", 9+exchangeOverhead)}, true},
+		"in another order":                 {[]mail.Attachment{plainFile(t, "2", "b.txt", 9+exchangeOverhead), plainFile(t, "1", "a.txt", 5+exchangeOverhead)}, true},
+		"one file truncated":               {[]mail.Attachment{plainFile(t, "1", "a.txt", 4), plainFile(t, "2", "b.txt", 9+exchangeOverhead)}, false},
+		"one file missing":                 {[]mail.Attachment{plainFile(t, "1", "a.txt", 5+exchangeOverhead)}, false},
+		"one file renamed":                 {[]mail.Attachment{plainFile(t, "1", "a.txt", 5+exchangeOverhead), plainFile(t, "2", "c.txt", 9+exchangeOverhead)}, false},
+		"an extra file":                    {[]mail.Attachment{plainFile(t, "1", "a.txt", 5), plainFile(t, "2", "b.txt", 9), plainFile(t, "3", "c.txt", 1)}, false},
+		"a name twice and another missing": {[]mail.Attachment{plainFile(t, "1", "a.txt", 5), plainFile(t, "2", "a.txt", 9)}, false},
+		"no files":                         {nil, false},
+	} {
+		if got := mail.FilesMatchAdditions(additions, tc.got); got != tc.want {
+			t.Errorf("%s: FilesMatchAdditions = %v, want %v", name, got, tc.want)
+		}
+	}
+	if !mail.FilesMatchAdditions(nil, nil) {
+		t.Error("no additions and no files must match")
+	}
+}
+
+func TestFilesMatchAdditionsPairsSameNamedFilesBySize(t *testing.T) {
+	t.Parallel()
+	additions := []mail.OutgoingAttachment{outgoing(t, "a.txt", 5), outgoing(t, "a.txt", 500)}
+	if !mail.FilesMatchAdditions(additions, []mail.Attachment{plainFile(t, "1", "a.txt", 500+exchangeOverhead), plainFile(t, "2", "a.txt", 5+exchangeOverhead)}) {
+		t.Error("two same-named files with the overhead were not confirmed")
+	}
+	// The larger file cannot be the smaller upload's read-back.
+	if mail.FilesMatchAdditions(additions, []mail.Attachment{plainFile(t, "1", "a.txt", 5+exchangeOverhead), plainFile(t, "2", "a.txt", 50)}) {
+		t.Error("a truncated larger file was confirmed because the smaller one was big enough")
+	}
+}
+
+func TestSameFilesComparesServerSizesExactly(t *testing.T) {
+	t.Parallel()
+	a := []mail.Attachment{plainFile(t, "1", "a.txt", 5+exchangeOverhead)}
+	if !mail.SameFiles(a, []mail.Attachment{plainFile(t, "9", "a.txt", 5+exchangeOverhead)}) {
+		t.Error("the same server file under another ID was not the same")
+	}
+	if mail.SameFiles(a, []mail.Attachment{plainFile(t, "1", "a.txt", 6+exchangeOverhead)}) {
+		t.Error("two server files of different sizes were the same")
+	}
+}
+
+func TestConfirmsFilesNeedsEveryRemovalGone(t *testing.T) {
+	t.Parallel()
+	source := draftWithFiles(t, plainFile(t, "old", "report.txt", 5+exchangeOverhead))
+	update, err := mail.NewDraftFilesUpdate(source, source.Content(), []mail.OutgoingAttachment{outgoing(t, "report.txt", 7)}, []mail.AttachmentID{mustAttachmentID(t, "old")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !update.ConfirmsFiles([]mail.Attachment{plainFile(t, "new", "report.txt", 7+exchangeOverhead)}) {
+		t.Error("a replaced file was not confirmed")
+	}
+	// The delete failed and the upload failed too: the old file of the same name remains.
+	if update.ConfirmsFiles([]mail.Attachment{plainFile(t, "old", "report.txt", 7+exchangeOverhead)}) {
+		t.Error("the file that should have been removed was taken for its replacement")
+	}
+	if update.ConfirmsFiles([]mail.Attachment{plainFile(t, "old", "report.txt", 5+exchangeOverhead), plainFile(t, "new", "report.txt", 7+exchangeOverhead)}) {
+		t.Error("the removed file stayed, yet the update was confirmed")
+	}
+}
+
+func TestLandedAdditionsReadsTheServerSize(t *testing.T) {
+	t.Parallel()
+	before := []mail.Attachment{plainFile(t, "k", "keep.txt", 3+exchangeOverhead)}
+	small, large := outgoing(t, "a.txt", 5), outgoing(t, "a.txt", 500)
+	additions := []mail.OutgoingAttachment{small, large, outgoing(t, "b.txt", 6)}
+	keep := plainFile(t, "k", "keep.txt", 3+exchangeOverhead)
+	for name, tc := range map[string]struct {
+		after []mail.Attachment
+		want  []bool
+	}{
+		"nothing landed":        {[]mail.Attachment{keep}, []bool{false, false, false}},
+		"every file landed":     {[]mail.Attachment{keep, plainFile(t, "1", "a.txt", 5+exchangeOverhead), plainFile(t, "2", "a.txt", 500+exchangeOverhead), plainFile(t, "3", "b.txt", 6+exchangeOverhead)}, []bool{true, true, true}},
+		"only the larger":       {[]mail.Attachment{keep, plainFile(t, "2", "a.txt", 500+exchangeOverhead)}, []bool{false, true, false}},
+		"only the smaller":      {[]mail.Attachment{keep, plainFile(t, "1", "a.txt", 5+exchangeOverhead)}, []bool{true, false, false}},
+		"a truncated large one": {[]mail.Attachment{keep, plainFile(t, "2", "a.txt", 50)}, []bool{true, false, false}},
+		"too short for any":     {[]mail.Attachment{keep, plainFile(t, "2", "a.txt", 3)}, []bool{false, false, false}},
+		"IDs renumbered":        {[]mail.Attachment{plainFile(t, "other", "keep.txt", 3+exchangeOverhead), plainFile(t, "x", "b.txt", 6+exchangeOverhead)}, []bool{false, false, true}},
+	} {
+		if got := mail.LandedAdditions(before, tc.after, additions); !slices.Equal(got, tc.want) {
+			t.Errorf("%s: landed = %v, want %v", name, got, tc.want)
 		}
 	}
 }

@@ -91,10 +91,7 @@ func TestPendingDraftSaveAdvancesThroughItsPhasesAndSurvivesReopen(t *testing.T)
 		t.Error("an advance changed the operation of the marker")
 	}
 
-	incomplete, err := step.Reconciled()
-	if err != nil {
-		t.Fatal(err)
-	}
+	incomplete := step.ForDraft(draftID, false)
 	if err := env.cache.AdvancePendingDraftSave(ctx, incomplete); err != nil {
 		t.Fatalf("advance to incomplete failed: %v", err)
 	}

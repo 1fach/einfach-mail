@@ -2,6 +2,7 @@ package mail
 
 import (
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -211,7 +212,7 @@ func TestStoppedSaveMarkerBlocksSendUntilTheDraftIsAccepted(t *testing.T) {
 		WithAttachments([]domainmail.Attachment{serverFile(t, "k1", "kept.txt", 10)}))
 	h.provider.LoadDraftFn = func(domainshared.MessageID) (domainmail.VersionedServerDraft, error) { return draft, nil }
 	marker := domainmail.NewPendingDraftEdit(h.accountID, domainmail.NewDraftOperationID(), id, domainshared.None[string](), h.now).WithFiles()
-	incomplete := applicationtest.Must(marker.Reconciled())
+	incomplete := marker.ForDraft(id, false)
 	h.cache.SeedPendingDraftSave(incomplete)
 	h.view.commit(h.view.closeComposer)
 	h.view.commit(func() { h.view.openBoundComposer(loadedDraft{draft: draft}) })
@@ -227,5 +228,96 @@ func TestStoppedSaveMarkerBlocksSendUntilTheDraftIsAccepted(t *testing.T) {
 	}
 	if cs.status == composerDraftOutcomeUnknown {
 		t.Fatal("the composer is stuck on an unknown outcome")
+	}
+}
+
+func TestRebindDraftKeepsPickedFilesThatDidNotLandWithTheReportedSize(t *testing.T) {
+	t.Parallel()
+	const overhead = applicationtest.AttachSizeOverhead
+	small := applicationtest.Must(domainmail.NewOutgoingAttachment("a.txt", "text/plain", make([]byte, 5)))
+	large := applicationtest.Must(domainmail.NewOutgoingAttachment("a.txt", "text/plain", make([]byte, 500)))
+	picks := []SelectedLocalFile{
+		{Path: "/tmp/one/a.txt", Name: "a.txt", Size: 5},
+		{Path: "/tmp/two/a.txt", Name: "a.txt", Size: 500},
+	}
+	id := applicationtest.MessageID("server-draft")
+	server := func(files ...domainmail.Attachment) domainmail.VersionedServerDraft {
+		return applicationtest.Must(applicationtest.ServerDraft(applicationtest.AccountID("mail-ui"), id, "v2",
+			draftContent(t, []string{"bob@example.test"}, "Plan", "Body")).WithAttachments(files))
+	}
+	for name, tc := range map[string]struct {
+		landed []domainmail.Attachment
+		left   []string
+	}{
+		"only the larger landed":  {[]domainmail.Attachment{serverFile(t, "u2", "a.txt", 500+overhead)}, []string{"/tmp/one/a.txt"}},
+		"only the smaller landed": {[]domainmail.Attachment{serverFile(t, "u1", "a.txt", 5+overhead)}, []string{"/tmp/two/a.txt"}},
+		"both landed":             {[]domainmail.Attachment{serverFile(t, "u1", "a.txt", 5+overhead), serverFile(t, "u2", "a.txt", 500+overhead)}, nil},
+		"neither landed":          {nil, []string{"/tmp/one/a.txt", "/tmp/two/a.txt"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			cs := newComposerState(composerNewMessage, 1)
+			cs.attachments = slices.Clone(picks)
+			cs.fileAttempt = &draftFileAttempt{
+				before:    nil,
+				additions: []domainmail.OutgoingAttachment{small, large},
+				paths:     []string{picks[0].Path, picks[1].Path},
+			}
+			cs.rebindDraft(server(tc.landed...))
+			var left []string
+			for _, f := range cs.attachments {
+				left = append(left, f.Path)
+			}
+			if !slices.Equal(left, tc.left) {
+				t.Fatalf("picked files left = %v, want %v", left, tc.left)
+			}
+		})
+	}
+}
+
+// savedDraftWithFile reopens a saved draft that holds one file in the composer.
+func savedDraftWithFile(t *testing.T, h *mailTestHarness, tt *ui.Tester) (*composerState, domainmail.VersionedServerDraft) {
+	t.Helper()
+	draft := applicationtest.Must(applicationtest.ServerDraft(h.accountID, applicationtest.MessageID("server-draft"), "v1",
+		draftContent(t, []string{"bob@example.test"}, "Plan", "Synthetic body")).
+		WithAttachments([]domainmail.Attachment{serverFile(t, "old", "report.txt", 10+applicationtest.AttachSizeOverhead)}))
+	h.provider.LoadDraftFn = func(domainshared.MessageID) (domainmail.VersionedServerDraft, error) { return draft, nil }
+	h.view.commit(h.view.closeComposer)
+	h.view.commit(func() { h.view.openBoundComposer(loadedDraft{draft: draft}) })
+	tt.Frame()
+	return h.view.composer, draft
+}
+
+func TestSendingAReopenedDraftTakesTheRemovedFileOffFirst(t *testing.T) {
+	for name, edit := range map[string]func(cs *composerState){
+		"only the removal":            func(*composerState) {},
+		"the removal and a body edit": func(cs *composerState) { cs.setBodyText("Synthetic body, edited") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			ui.TakeTurn(t)
+			h, tt, _ := draftAttachmentHarness(t)
+			var sent domainmail.VersionedServerDraft
+			h.provider.SendSavedDraftFn = func(draft domainmail.VersionedServerDraft) error {
+				sent = draft
+				return nil
+			}
+			cs, _ := savedDraftWithFile(t, h, tt)
+			h.view.commit(func() {
+				cs.removeDraftFile(cs.keptFiles()[0].ID())
+				edit(cs)
+			})
+			tt.Frame()
+
+			h.view.commit(h.view.submitComposer)
+			waitMailUntil(t, tt, func() bool { return countCalls(h, "SendSavedDraft") == 1 }, "draft sent")
+			updates := h.provider.DraftUpdates()
+			if len(updates) != 1 || len(updates[0].Removals()) != 1 || updates[0].Removals()[0].Value() != "old" {
+				t.Fatalf("updates = %d, want one that removes the file", len(updates))
+			}
+			if files := sent.Attachments(); len(files) != 0 {
+				t.Fatalf("the sent draft still holds %v, want the removed file gone", fileNames(files))
+			}
+		})
 	}
 }

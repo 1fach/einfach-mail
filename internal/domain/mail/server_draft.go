@@ -290,10 +290,15 @@ func (u DraftUpdate) KeptFiles() []Attachment {
 }
 
 // ConfirmsFiles reports whether got is the draft's files after the update: the
-// source's files without the removals, plus the additions.
+// source's files without the removals, plus the additions. A file the update
+// removed must be gone, so a delete that failed behind an upload of the same
+// name is not taken for the replacement.
 func (u DraftUpdate) ConfirmsFiles(got []Attachment) bool {
 	kept, err := keptAttachments(u.source.attachments, u.removals)
-	return err == nil && filesMatch(kept, u.additions, got)
+	if err != nil || !filesMatch(kept, u.additions, got) {
+		return false
+	}
+	return !slices.ContainsFunc(got, func(file Attachment) bool { return slices.Contains(u.removals, file.ID()) })
 }
 
 func (DraftUpdate) String() string { return "DraftUpdate(" + shared.Redacted + ")" }
@@ -417,17 +422,6 @@ func (p PendingDraftSave) ForDraft(draftID shared.MessageID, uncertain bool) Pen
 		p.phase = DraftSaveStepUncertain
 	}
 	return p
-}
-
-// Reconciled records that a read showed the draft as the server holds it, so no
-// write is uncertain any more. It returns ErrDraftSavePhaseTransition while the
-// draft is not known.
-func (p PendingDraftSave) Reconciled() (PendingDraftSave, error) {
-	if p.phase == DraftSaveCreateUncertain {
-		return PendingDraftSave{}, ErrDraftSavePhaseTransition
-	}
-	p.phase = DraftSaveIncomplete
-	return p, nil
 }
 
 func (p PendingDraftSave) AccountID() shared.AccountID { return p.accountID }

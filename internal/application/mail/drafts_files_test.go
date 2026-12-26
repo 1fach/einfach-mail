@@ -242,8 +242,8 @@ func TestIncompleteDraftSaveIsFinishedByAnUpdateOrByAcceptingTheServerDraft(t *t
 		f := newDraftFixture(t)
 		content := f.content(t, "ada@example.test", "s", "b")
 		server := f.savedWith(t, content, serverFileOf(t, "u1", "a.txt", 5))
-		pending := applicationtest.Must(domainmail.NewPendingDraftEdit(f.account, domainmail.NewDraftOperationID(), server.MessageID(),
-			domainshared.None[string](), draftTime).WithFiles().Reconciled())
+		pending := domainmail.NewPendingDraftEdit(f.account, domainmail.NewDraftOperationID(), server.MessageID(),
+			domainshared.None[string](), draftTime).WithFiles().ForDraft(server.MessageID(), false)
 		f.cache.SeedPendingDraftSave(pending)
 		f.provider.LoadDraftFn = func(domainshared.MessageID) (domainmail.VersionedServerDraft, error) { return server, nil }
 		return f, server, content
@@ -295,4 +295,138 @@ func TestIncompleteDraftSaveIsFinishedByAnUpdateOrByAcceptingTheServerDraft(t *t
 			t.Error("a discarded draft kept its marker")
 		}
 	})
+}
+
+func TestSaveNewDraftConfirmsTheSizeTheServerReports(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	content := func(f *draftFixture) domainmail.DraftContent { return f.content(t, "ada@example.test", "s", "b") }
+	files := []domainmail.OutgoingAttachment{outgoingFile(t, "a.txt", "12345"), outgoingFile(t, "b.txt", "123456789")}
+	createdWith := func(f *draftFixture, served ...domainmail.Attachment) {
+		f.provider.CreateServerDraftFn = func(domainmail.DraftOperationID, domainmail.DraftContent) (domainmail.VersionedServerDraft, error) {
+			return f.savedWith(t, content(f), served...), nil
+		}
+	}
+	t.Run("sizes with the Exchange overhead are the files that were uploaded", func(t *testing.T) {
+		t.Parallel()
+		f := newDraftFixture(t)
+		createdWith(f, serverFileOf(t, "1", "a.txt", 5+applicationtest.AttachSizeOverhead), serverFileOf(t, "2", "b.txt", 9+applicationtest.AttachSizeOverhead))
+		outcome, err := f.workflow.SaveNewDraft(ctx, content(f), files, draftTime)
+		if err != nil || outcome.MarkerErr != nil {
+			t.Fatalf("SaveNewDraft() = %+v, %v", outcome, err)
+		}
+		if _, still := f.cache.PendingDraft(); still {
+			t.Error("a confirmed save left its marker")
+		}
+	})
+	for name, served := range map[string][]domainmail.Attachment{
+		"a file is missing":       {serverFileOf(t, "1", "a.txt", 5+applicationtest.AttachSizeOverhead)},
+		"a file is truncated":     {serverFileOf(t, "1", "a.txt", 5+applicationtest.AttachSizeOverhead), serverFileOf(t, "2", "b.txt", 8)},
+		"a file has another name": {serverFileOf(t, "1", "a.txt", 5+applicationtest.AttachSizeOverhead), serverFileOf(t, "2", "c.txt", 9+applicationtest.AttachSizeOverhead)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newDraftFixture(t)
+			createdWith(f, served...)
+			_, err := f.workflow.SaveNewDraft(ctx, content(f), files, draftTime)
+			var partial *appmail.PartialDraftSaveError
+			if !errors.As(err, &partial) || !partial.Uncertain || partial.DraftID != f.saved(t, content(f)).MessageID() {
+				t.Fatalf("error = %v, want an uncertain partial save of the created draft", err)
+			}
+			pending, found := f.cache.PendingDraft()
+			if !found || pending.Phase() != domainmail.DraftSaveStepUncertain || pending.DraftID() != domainshared.Some(f.saved(t, content(f)).MessageID()) {
+				t.Fatalf("marker = (%v, found %v), want the step uncertain on the created draft", pending.Phase(), found)
+			}
+			if _, err := f.workflow.SendSavedDraft(ctx, f.saved(t, content(f)), draftTime); err == nil || f.count("SendSavedDraft") != 0 {
+				t.Fatalf("a send of the unconfirmed draft error = %v, sends = %d, want a refusal", err, f.count("SendSavedDraft"))
+			}
+		})
+	}
+}
+
+func TestRecoveredCreateWithFilesStaysIncompleteAndIsNeverSent(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	f := newDraftFixture(t)
+	content := f.content(t, "ada@example.test", "s", "b")
+	found := f.savedWith(t, content, serverFileOf(t, "u1", "a.txt", 5+applicationtest.AttachSizeOverhead))
+	f.provider.RecoverDraftFn = func(domainmail.DraftOperationID) (domainmail.VersionedServerDraft, error) { return found, nil }
+	pending := domainmail.NewPendingDraftSave(f.account, domainmail.NewDraftOperationID(), domainshared.None[string](), draftTime).WithFiles()
+	f.cache.SeedPendingDraftSave(pending)
+
+	recovery, err := f.restarted().RecoverPendingDraftSave(ctx, pending.OperationID())
+	if err != nil || recovery.Kind != appmail.DraftRecoveryFound || !recovery.StillPending {
+		t.Fatalf("RecoverPendingDraftSave() = %+v, %v, want the draft found and still pending", recovery, err)
+	}
+	after, still := f.cache.PendingDraft()
+	if !still || after.Phase() != domainmail.DraftSaveIncomplete || after.DraftID() != domainshared.Some(found.MessageID()) || !after.HasFiles() {
+		t.Fatalf("marker after recovery = (%v, draft %v, found %v), want incomplete on the recovered draft", after.Phase(), after.DraftID(), still)
+	}
+	if _, err := f.restarted().SendSavedDraft(ctx, found, draftTime); err == nil || f.count("SendSavedDraft") != 0 {
+		t.Fatalf("a send of the recovered draft error = %v, sends = %d, want a refusal", err, f.count("SendSavedDraft"))
+	}
+}
+
+func TestRecoveredCreateWithoutFilesClearsItsMarker(t *testing.T) {
+	t.Parallel()
+	f := newDraftFixture(t)
+	found := f.saved(t, f.content(t, "ada@example.test", "s", "b"))
+	f.provider.RecoverDraftFn = func(domainmail.DraftOperationID) (domainmail.VersionedServerDraft, error) { return found, nil }
+	pending := domainmail.NewPendingDraftSave(f.account, domainmail.NewDraftOperationID(), domainshared.None[string](), draftTime)
+	f.cache.SeedPendingDraftSave(pending)
+	recovery, err := f.restarted().RecoverPendingDraftSave(context.Background(), pending.OperationID())
+	if err != nil || recovery.Kind != appmail.DraftRecoveryFound || recovery.StillPending {
+		t.Fatalf("RecoverPendingDraftSave() = %+v, %v, want the draft found and the save settled", recovery, err)
+	}
+	if _, still := f.cache.PendingDraft(); still {
+		t.Error("a save without files kept its marker although the draft was found")
+	}
+}
+
+func TestUpdateServerDraftConfirmsFilesBySizeAndNeedsRemovalsGone(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	setup := func(t *testing.T) (*draftFixture, domainmail.DraftUpdate, domainmail.DraftContent, domainmail.VersionedServerDraft) {
+		f := newDraftFixture(t)
+		content := f.content(t, "ada@example.test", "s", "b")
+		source := f.savedWith(t, content, serverFileOf(t, "old", "report.txt", 5+applicationtest.AttachSizeOverhead))
+		update := applicationtest.Must(domainmail.NewDraftFilesUpdate(source, content,
+			[]domainmail.OutgoingAttachment{outgoingFile(t, "report.txt", "1234567")}, []domainmail.AttachmentID{source.Attachments()[0].ID()}))
+		return f, update, content, source
+	}
+	t.Run("a replaced file read back with the overhead is confirmed", func(t *testing.T) {
+		t.Parallel()
+		f, update, _, _ := setup(t)
+		outcome, err := f.workflow.UpdateServerDraft(ctx, update)
+		if err != nil || outcome.CacheErr != nil {
+			t.Fatalf("UpdateServerDraft() = %+v, %v", outcome, err)
+		}
+		if _, still := f.cache.PendingDraft(); still {
+			t.Error("a confirmed update left its marker")
+		}
+	})
+	for name, served := range map[string]func(source domainmail.VersionedServerDraft) []domainmail.Attachment{
+		"the delete and the upload both failed": func(source domainmail.VersionedServerDraft) []domainmail.Attachment {
+			return []domainmail.Attachment{serverFileOf(t, "old", "report.txt", 7+applicationtest.AttachSizeOverhead)}
+		},
+		"the upload is truncated": func(domainmail.VersionedServerDraft) []domainmail.Attachment {
+			return []domainmail.Attachment{serverFileOf(t, "new", "report.txt", 3)}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f, update, content, source := setup(t)
+			f.provider.UpdateServerDraftFn = func(domainmail.DraftUpdate) (domainmail.VersionedServerDraft, error) {
+				return f.savedWith(t, content, served(source)...), nil
+			}
+			_, err := f.workflow.UpdateServerDraft(ctx, update)
+			var partial *appmail.PartialDraftSaveError
+			if !errors.As(err, &partial) {
+				t.Fatalf("error = %v, want a partial save", err)
+			}
+			if pending, found := f.cache.PendingDraft(); !found || pending.Phase() != domainmail.DraftSaveStepUncertain {
+				t.Fatalf("marker = (%v, %v), want the step uncertain", pending.Phase(), found)
+			}
+		})
+	}
 }
