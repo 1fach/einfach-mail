@@ -204,6 +204,34 @@ func (h *harness) clickButton(name string) {
 	h.tt.Frame()
 }
 
+// clickEditorButton clicks the button named name inside the open event editor,
+// not the one of the same name in the Calendar behind its scrim.
+func (h *harness) clickEditorButton(name string) {
+	h.t.Helper()
+	panel := h.editorBounds()
+	for _, info := range h.tt.AccessAll() {
+		if info.Role != ui.RoleButton || info.Name != name {
+			continue
+		}
+		b := info.Bounds
+		if b.W > 0 && b.X >= panel.X && b.Y >= panel.Y && b.X+b.W <= panel.X+panel.W && b.Y+b.H <= panel.Y+panel.H {
+			h.tt.ClickAt(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
+			h.tt.Frame()
+			return
+		}
+	}
+	h.t.Fatalf("the event editor has no button %q", name)
+}
+
+// editorBounds is the box of the open event editor.
+func (h *harness) editorBounds() ui.Rect {
+	h.t.Helper()
+	if h.cal.composer == nil {
+		h.t.Fatalf("no event editor is open; texts=%q", h.tt.Texts())
+	}
+	return h.mustHave(ui.RoleDialog, h.cal.composerLabel(h.cal.composer)).Bounds
+}
+
 func (h *harness) mustHave(role ui.AccessRole, name string) ui.AccessInfo {
 	h.t.Helper()
 	info, ok := h.tt.AccessByRole(role, name)

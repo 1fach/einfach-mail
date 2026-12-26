@@ -65,7 +65,7 @@ func newHeldFixture(t *testing.T) *heldFixture {
 	closeSettingsToMail(t, f.tt)
 	waitWorkspaceUntil(t, f.tt, func() bool { return w.activePane != nil }, "Mail pane open")
 	w.NavigateTo(DestinationCalendar)
-	waitWorkspaceUntil(t, f.tt, func() bool { return w.Destination() == DestinationCalendar && w.kept != nil }, "Mail kept under Calendar")
+	waitWorkspaceUntil(t, f.tt, func() bool { return w.Destination() == DestinationCalendar && len(w.kept) > 0 }, "Mail kept under Calendar")
 	return f
 }
 
@@ -87,8 +87,8 @@ func TestSigningOutWithHiddenMailRemovesTheCacheWithNoHandleLeft(t *testing.T) {
 	if err := f.w.Account().CacheRemovalError(); err != nil {
 		t.Fatalf("the removal failed: %v", err)
 	}
-	if !f.pane().closed.Load() || f.w.kept != nil || f.w.Session() != nil {
-		t.Errorf("a pane or the session outlived the sign-out: closed %v, kept %v", f.pane().closed.Load(), f.w.kept != nil)
+	if !f.pane().closed.Load() || len(f.w.kept) > 0 || f.w.Session() != nil {
+		t.Errorf("a pane or the session outlived the sign-out: closed %v, kept %v", f.pane().closed.Load(), len(f.w.kept) > 0)
 	}
 }
 
@@ -107,7 +107,7 @@ func TestEveryPathThatEndsASessionClosesTheHiddenPaneFirst(t *testing.T) {
 			pane := f.pane()
 			run(f)
 			waitWorkspaceUntil(t, f.tt, func() bool { return pane.closed.Load() }, "the hidden pane to close")
-			if f.w.kept != nil && f.w.kept.pane == HideablePane(pane) {
+			if len(f.w.kept) > 0 && f.w.kept[DestinationMail].pane == HideablePane(pane) {
 				t.Error("the closed pane is still kept")
 			}
 		})
@@ -123,8 +123,8 @@ func TestReturningToHiddenMailShowsTheKeptPaneAndHandsItTheAddress(t *testing.T)
 	if len(f.panes) != 1 || f.w.activePane != FeaturePane(pane) || pane.shows != 1 || pane.composeTo != "zed@example.test" {
 		t.Errorf("panes %d, shows %d, address %q", len(f.panes), pane.shows, pane.composeTo)
 	}
-	if f.w.kept != nil || f.w.pageDest != DestinationMail {
-		t.Errorf("kept %v, page %v", f.w.kept != nil, f.w.pageDest)
+	if len(f.w.kept) > 0 || f.w.pageDest != DestinationMail {
+		t.Errorf("kept %v, page %v", len(f.w.kept) > 0, f.w.pageDest)
 	}
 }
 
@@ -135,7 +135,7 @@ func TestAHiddenPaneMadeForAnotherAccountStateIsBuiltAgainUnlessItHoldsAMessage(
 			pane := f.pane()
 			pane.setUnsaved(unsaved)
 			// The same account, with new permissions, as after a review.
-			original := f.w.kept.account
+			original := f.w.kept[DestinationMail].account
 			changed := original
 			changed.ProviderKind = appaccount.ProviderExchangeEws
 			f.w.Account().SetConnectedAccountForPreview(changed)
@@ -154,7 +154,7 @@ func TestAHiddenPaneMadeForAnotherAccountStateIsBuiltAgainUnlessItHoldsAMessage(
 				}
 				pane.setUnsaved(false)
 				f.w.NavigateTo(DestinationCalendar)
-				waitWorkspaceUntil(t, f.tt, func() bool { return f.w.Destination() == DestinationCalendar && f.w.kept != nil }, "Mail kept")
+				waitWorkspaceUntil(t, f.tt, func() bool { return f.w.Destination() == DestinationCalendar && len(f.w.kept) > 0 }, "Mail kept")
 				f.w.NavigateTo(DestinationMail)
 				waitWorkspaceUntil(t, f.tt, func() bool { return f.w.Destination() == DestinationMail && f.w.activePane != nil }, "Mail")
 				if !pane.closed.Load() || len(f.panes) != 2 {

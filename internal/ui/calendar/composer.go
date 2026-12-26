@@ -138,6 +138,8 @@ type composer struct {
 	confirmOnLoad bool
 
 	inputs *composerInputs
+	// baseline is what the editor opened with. See holdsUnsavedInput.
+	baseline editorValues
 }
 
 // newCreateComposer opens a draft, or the saved creation, which is only checked
@@ -166,6 +168,7 @@ func newCreateComposer(
 			c.phase = phaseRejectedPending
 		}
 	}
+	c.markBaseline()
 	return c
 }
 
@@ -419,6 +422,7 @@ func (c *composer) loadEvent(versioned domaincalendar.VersionedEvent, zone *time
 	c.attendees.load(versioned.Occurrence().Attendees())
 	c.phase, c.err = phaseEditing, nil
 	c.confirmDelete = c.confirmOnLoad
+	c.markBaseline()
 }
 
 // wallTime counts wall-clock minutes, so it holds on a day a clock change moves

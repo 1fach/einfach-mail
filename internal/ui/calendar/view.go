@@ -241,8 +241,9 @@ func (v *View) BuildContent(mode func() components.NavigationMode) {
 			})
 		})
 		ui.Show(beside, func() { v.buildEventDetails(agenda) })
+		v.buildComposerPanel(mode)
 	})
-	v.buildComposer()
+	v.buildQuestions()
 	v.buildResponder()
 }
 

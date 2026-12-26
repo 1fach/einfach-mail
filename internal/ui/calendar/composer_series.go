@@ -71,6 +71,7 @@ func (c *composer) loadSeriesMaster(versioned domaincalendar.VersionedSeriesMast
 	c.attendees.load(master.Attendees())
 	c.phase, c.err = phaseEditing, nil
 	c.confirmDelete = c.confirmOnLoad
+	c.markBaseline()
 }
 
 // buildSeriesUpdate keeps the series' own schedule and repeat when the person

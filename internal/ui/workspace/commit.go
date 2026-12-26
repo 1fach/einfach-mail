@@ -12,16 +12,14 @@ func (w *Workspace) commit(change func()) {
 }
 
 // follow reruns the calling binding at each change of the workspace, the
-// account, the mounted pane or the one kept hidden.
+// account, the mounted pane or the ones kept hidden.
 func (w *Workspace) follow() {
 	w.rev.Follow()
 	w.accountView.Follow()
 	if w.activePane != nil {
 		w.activePane.Follow()
 	}
-	if w.kept != nil {
-		w.kept.pane.Follow()
-	}
+	w.eachKept(func(_ Destination, kept *keptPane) { kept.pane.Follow() })
 }
 
 func live[T any](w *Workspace, read func() T) func() T {
