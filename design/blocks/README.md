@@ -75,7 +75,7 @@ shadow, a 1 px hairline on the edge they share with the next pane.
   own `confirmOverlay`, with `removeConfirmOverlay` for Sign out, Remove
   saved sign-in and closing the window over an unsaved message.
 - `update-window.elyx` contains `updateWindow`, the 520×440 standalone
-  window with Hybrid title bar, a scrollable plain-text release notes inset,
+  window with Hybrid title bar, a scrollable Markdown release notes inset,
   an inline notice slot and footer actions. It also exports `progressBar`
   for download progress and `updatesGroup` for the installed version,
   manual checks and automatic-check preference in Settings.

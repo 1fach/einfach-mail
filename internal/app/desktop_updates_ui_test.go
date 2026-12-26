@@ -192,8 +192,8 @@ func TestUpdatesDownloadCancelAndExplicitRestart(t *testing.T) {
 	if !window.HasText("Einfach Mail 2.0.0 is available") {
 		t.Fatalf("missing release heading: %v", window.Texts())
 	}
-	if _, found := window.AccessByRole(ui.RoleLink, "Read more"); found || strings.Contains(strings.Join(window.Texts(), " "), "image.png") {
-		t.Fatal("release notes produced a link or image")
+	if !window.HasText("Read more") || strings.Contains(strings.Join(window.Texts(), " "), "image.png") {
+		t.Fatalf("release notes lost their link text or showed an image: %v", window.Texts())
 	}
 	clickWhenReady(t, window, "Install update")
 	pumpUpdateWindows(t, settings, window, func() bool { return window.HasText("1.0 MB of 2.0 MB") }, "download progress")

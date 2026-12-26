@@ -73,7 +73,7 @@ export updateWindow = frame {
   }
 
   releaseNotes = frame : dialogs.insetGroup {
-    doc: "Render untrusted release notes as plain text only, with no HTML or remote images. Append “Release notes were shortened.” when ReleaseNotes.Truncated() is true.",
+    doc: "Render untrusted release notes as Markdown with no HTML or remote images. Only https links open, in the browser. Append “Release notes were shortened.” when ReleaseNotes.Truncated() is true.",
     left: metrics.lengths.space-6,
     top: 128px,
     right: metrics.lengths.space-6,
@@ -89,7 +89,10 @@ export updateWindow = frame {
     layout.stack.item-gap: metrics.lengths.space-2,
     overrides: [
       insert(notesTitle, after = .nil),
-      insert(notesText, after = notesTitle)
+      insert(mailHeading, after = notesTitle),
+      insert(mailList, after = mailHeading),
+      insert(calendarHeading, after = mailList),
+      insert(calendarList, after = calendarHeading)
     ],
 
     notesTitle = text {
@@ -99,10 +102,34 @@ export updateWindow = frame {
       font-style: "SemiBold"
     }
 
-    notesText = text {
+    mailHeading = text {
       width: 100%,
       fill: palette.colors.text-primary,
-      contents: "Mail\n• Keep your place when switching folders.\n• Open message attachments from the keyboard.\n\nCalendar\n• Keep event details open when changing weeks.",
+      contents: "Mail",
+      font-size: typo.typeScale.body,
+      font-style: "SemiBold"
+    }
+
+    mailList = text {
+      width: 100%,
+      fill: palette.colors.text-primary,
+      contents: "• Keep your place when switching folders.\n• Open message attachments from the keyboard.",
+      font-size: typo.typeScale.body,
+      line-height: typo.typeScale.line-body
+    }
+
+    calendarHeading = text {
+      width: 100%,
+      fill: palette.colors.text-primary,
+      contents: "Calendar",
+      font-size: typo.typeScale.body,
+      font-style: "SemiBold"
+    }
+
+    calendarList = text {
+      width: 100%,
+      fill: palette.colors.text-primary,
+      contents: "• Keep event details open when changing weeks.",
       font-size: typo.typeScale.body,
       line-height: typo.typeScale.line-body
     }

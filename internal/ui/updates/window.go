@@ -2,9 +2,11 @@ package updates
 
 import (
 	"fmt"
+	"net/url"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/markdown"
 
 	domainupdates "einfach-mail/internal/domain/updates"
 	"einfach-mail/internal/ui/components"
@@ -68,31 +70,106 @@ func (c *Controller) windowSubtitle() string {
 	return current
 }
 
+// showRelease makes release the one the window shows. Its notes are read again
+// only when their text changed.
+func (c *Controller) showRelease(release domainupdates.AvailableUpdate) {
+	if text := release.Notes().Text(); text != c.notes.text {
+		c.notes = newNoteDisplay(text)
+	}
+	c.noteRelease = release
+}
+
 func (c *Controller) buildNotes() {
 	p := theme.Of()
+	opts := notesMarkdownOptions(ui.Current())
 	ui.ScrollView().Key("update-release-notes").Label("Release notes").
 		Style(s.Grow(1), s.MinHeight(theme.Length(68)), s.Background(p.Content), s.Radius(theme.RadiusCard),
 			s.BorderWidth(1), s.BorderColor(p.Divider)).
 		Children(func() {
 			ui.Column().Style(s.Padding(theme.SpaceL), s.Gap(theme.SpaceS)).Children(func() {
 				ui.Text("Release notes").Style(s.FontWeight(s.Semibold), s.TextColor(p.Text))
-				ui.Text(c.releaseNotesText).Key("update-release-notes-text").
-					Style(s.FontSize(theme.Body), s.LineHeight(theme.LineBody), s.TextColor(p.Text))
+				ui.Show(c.hasNotes, func() {
+					ui.Show(c.rendersAsMarkdown, func() {
+						// A view takes its text size when it is made, so it is made
+						// again when the size changes.
+						ui.DynamicOn(theme.Scale, func(float32) {
+							markdown.View(c.releaseNotesText, opts).Key("update-release-notes-text")
+						})
+					}, func() {
+						ui.Text(c.plainNotesText).Key("update-release-notes-text").
+							Style(s.FontSize(theme.Body), s.LineHeight(theme.LineBody), s.TextColor(p.Text))
+					})
+				}, func() {
+					c.buildNotesMessage("No release notes were provided.")
+				})
+				ui.Show(c.notesTruncated, func() { c.buildNotesMessage("Release notes were shortened.") })
 			})
 		})
 }
 
+func (c *Controller) buildNotesMessage(message string) {
+	ui.Text(message).Style(s.FontSize(theme.Body), s.LineHeight(theme.LineBody), s.TextColor(theme.Of().Text))
+}
+
+func (c *Controller) hasNotes() bool { return c.releaseNotesText() != "" }
+
+func (c *Controller) notesTruncated() bool {
+	c.rev.Follow()
+	return c.noteRelease.Notes().Truncated()
+}
+
+func (c *Controller) plainNotesText() string {
+	c.rev.Follow()
+	return c.notes.plain
+}
+
+func (c *Controller) rendersAsMarkdown() bool {
+	c.rev.Follow()
+	return c.notes.markdown
+}
+
 func (c *Controller) releaseNotesText() string {
 	c.rev.Follow()
-	notes := c.noteRelease.Notes()
-	switch {
-	case notes.Truncated():
-		return notes.Text() + "\n\nRelease notes were shortened."
-	case notes.Text() == "":
-		return "No release notes were provided."
-	default:
-		return notes.Text()
+	return c.notes.text
+}
+
+// notesMarkdownOptions draw untrusted notes inertly. With no HTML builder, HTML
+// shows as its source, and with no image loader, nothing loads from the network
+// or the disk. Only an https link opens, in the system browser. Every other
+// link, a relative one or one within the notes included, does nothing.
+func notesMarkdownOptions(window *ui.Context) *markdown.Options {
+	return &markdown.Options{
+		OnLink: func(link string) bool {
+			openNotesLink(window, link)
+			return true
+		},
+		Theme: &markdown.Theme{
+			LineHeight: theme.LineBody,
+			Link:       theme.Of().TextAccent,
+			Headings:   notesHeadings(),
+		},
 	}
+}
+
+// notesHeadings keep every heading near the size of the text, as the window is
+// small. Real notes use level three headings.
+func notesHeadings() (headings [6]markdown.HeadingStyle) {
+	sizes := [6]float32{1.3, 1.2, 1.1, 1, 1, 1}
+	for i, size := range sizes {
+		headings[i] = markdown.HeadingStyle{Size: size, Weight: s.Semibold, Top: 0.9, Bottom: 0.4}
+	}
+	return headings
+}
+
+func openNotesLink(window *ui.Context, raw string) {
+	if notesLinkAllowed(raw) {
+		window.OpenURL(raw)
+	}
+}
+
+func notesLinkAllowed(raw string) bool {
+	link, err := url.Parse(raw)
+	return err == nil && link.Scheme == "https" && link.Host != "" && link.User == nil && ui.SafeToOpen(raw)
 }
 
 func (c *Controller) buildFooter() {
