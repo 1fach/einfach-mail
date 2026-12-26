@@ -330,3 +330,53 @@ func TestLandedAdditionsReadsTheServerSize(t *testing.T) {
 		}
 	}
 }
+
+func TestLandedAdditionsTakesFilesTheSaveRemovedIntoAccount(t *testing.T) {
+	t.Parallel()
+	newFile, other := outgoing(t, "new.txt", 1000), outgoing(t, "z.txt", 50)
+	for name, tc := range map[string]struct {
+		before, after []mail.Attachment
+		want          []bool
+	}{
+		"a removed file and one upload landed": {
+			before: []mail.Attachment{plainFile(t, "x", "old.txt", 500)},
+			after:  []mail.Attachment{plainFile(t, "y", "new.txt", 1000+exchangeOverhead)},
+			want:   []bool{true, false},
+		},
+		"a kept file, a removed file and one upload landed": {
+			before: []mail.Attachment{plainFile(t, "k", "keep.txt", 3+exchangeOverhead), plainFile(t, "x", "old.txt", 500)},
+			after:  []mail.Attachment{plainFile(t, "k", "keep.txt", 3+exchangeOverhead), plainFile(t, "y", "new.txt", 1000+exchangeOverhead)},
+			want:   []bool{true, false},
+		},
+		"a removed file and no upload landed": {
+			before: []mail.Attachment{plainFile(t, "x", "old.txt", 500)},
+			after:  nil,
+			want:   []bool{false, false},
+		},
+		"a removed file and both uploads landed": {
+			before: []mail.Attachment{plainFile(t, "x", "old.txt", 500)},
+			after:  []mail.Attachment{plainFile(t, "y", "new.txt", 1000+exchangeOverhead), plainFile(t, "z", "z.txt", 50+exchangeOverhead)},
+			want:   []bool{true, true},
+		},
+	} {
+		if got := mail.LandedAdditions(tc.before, tc.after, []mail.OutgoingAttachment{newFile, other}); !slices.Equal(got, tc.want) {
+			t.Errorf("%s: landed = %v, want %v", name, got, tc.want)
+		}
+	}
+}
+
+// A server that renumbers its IDs shows a file the draft already held as new.
+// It must not be credited to an addition of the same name that was never uploaded.
+func TestLandedAdditionsDoesNotCreditARenumberedKeptFile(t *testing.T) {
+	t.Parallel()
+	before := []mail.Attachment{plainFile(t, "a", "report.txt", 100+exchangeOverhead)}
+	after := []mail.Attachment{plainFile(t, "renumbered", "report.txt", 100+exchangeOverhead)}
+	if got := mail.LandedAdditions(before, after, []mail.OutgoingAttachment{outgoing(t, "report.txt", 50)}); !slices.Equal(got, []bool{false}) {
+		t.Fatalf("landed = %v, want the kept file not to count as the upload", got)
+	}
+	// The upload did land when a second file of that name appears beside it.
+	after = append(after, plainFile(t, "u", "report.txt", 50+exchangeOverhead))
+	if got := mail.LandedAdditions(before, after, []mail.OutgoingAttachment{outgoing(t, "report.txt", 50)}); !slices.Equal(got, []bool{true}) {
+		t.Fatalf("landed = %v, want the new second file credited", got)
+	}
+}

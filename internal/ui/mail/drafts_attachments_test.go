@@ -321,3 +321,66 @@ func TestSendingAReopenedDraftTakesTheRemovedFileOffFirst(t *testing.T) {
 		})
 	}
 }
+
+func TestStoppedSaveAfterARemovalKeepsOnlyTheUnlandedFileToUpload(t *testing.T) {
+	t.Parallel()
+	ui.TakeTurn(t)
+	h, tt, files := draftAttachmentHarness(t)
+	id := applicationtest.MessageID("server-draft")
+	content := draftContent(t, []string{"bob@example.test"}, "Plan", "Synthetic body")
+	server := []domainmail.Attachment{serverFile(t, "old", "old.txt", 500+applicationtest.AttachSizeOverhead)}
+	load := func() domainmail.VersionedServerDraft {
+		return applicationtest.Must(applicationtest.ServerDraft(h.accountID, id, "v1", content).WithAttachments(server))
+	}
+	h.provider.LoadDraftFn = func(domainshared.MessageID) (domainmail.VersionedServerDraft, error) { return load(), nil }
+	h.view.commit(h.view.closeComposer)
+	h.view.commit(func() { h.view.openBoundComposer(loadedDraft{draft: load()}) })
+	tt.Frame()
+	cs := h.view.composer
+	cs.setBodyText("Synthetic body, edited")
+	pickLocalFile(t, h, tt, files, "new.txt", string(make([]byte, 1000)))
+	pickLocalFile(t, h, tt, files, "z.txt", string(make([]byte, 50)))
+	h.view.commit(func() { cs.removeDraftFile(cs.keptFiles()[0].ID()) })
+
+	// The delete and the upload of new.txt reach the server, then z.txt fails.
+	calls := 0
+	h.provider.UpdateServerDraftFn = func(update domainmail.DraftUpdate) (domainmail.VersionedServerDraft, error) {
+		calls++
+		if calls == 1 {
+			server = []domainmail.Attachment{serverFile(t, "new1", "new.txt", 1000+applicationtest.AttachSizeOverhead)}
+			content = update.Updated()
+			return domainmail.VersionedServerDraft{}, &appmail.PartialDraftSaveError{DraftID: id, Uncertain: true, Cause: errors.New("synthetic stop")}
+		}
+		return applicationtest.Must(applicationtest.ServerDraft(h.accountID, id, "v3", update.Updated()).
+			WithAttachments(append(slices.Clone(server), serverFile(t, "z1", "z.txt", 50+applicationtest.AttachSizeOverhead)))), nil
+	}
+	h.view.commit(h.view.saveDraft)
+	waitMailUntil(t, tt, func() bool { return cs.status == composerDraftIncomplete }, "stopped save read back")
+
+	if got := fileNames(cs.keptFiles()); len(got) != 1 || got[0] != "new.txt" {
+		t.Fatalf("the draft shows %v, want only the landed new.txt", got)
+	}
+	if len(cs.attachments) != 1 || cs.attachments[0].Name != "z.txt" {
+		t.Fatalf("picked files = %v, want only z.txt left to upload", cs.attachments)
+	}
+	if len(cs.removed) != 0 {
+		t.Fatalf("removals still pending = %d, the removed file is already gone", len(cs.removed))
+	}
+
+	if err := tt.Click("Sync"); err != nil {
+		t.Fatalf("sync: %v", err)
+	}
+	h.waitSynced(t, tt)
+	h.view.commit(h.view.saveDraft)
+	waitMailUntil(t, tt, func() bool { return !cs.inFlight && cs.status != composerDraftIncomplete }, "second save settled")
+	if cs.status != composerDraftSaved {
+		t.Fatalf("status = %v, error = %v", cs.status, cs.statusErr)
+	}
+	last := h.provider.DraftUpdates()[1]
+	if len(last.Additions()) != 1 || last.Additions()[0].Name() != "z.txt" {
+		t.Fatalf("the second save uploads %d files, want only z.txt", len(last.Additions()))
+	}
+	if got := fileNames(cs.keptFiles()); len(got) != 2 {
+		t.Fatalf("the finished draft holds %v, want new.txt once and z.txt", got)
+	}
+}

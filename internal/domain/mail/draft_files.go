@@ -120,13 +120,14 @@ func attachmentKey(a Attachment) fileKey {
 }
 
 // subtractFiles returns the files of got that are not in drop, matching by
-// name and length, and false if a file of drop has no match in got.
-func subtractFiles(got, drop []Attachment) ([]Attachment, bool) {
+// name and length, and whether every file of drop was found in got. The rest
+// is the same whether or not all of drop matched.
+func subtractFiles(got, drop []Attachment) (rest []Attachment, allMatched bool) {
 	pending := make(map[fileKey]int, len(drop))
 	for _, file := range drop {
 		pending[attachmentKey(file)]++
 	}
-	rest := make([]Attachment, 0, len(got))
+	rest = make([]Attachment, 0, len(got))
 	for _, file := range got {
 		key := attachmentKey(file)
 		if pending[key] > 0 {
@@ -137,7 +138,7 @@ func subtractFiles(got, drop []Attachment) ([]Attachment, bool) {
 	}
 	for _, left := range pending {
 		if left > 0 {
-			return nil, false
+			return rest, false
 		}
 	}
 	return rest, true
@@ -197,11 +198,16 @@ func FilesMatchAdditions(additions []OutgoingAttachment, files []Attachment) boo
 // LandedAdditions reports, for each addition, whether the files after a save
 // that stopped early hold a file that the files before it did not, so the
 // composer uploads only the rest on the next save. Each new file accounts for
-// at most one addition. Files already there are taken off first by ID, name
-// and length, then by name and length alone for a server that renumbers its
-// IDs. Each new file then stands for the unmatched addition of its name with
-// the largest length that its size can hold.
+// at most one addition.
 func LandedAdditions(before, after []Attachment, additions []OutgoingAttachment) []bool {
+	return attributeNewFiles(newFilesSince(before, after), additions)
+}
+
+// newFilesSince returns the files of after that before did not hold. Files
+// already there are taken off first by ID, name and length, then by name and
+// length alone for a server that renumbers its IDs. A file of before that is
+// gone from after, because the save removed it, takes nothing off.
+func newFilesSince(before, after []Attachment) []Attachment {
 	type idKey struct {
 		id AttachmentID
 		fileKey
@@ -219,21 +225,29 @@ func LandedAdditions(before, after []Attachment, additions []OutgoingAttachment)
 		}
 		unmatched = append(unmatched, file)
 	}
-	var older []Attachment
+	var unseen []Attachment
 	for _, file := range before {
 		if key := keyOf(file); known[key] > 0 {
 			known[key]--
-			older = append(older, file)
+			unseen = append(unseen, file)
 		}
 	}
-	extra, _ := subtractFiles(unmatched, older)
-	slices.SortStableFunc(extra, func(a, b Attachment) int {
+	fresh, _ := subtractFiles(unmatched, unseen)
+	return fresh
+}
+
+// attributeNewFiles credits each new file, smallest first, to the unmatched
+// addition of its name with the largest length that its size can hold. The
+// size is a lower bound, so a truncated large upload cannot be told from a
+// smaller addition of the same name.
+func attributeNewFiles(fresh []Attachment, additions []OutgoingAttachment) []bool {
+	slices.SortStableFunc(fresh, func(a, b Attachment) int {
 		x, _ := a.Size().Get()
 		y, _ := b.Size().Get()
 		return cmp.Compare(x, y)
 	})
 	landed := make([]bool, len(additions))
-	for _, file := range extra {
+	for _, file := range fresh {
 		size, _ := file.Size().Get()
 		best := -1
 		for i, addition := range additions {
