@@ -9,7 +9,7 @@ import (
 const (
 	// MessageQueryVersion versions the mail delta query and projection.
 	MessageQueryVersion = 8
-	LatestSchemaVersion = 34
+	LatestSchemaVersion = 35
 )
 
 type schemaMigration struct {
@@ -2022,6 +2022,37 @@ SELECT account_id, operation_id, subject, created_seconds, created_nanoseconds,
 FROM mail_pending_draft_creation_v33;
 
 DROP TABLE mail_pending_draft_creation_v33;
+`,
+	}, {
+		version: 35,
+		sql: `
+-- The message being written, kept so that a logout, a shutdown or a crash does
+-- not lose it. One row per account, because one message is written at a time.
+-- It holds what the person typed: the recipient lists and subject as text, the
+-- body as the editor's JSON, the From address, and the paths of the files to
+-- attach, never their content. It is replaced as the person types and removed on
+-- send, discard, a saved draft and sign-out, and it goes away with the cache.
+-- The bounds match domain/mail.MaxRecovery*. An answer names the message it
+-- answers, and a new message names none. A cache from before has no row, so
+-- nothing is backfilled and no message, checkpoint or marker changes.
+CREATE TABLE mail_composer_recovery (
+    account_id TEXT PRIMARY KEY NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('new_message', 'reply', 'reply_all', 'forward')),
+    source_folder_id TEXT CHECK (source_folder_id IS NULL OR source_folder_id <> ''),
+    source_message_id TEXT CHECK (source_message_id IS NULL OR source_message_id <> ''),
+    source_subject TEXT CHECK (source_subject IS NULL OR length(CAST(source_subject AS BLOB)) <= 65536),
+    to_text TEXT NOT NULL CHECK (length(CAST(to_text AS BLOB)) <= 65536),
+    cc_text TEXT NOT NULL CHECK (length(CAST(cc_text AS BLOB)) <= 65536),
+    bcc_text TEXT NOT NULL CHECK (length(CAST(bcc_text AS BLOB)) <= 65536),
+    subject TEXT NOT NULL CHECK (length(CAST(subject AS BLOB)) <= 65536),
+    body TEXT NOT NULL CHECK (length(CAST(body AS BLOB)) <= 8388608),
+    plain_only INTEGER NOT NULL CHECK (plain_only IN (0, 1)),
+    from_address TEXT NOT NULL CHECK (length(CAST(from_address AS BLOB)) <= 65536),
+    files_json TEXT NOT NULL,
+    CHECK ((kind = 'new_message') = (source_folder_id IS NULL)),
+    CHECK ((source_folder_id IS NULL) = (source_message_id IS NULL)),
+    CHECK (source_subject IS NULL OR source_folder_id IS NOT NULL)
+);
 `,
 	},
 }

@@ -23,22 +23,25 @@ type cachedEntry struct {
 type MailCache struct {
 	CallLog
 
-	mu              sync.Mutex
-	account         domainshared.AccountID
-	folders         []domainmail.Folder
-	deltaCursor     domainshared.Option[domainmail.FolderDeltaCursor]
-	messages        map[domainmail.FolderReference][]cachedEntry
-	states          map[domainmail.FolderReference]appmail.SyncState
-	writeMarkers    map[domainmail.FolderReference]bool
-	pending         domainshared.Option[domainmail.PendingSend]
-	pendingDraft    domainshared.Option[domainmail.PendingDraftSave]
-	signature       domainmail.Signature
-	masterCats      []domainmail.MasterCategory
-	contacts        []domainmail.Contact
-	cutoff          domainshared.Option[time.Time]
-	unresolvedKinds bool
-	failures        map[string]error
-	folderFailures  map[folderFailure]error
+	mu           sync.Mutex
+	account      domainshared.AccountID
+	folders      []domainmail.Folder
+	deltaCursor  domainshared.Option[domainmail.FolderDeltaCursor]
+	messages     map[domainmail.FolderReference][]cachedEntry
+	states       map[domainmail.FolderReference]appmail.SyncState
+	writeMarkers map[domainmail.FolderReference]bool
+	pending      domainshared.Option[domainmail.PendingSend]
+	pendingDraft domainshared.Option[domainmail.PendingDraftSave]
+	signature    domainmail.Signature
+	recovery     domainshared.Option[domainmail.ComposerRecovery]
+	// recoverySaveGate holds each SaveComposerRecovery until it is closed.
+	recoverySaveGate chan struct{}
+	masterCats       []domainmail.MasterCategory
+	contacts         []domainmail.Contact
+	cutoff           domainshared.Option[time.Time]
+	unresolvedKinds  bool
+	failures         map[string]error
+	folderFailures   map[folderFailure]error
 }
 
 func NewMailCache(account domainshared.AccountID) *MailCache {
@@ -1017,6 +1020,67 @@ func (c *MailCache) SaveSignature(_ context.Context, account domainshared.Accoun
 	}
 	c.signature = sig
 	return nil
+}
+
+func (c *MailCache) LoadComposerRecovery(_ context.Context, account domainshared.AccountID) (domainmail.ComposerRecovery, bool, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.begin("LoadComposerRecovery", account); err != nil {
+		return domainmail.ComposerRecovery{}, false, err
+	}
+	recovery, found := c.recovery.Get()
+	return recovery, found, nil
+}
+
+func (c *MailCache) SaveComposerRecovery(_ context.Context, account domainshared.AccountID, recovery domainmail.ComposerRecovery) error {
+	c.mu.Lock()
+	gate := c.recoverySaveGate
+	c.mu.Unlock()
+	if gate != nil {
+		<-gate
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.begin("SaveComposerRecovery", account); err != nil {
+		return err
+	}
+	c.recovery = domainshared.Some(recovery)
+	return nil
+}
+
+func (c *MailCache) ClearComposerRecovery(_ context.Context, account domainshared.AccountID) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.begin("ClearComposerRecovery", account); err != nil {
+		return err
+	}
+	c.recovery = domainshared.None[domainmail.ComposerRecovery]()
+	return nil
+}
+
+// HoldComposerRecoverySaves makes each SaveComposerRecovery wait, from now on,
+// until release is called.
+func (c *MailCache) HoldComposerRecoverySaves() (release func()) {
+	gate := make(chan struct{})
+	c.mu.Lock()
+	c.recoverySaveGate = gate
+	c.mu.Unlock()
+	var once sync.Once
+	return func() { once.Do(func() { close(gate) }) }
+}
+
+// ComposerRecovery is the kept message as the cache holds it now.
+func (c *MailCache) ComposerRecovery() (domainmail.ComposerRecovery, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.recovery.Get()
+}
+
+// SeedComposerRecovery keeps a message as an earlier session left it.
+func (c *MailCache) SeedComposerRecovery(recovery domainmail.ComposerRecovery) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.recovery = domainshared.Some(recovery)
 }
 
 // MailProvider's exported fields are set before use. Each write calls its

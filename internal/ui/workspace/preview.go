@@ -552,11 +552,14 @@ type previewSessionCache struct {
 	messages   map[domainmail.FolderReference][]domainmail.Message
 	contents   map[domainshared.MessageID]domainmail.MessageContent
 	signature  domainmail.Signature
-	categories []domainmail.MasterCategory
-	contacts   []domainmail.Contact
-	events     map[previewViewKey][]domaincalendar.Occurrence
-	viewStates map[previewViewKey]appcalendar.SyncState
-	calendars  []domaincalendar.Calendar
+	// recovery is the kept message of the preview session, in memory like the rest.
+	recovery    domainmail.ComposerRecovery
+	hasRecovery bool
+	categories  []domainmail.MasterCategory
+	contacts    []domainmail.Contact
+	events      map[previewViewKey][]domaincalendar.Occurrence
+	viewStates  map[previewViewKey]appcalendar.SyncState
+	calendars   []domaincalendar.Calendar
 }
 
 type previewViewKey struct {
@@ -911,6 +914,26 @@ func (c *previewSessionCache) SaveSignature(_ context.Context, _ domainshared.Ac
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.signature = signature
+	return nil
+}
+
+func (c *previewSessionCache) LoadComposerRecovery(context.Context, domainshared.AccountID) (domainmail.ComposerRecovery, bool, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.recovery, c.hasRecovery, nil
+}
+
+func (c *previewSessionCache) SaveComposerRecovery(_ context.Context, _ domainshared.AccountID, recovery domainmail.ComposerRecovery) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.recovery, c.hasRecovery = recovery, true
+	return nil
+}
+
+func (c *previewSessionCache) ClearComposerRecovery(context.Context, domainshared.AccountID) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.recovery, c.hasRecovery = domainmail.ComposerRecovery{}, false
 	return nil
 }
 
