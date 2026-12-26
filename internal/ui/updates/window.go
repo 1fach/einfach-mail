@@ -177,11 +177,18 @@ func (c *Controller) buildRestartConfirmation() {
 		components.ConfirmPanel(panel).Key("update-restart-confirm").
 			Role(ui.RoleAlertDialog).Label(heading).Description(components.UnsavedMessageNotice)
 		components.DialogHeading(heading)
-		components.DialogBody(components.UnsavedMessageNotice)
+		components.DialogBody(func() string {
+			c.rev.Follow()
+			if c.draftChanged {
+				return "The draft changed. " + components.UnsavedMessageNotice
+			}
+			return components.UnsavedMessageNotice
+		})
 		components.DialogButtons(func() {
 			components.DialogCancelButton("Cancel").Key("update-restart-cancel").AutoFocus().
 				OnClick(func() { c.confirming.Set(false) })
 			components.DialogDangerButton("Restart anyway").Key("update-restart-discard").
+				Disabled(func() bool { return c.snapshot().RestartRequested }).
 				OnClick(func() { c.restart(true) })
 		})
 	})

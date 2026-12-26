@@ -62,3 +62,61 @@ func TestQueuedRestartExcludesAccountChangesBeforeOpeningASession(t *testing.T) 
 		t.Fatalf("signed out while restart was queued: %v", err)
 	}
 }
+
+func TestRestartRechecksComposerChangesAfterValidConfirmation(t *testing.T) {
+	rig := newMainWindowCloseRig(t)
+	rig.compose()
+	desktop := &desktopUpdates{sessions: newRestartTestSessions(), workspace: rig.ws}
+	if _, got := desktop.ReserveRestart(false); got != domainupdates.RestartNeedsDraftConfirmation {
+		t.Fatalf("expected a confirmation, got %v", got)
+	}
+	reservation, got := desktop.ReserveRestart(true)
+	if got != domainupdates.RestartAllowed {
+		t.Fatalf("unchanged draft refused confirmation: %v", got)
+	}
+	defer reservation.Release()
+
+	clickWhenReady(t, rig.tt, "Subject")
+	rig.tt.Type("Late edit")
+	quit := &mygo.QuitEvent{}
+	desktop.beforeQuit(quit)
+	if !quit.DefaultPrevented() {
+		t.Fatal("restart accepted a draft edit entered after valid confirmation")
+	}
+
+	reservation.Release()
+	fresh, got := desktop.ReserveRestart(true)
+	if got != domainupdates.RestartAllowed {
+		t.Fatalf("fresh consent was rejected: %v", got)
+	}
+	defer fresh.Release()
+	quit = &mygo.QuitEvent{}
+	desktop.beforeQuit(quit)
+	if quit.DefaultPrevented() {
+		t.Fatal("fresh consent to unchanged draft was vetoed")
+	}
+}
+
+func TestRestartConfirmationRejectsReplacementComposer(t *testing.T) {
+	rig := newMainWindowCloseRig(t)
+	rig.compose()
+	desktop := &desktopUpdates{sessions: newRestartTestSessions(), workspace: rig.ws}
+	if _, got := desktop.ReserveRestart(false); got != domainupdates.RestartNeedsDraftConfirmation {
+		t.Fatalf("expected a confirmation, got %v", got)
+	}
+
+	clickWhenReady(t, rig.tt, "Discard")
+	if rig.ws.HasUnsavedComposer() {
+		t.Fatal("first composer did not close")
+	}
+	rig.compose() // Same text, different composer.
+	reservation, got := desktop.ReserveRestart(true)
+	if got != domainupdates.RestartNeedsDraftConfirmation || reservation != nil {
+		t.Fatalf("the old prompt authorized the replacement draft: %v", got)
+	}
+	fresh, got := desktop.ReserveRestart(true)
+	if got != domainupdates.RestartAllowed {
+		t.Fatalf("fresh consent was rejected: %v", got)
+	}
+	fresh.Release()
+}

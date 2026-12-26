@@ -1,6 +1,7 @@
 package app
 
 import (
+	"slices"
 	"sync"
 	"sync/atomic"
 
@@ -9,12 +10,13 @@ import (
 	appshared "einfach-mail/internal/application/shared"
 	appupdates "einfach-mail/internal/application/updates"
 	domainupdates "einfach-mail/internal/domain/updates"
+	uimail "einfach-mail/internal/ui/mail"
 )
 
 type desktopRestartReservation struct {
-	writes       *appshared.Reservation
-	discardDraft bool
-	released     atomic.Bool
+	writes   *appshared.Reservation
+	drafts   []uimail.ComposerEdit
+	released atomic.Bool
 }
 
 func (r *desktopRestartReservation) Release() {
@@ -27,11 +29,14 @@ func (d *desktopUpdates) ReserveRestart(discardDraft bool) (appupdates.RestartRe
 	if err != nil {
 		return nil, domainupdates.RestartBlockedByActiveWrite
 	}
-	if !discardDraft && d.workspace.HasUnsavedComposer() {
+	drafts := d.workspace.UnsavedComposerEdits()
+	if len(drafts) != 0 && (!discardDraft || !slices.EqualFunc(drafts, d.draftPrompt, uimail.ComposerEdit.Equal)) {
+		d.draftPrompt = drafts
 		writes.Release()
 		return nil, domainupdates.RestartNeedsDraftConfirmation
 	}
-	d.restart = &desktopRestartReservation{writes: writes, discardDraft: discardDraft}
+	d.draftPrompt = nil
+	d.restart = &desktopRestartReservation{writes: writes, drafts: drafts}
 	return d.restart, domainupdates.RestartAllowed
 }
 
@@ -39,9 +44,17 @@ func (d *desktopUpdates) ReserveRestart(discardDraft bool) (appupdates.RestartRe
 // request and OnBeforeQuit, so check again while all composers still exist.
 func (d *desktopUpdates) beforeQuit(event *mygo.QuitEvent) {
 	restart := d.restart
-	if !event.SessionEnding && restart != nil && !restart.released.Load() &&
-		!restart.discardDraft && d.workspace.HasUnsavedComposer() {
-		event.PreventDefault()
+	if event.SessionEnding || restart == nil || restart.released.Load() {
+		return
+	}
+	drafts := d.workspace.UnsavedComposerEdits()
+	if len(drafts) == 0 || slices.EqualFunc(drafts, restart.drafts, uimail.ComposerEdit.Equal) {
+		return
+	}
+	event.PreventDefault()
+	d.draftPrompt = drafts
+	if d.controller != nil {
+		d.controller.PromptRestartAgain()
 	}
 }
 

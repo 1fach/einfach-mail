@@ -685,6 +685,29 @@ func (w *Workspace) HasUnsavedComposer() bool {
 	return !w.isClosed() && w.hasUnsavedInput()
 }
 
+// UnsavedComposerEdits captures the input a restart confirmation would discard.
+func (w *Workspace) UnsavedComposerEdits() []uimail.ComposerEdit {
+	if w.isClosed() {
+		return nil
+	}
+	edits := appendComposerEdit(nil, w.activePane)
+	if w.kept != nil {
+		edits = appendComposerEdit(edits, w.kept.pane)
+	}
+	return edits
+}
+
+func appendComposerEdit(edits []uimail.ComposerEdit, pane FeaturePane) []uimail.ComposerEdit {
+	if reporter, ok := pane.(interface {
+		UnsavedComposerEdit() (uimail.ComposerEdit, bool)
+	}); ok {
+		if edit, unsaved := reporter.UnsavedComposerEdit(); unsaved {
+			return append(edits, edit)
+		}
+	}
+	return edits
+}
+
 // ShouldConfirmWindowClose reports whether closing the main window must ask
 // the user first: the workspace is open, close has not been confirmed, and an
 // active or hidden pane holds an unsaved message.

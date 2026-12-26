@@ -37,6 +37,7 @@ type Controller struct {
 	preferenceFailure bool
 	restartBlocked    bool
 	restartFailed     bool
+	draftChanged      bool
 	confirming        ui.Signal[bool]
 	installCancel     context.CancelFunc
 	closed            bool
@@ -189,6 +190,12 @@ func (c *Controller) skip() {
 	})
 }
 
+// PromptRestartAgain asks for consent to the draft that vetoed a queued restart.
+func (c *Controller) PromptRestartAgain() {
+	c.commit(func() { c.draftChanged = true })
+	c.confirming.Set(true)
+}
+
 func (c *Controller) restart(confirm bool) {
 	c.confirming.Set(false)
 	if c.busy || c.state.RestartRequested {
@@ -198,6 +205,7 @@ func (c *Controller) restart(confirm bool) {
 	c.apply(c.workflow.Snapshot())
 	switch blocker {
 	case domainupdates.RestartNeedsDraftConfirmation:
+		c.commit(func() { c.draftChanged = confirm })
 		c.confirming.Set(true)
 	case domainupdates.RestartBlockedByActiveWrite:
 		c.commit(func() { c.restartBlocked = true })

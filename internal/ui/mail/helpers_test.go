@@ -50,6 +50,8 @@ type mailTestHarness struct {
 	customRef  domainmail.FolderReference
 	nestedRef  domainmail.FolderReference
 	now        time.Time
+
+	reservations *appshared.ReservationRegistry
 }
 
 func newMailTestHarness(t *testing.T, caps domainaccount.Capabilities, aliases ...string) *mailTestHarness {
@@ -148,6 +150,8 @@ func newMailTestHarness(t *testing.T, caps domainaccount.Capabilities, aliases .
 		customRef:  customRef,
 		nestedRef:  nestedRef,
 		now:        now,
+
+		reservations: reservations,
 	}
 	clock := components.ClockAt(time.UTC, now)
 	h.view = NewView(Options{

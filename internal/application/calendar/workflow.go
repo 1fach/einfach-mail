@@ -234,6 +234,11 @@ func (w *CalendarWorkflow) SetCalendarVisible(
 	calendarID domaincalendar.CalendarID,
 	visible bool,
 ) error {
+	reservation, err := w.reservations.ReserveLocalWrite()
+	if err != nil {
+		return err
+	}
+	defer reservation.Release()
 	if err := w.cache.SetCalendarVisible(ctx, w.accountID, calendarID, visible); err != nil {
 		return fmt.Errorf("set calendar visibility: %w", err)
 	}

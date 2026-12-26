@@ -12,17 +12,19 @@ import (
 	domainupdates "einfach-mail/internal/domain/updates"
 	persistsettings "einfach-mail/internal/persistence/settings"
 	"einfach-mail/internal/ui/components"
+	uimail "einfach-mail/internal/ui/mail"
 	uiupdates "einfach-mail/internal/ui/updates"
 	"einfach-mail/internal/ui/workspace"
 )
 
 type desktopUpdates struct {
-	controller *uiupdates.Controller
-	workspace  *workspace.Workspace
-	sessions   *appaccount.AccountSessionFactory
-	main       func() *mygo.Window
-	window     *mygo.Window
-	restart    *desktopRestartReservation
+	controller  *uiupdates.Controller
+	workspace   *workspace.Workspace
+	sessions    *appaccount.AccountSessionFactory
+	main        func() *mygo.Window
+	window      *mygo.Window
+	restart     *desktopRestartReservation
+	draftPrompt []uimail.ComposerEdit
 }
 
 func (d *desktopUpdates) connect(ws *workspace.Workspace, sessions *appaccount.AccountSessionFactory) error {
