@@ -164,15 +164,20 @@ func (c DraftContent) GoString() string { return c.String() }
 
 func (c DraftContent) Format(state fmt.State, _ rune) { shared.WriteFormatted(state, c.String()) }
 
+// VersionedServerDraft is a server draft as one read saw it: its identity, its
+// version, its content and the files it holds. The files are only those the
+// composer can show, keep and remove (see CheckDraftAttachments).
 type VersionedServerDraft struct {
-	accountID shared.AccountID
-	messageID shared.MessageID
-	version   DraftVersion
-	content   DraftContent
+	accountID   shared.AccountID
+	messageID   shared.MessageID
+	version     DraftVersion
+	content     DraftContent
+	attachments []Attachment
 }
 
 // NewVersionedServerDraft returns shared.ErrEmptyIdentifier for a zero account
-// or message ID and ErrInvalidDraftVersion for a zero version.
+// or message ID and ErrInvalidDraftVersion for a zero version. The draft holds
+// no files until WithAttachments names them.
 func NewVersionedServerDraft(
 	accountID shared.AccountID,
 	messageID shared.MessageID,
@@ -188,6 +193,18 @@ func NewVersionedServerDraft(
 	return VersionedServerDraft{accountID: accountID, messageID: messageID, version: version, content: content}, nil
 }
 
+// WithAttachments returns a copy that holds files. It returns
+// ErrDraftAttachmentUnsupported unless every file is one the composer can show
+// and the files fit the outgoing bounds together.
+func (d VersionedServerDraft) WithAttachments(files []Attachment) (VersionedServerDraft, error) {
+	checked, err := CheckDraftAttachments(files)
+	if err != nil {
+		return VersionedServerDraft{}, err
+	}
+	d.attachments = checked
+	return d, nil
+}
+
 func (d VersionedServerDraft) AccountID() shared.AccountID { return d.accountID }
 
 // MessageID stays the draft's identity.
@@ -197,6 +214,9 @@ func (d VersionedServerDraft) Version() DraftVersion { return d.version }
 
 func (d VersionedServerDraft) Content() DraftContent { return d.content }
 
+// Attachments returns a copy of the files the draft holds.
+func (d VersionedServerDraft) Attachments() []Attachment { return slices.Clone(d.attachments) }
+
 func (VersionedServerDraft) String() string { return "VersionedServerDraft(" + shared.Redacted + ")" }
 
 func (d VersionedServerDraft) GoString() string { return d.String() }
@@ -205,25 +225,81 @@ func (d VersionedServerDraft) Format(state fmt.State, _ rune) {
 	shared.WriteFormatted(state, d.String())
 }
 
-// DraftUpdate replaces a server draft's content, guarded by the version the
-// caller last saw.
+// DraftUpdate replaces a server draft's content and files, guarded by the
+// version the caller last saw. The files are an explicit list of additions
+// and of removals from the files the source holds.
 type DraftUpdate struct {
-	source  VersionedServerDraft
-	updated DraftContent
+	source    VersionedServerDraft
+	updated   DraftContent
+	additions []OutgoingAttachment
+	removals  []AttachmentID
 }
 
-// NewDraftUpdate returns ErrDraftUnchanged for equal content, so a no-op never
-// becomes a write.
+// NewDraftUpdate changes the content only. It returns ErrDraftUnchanged for
+// equal content, so a no-op never becomes a write.
 func NewDraftUpdate(source VersionedServerDraft, updated DraftContent) (DraftUpdate, error) {
-	if source.content.Equal(updated) {
+	return NewDraftFilesUpdate(source, updated, nil, nil)
+}
+
+// NewDraftFilesUpdate returns ErrDraftUnchanged when the content is equal and
+// no file is added or removed. A removal must name a file the source holds
+// (ErrDraftAttachmentUnknown), and the files that remain plus the additions
+// must fit the outgoing bounds (see ValidateDraftFiles).
+func NewDraftFilesUpdate(
+	source VersionedServerDraft,
+	updated DraftContent,
+	additions []OutgoingAttachment,
+	removals []AttachmentID,
+) (DraftUpdate, error) {
+	kept, err := keptAttachments(source.attachments, removals)
+	if err != nil {
+		return DraftUpdate{}, err
+	}
+	if err := ValidateDraftFiles(kept, additions); err != nil {
+		return DraftUpdate{}, err
+	}
+	if source.content.Equal(updated) && len(additions) == 0 && len(removals) == 0 {
 		return DraftUpdate{}, ErrDraftUnchanged
 	}
-	return DraftUpdate{source: source, updated: updated}, nil
+	return DraftUpdate{
+		source:    source,
+		updated:   updated,
+		additions: slices.Clone(additions),
+		removals:  slices.Clone(removals),
+	}, nil
 }
 
 func (u DraftUpdate) Source() VersionedServerDraft { return u.source }
 
 func (u DraftUpdate) Updated() DraftContent { return u.updated }
+
+// Additions returns a copy of the files to upload.
+func (u DraftUpdate) Additions() []OutgoingAttachment { return slices.Clone(u.additions) }
+
+// Removals returns a copy of the IDs of the files to delete.
+func (u DraftUpdate) Removals() []AttachmentID { return slices.Clone(u.removals) }
+
+// ChangesFiles reports whether the update writes a file, which makes the save
+// more than one write.
+func (u DraftUpdate) ChangesFiles() bool { return len(u.additions) > 0 || len(u.removals) > 0 }
+
+// KeptFiles returns the files of the source that the update leaves in place.
+func (u DraftUpdate) KeptFiles() []Attachment {
+	kept, _ := keptAttachments(u.source.attachments, u.removals)
+	return kept
+}
+
+// ConfirmsFiles reports whether got is the draft's files after the update: the
+// source's files without the removals, plus the additions. A file the update
+// removed must be gone, so a delete that failed behind an upload of the same
+// name is not taken for the replacement.
+func (u DraftUpdate) ConfirmsFiles(got []Attachment) bool {
+	kept, err := keptAttachments(u.source.attachments, u.removals)
+	if err != nil || !filesMatch(kept, u.additions, got) {
+		return false
+	}
+	return !slices.ContainsFunc(got, func(file Attachment) bool { return slices.Contains(u.removals, file.ID()) })
+}
 
 func (DraftUpdate) String() string { return "DraftUpdate(" + shared.Redacted + ")" }
 
@@ -231,43 +307,149 @@ func (u DraftUpdate) GoString() string { return u.String() }
 
 func (u DraftUpdate) Format(state fmt.State, _ rune) { shared.WriteFormatted(state, u.String()) }
 
-// PendingDraftCreation is a body-free marker for a draft whose creation request
-// may have reached the provider. It is persisted before the request and kept
-// until the draft is found or known not to exist.
-type PendingDraftCreation struct {
+// DraftSavePhase is where a multi-write draft save stands when it is not
+// complete. A complete save has no marker, so completion is not a phase.
+type DraftSavePhase int
+
+const (
+	// DraftSaveCreateUncertain means the create may have reached the server and
+	// no draft ID is known. The draft is found again by its operation tag.
+	DraftSaveCreateUncertain DraftSavePhase = iota + 1
+	// DraftSaveStepUncertain means a write to a known draft may have reached the
+	// server, so the draft may hold part of the save.
+	DraftSaveStepUncertain
+	// DraftSaveIncomplete means every write dispatched so far was confirmed or
+	// refused, and the save is still not complete. The draft holds the confirmed
+	// part only.
+	DraftSaveIncomplete
+)
+
+func (p DraftSavePhase) String() string {
+	switch p {
+	case DraftSaveCreateUncertain:
+		return "create_uncertain"
+	case DraftSaveStepUncertain:
+		return "step_uncertain"
+	case DraftSaveIncomplete:
+		return "incomplete"
+	default:
+		return "unknown"
+	}
+}
+
+// ErrDraftSavePhaseTransition reports a marker change the phases do not allow.
+var ErrDraftSavePhaseTransition = errors.New("invalid draft save phase transition")
+
+// PendingDraftSave is the body-free marker of a draft save that is not known to
+// be complete. It is persisted before the first write and kept until a read
+// shows the save complete, the user accepts the draft as it is, or the draft is
+// discarded. It holds no body, address or file name.
+type PendingDraftSave struct {
 	accountID   shared.AccountID
 	operationID DraftOperationID
 	subject     shared.Option[string]
 	createdAt   time.Time
+	phase       DraftSavePhase
+	draftID     shared.Option[shared.MessageID]
+	hasFiles    bool
 }
 
-func NewPendingDraftCreation(
+// NewPendingDraftSave starts a save that creates the draft.
+func NewPendingDraftSave(
 	accountID shared.AccountID,
 	operationID DraftOperationID,
 	subject shared.Option[string],
 	createdAt time.Time,
-) PendingDraftCreation {
-	return PendingDraftCreation{accountID: accountID, operationID: operationID, subject: subject, createdAt: createdAt.UTC()}
+) PendingDraftSave {
+	return PendingDraftSave{
+		accountID:   accountID,
+		operationID: operationID,
+		subject:     subject,
+		createdAt:   createdAt.UTC(),
+		phase:       DraftSaveCreateUncertain,
+		draftID:     shared.None[shared.MessageID](),
+	}
 }
 
-func (p PendingDraftCreation) AccountID() shared.AccountID { return p.accountID }
+// NewPendingDraftEdit starts a save of changes to the draft draftID, whose
+// writes may reach the server from now on.
+func NewPendingDraftEdit(
+	accountID shared.AccountID,
+	operationID DraftOperationID,
+	draftID shared.MessageID,
+	subject shared.Option[string],
+	createdAt time.Time,
+) PendingDraftSave {
+	pending := NewPendingDraftSave(accountID, operationID, subject, createdAt)
+	return pending.ForDraft(draftID, true)
+}
 
-func (p PendingDraftCreation) OperationID() DraftOperationID { return p.operationID }
+// RestorePendingDraftSave decodes a stored marker. It returns
+// ErrDraftSavePhaseTransition when the phase and the draft ID do not agree.
+func RestorePendingDraftSave(
+	accountID shared.AccountID,
+	operationID DraftOperationID,
+	subject shared.Option[string],
+	createdAt time.Time,
+	phase DraftSavePhase,
+	draftID shared.Option[shared.MessageID],
+	hasFiles bool,
+) (PendingDraftSave, error) {
+	switch {
+	case phase == DraftSaveCreateUncertain && !draftID.IsSome():
+	case (phase == DraftSaveStepUncertain || phase == DraftSaveIncomplete) && draftID.IsSome():
+	default:
+		return PendingDraftSave{}, ErrDraftSavePhaseTransition
+	}
+	pending := NewPendingDraftSave(accountID, operationID, subject, createdAt)
+	pending.phase, pending.draftID, pending.hasFiles = phase, draftID, hasFiles
+	return pending, nil
+}
+
+// WithFiles marks a save that writes files, so a draft found after an unknown
+// create is not taken for complete.
+func (p PendingDraftSave) WithFiles() PendingDraftSave {
+	p.hasFiles = true
+	return p
+}
+
+// ForDraft records the draft the save writes. An uncertain write leaves the
+// marker in DraftSaveStepUncertain, and a refused one in DraftSaveIncomplete.
+func (p PendingDraftSave) ForDraft(draftID shared.MessageID, uncertain bool) PendingDraftSave {
+	p.draftID = shared.Some(draftID)
+	p.phase = DraftSaveIncomplete
+	if uncertain {
+		p.phase = DraftSaveStepUncertain
+	}
+	return p
+}
+
+func (p PendingDraftSave) AccountID() shared.AccountID { return p.accountID }
+
+func (p PendingDraftSave) OperationID() DraftOperationID { return p.operationID }
 
 // Subject is kept so the user can recognise the draft.
-func (p PendingDraftCreation) Subject() shared.Option[string] { return p.subject }
+func (p PendingDraftSave) Subject() shared.Option[string] { return p.subject }
 
-func (p PendingDraftCreation) CreatedAt() time.Time { return p.createdAt }
+func (p PendingDraftSave) CreatedAt() time.Time { return p.createdAt }
 
-func (p PendingDraftCreation) String() string {
+func (p PendingDraftSave) Phase() DraftSavePhase { return p.phase }
+
+// DraftID is the draft the save writes, once it is known.
+func (p PendingDraftSave) DraftID() shared.Option[shared.MessageID] { return p.draftID }
+
+// HasFiles reports whether the save writes files.
+func (p PendingDraftSave) HasFiles() bool { return p.hasFiles }
+
+func (p PendingDraftSave) String() string {
 	return fmt.Sprintf(
-		"PendingDraftCreation{account_id: %v, operation_id: %v, subject: %s, created_at: %s}",
-		p.accountID, p.operationID, shared.Redacted, p.createdAt.Format(time.RFC3339Nano),
+		"PendingDraftSave{account_id: %v, operation_id: %v, phase: %s, subject: %s, created_at: %s}",
+		p.accountID, p.operationID, p.phase, shared.Redacted, p.createdAt.Format(time.RFC3339Nano),
 	)
 }
 
-func (p PendingDraftCreation) GoString() string { return p.String() }
+func (p PendingDraftSave) GoString() string { return p.String() }
 
-func (p PendingDraftCreation) Format(state fmt.State, _ rune) {
+func (p PendingDraftSave) Format(state fmt.State, _ rune) {
 	shared.WriteFormatted(state, p.String())
 }

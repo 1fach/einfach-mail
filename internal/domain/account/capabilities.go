@@ -52,8 +52,8 @@ const (
 	// MailActionSaveDraft saves, edits, discards, and sends a draft in the server's
 	// Drafts folder. Sending it also needs MailActionSend.
 	MailActionSaveDraft
-	// MailActionSendAttachments attaches files to a new message. Sending it also
-	// needs MailActionSend.
+	// MailActionSendAttachments attaches files to a new message, a reply, a reply to all and a
+	// forward. Sending it also needs the action for the message kind.
 	MailActionSendAttachments
 	// MailActionSendHTML sends a sanitized HTML body instead of plain text. Sending
 	// it also needs the action for the message kind.

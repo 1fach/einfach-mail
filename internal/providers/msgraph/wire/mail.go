@@ -419,8 +419,13 @@ func (a *API) SendMail(ctx context.Context, draft mail.Draft, token *auth.Access
 	return a.transport.PostMail(ctx, target, token, payload)
 }
 
-// ReplyToMessage submits a single POST /me/messages/{id}/reply request.
+// ReplyToMessage submits a single POST /me/messages/{id}/reply request, or
+// creates a createReply draft, uploads the files and sends it once when the
+// reply carries files.
 func (a *API) ReplyToMessage(ctx context.Context, draft mail.ReplyDraft, token *auth.AccessToken) error {
+	if len(draft.Attachments()) > 0 {
+		return a.replyWithAttachments(ctx, draft, token)
+	}
 	target, err := a.authority.MessageReplyURL(draft.Source().MessageID().Value())
 	if err != nil {
 		return err

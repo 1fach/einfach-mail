@@ -329,11 +329,6 @@ func (v *View) composerFooterNotes(cs *composerState) []composerFooterNote {
 			},
 			text: func() string { return ccBccNote(v.draftWritesSupported()) },
 		},
-		{
-			key:     "mail-composer-draft-note",
-			visible: func() bool { return v.draftNoteVisible(cs) },
-			text:    func() string { return draftAttachmentsNote },
-		},
 	}
 }
 

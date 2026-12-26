@@ -70,12 +70,25 @@ func (d Draft) WithFrom(from Recipient) Draft {
 func (d Draft) From() shared.Option[Recipient] { return d.from }
 
 func (d Draft) WithAttachments(list []OutgoingAttachment) (Draft, error) {
-	if err := ValidateOutgoingAttachments(list); err != nil {
+	copied, err := copyOutgoingAttachments(list)
+	if err != nil {
 		return Draft{}, err
 	}
+	d.attachments = copied
+	return d, nil
+}
+
+func (d Draft) Attachments() []OutgoingAttachment { return slices.Clone(d.attachments) }
+
+// copyOutgoingAttachments validates list against the outgoing bounds and returns
+// a deep copy, so a caller cannot change the bytes of a message after the check.
+// An empty list is nil.
+func copyOutgoingAttachments(list []OutgoingAttachment) ([]OutgoingAttachment, error) {
+	if err := ValidateOutgoingAttachments(list); err != nil {
+		return nil, err
+	}
 	if len(list) == 0 {
-		d.attachments = nil
-		return d, nil
+		return nil, nil
 	}
 	cloned := make([]OutgoingAttachment, len(list))
 	for i, att := range list {
@@ -85,15 +98,7 @@ func (d Draft) WithAttachments(list []OutgoingAttachment) (Draft, error) {
 			data:        att.Bytes(),
 		}
 	}
-	d.attachments = cloned
-	return d, nil
-}
-
-func (d Draft) Attachments() []OutgoingAttachment {
-	if len(d.attachments) == 0 {
-		return nil
-	}
-	return slices.Clone(d.attachments)
+	return cloned, nil
 }
 
 // PendingSend returns the marker to save before submission. No draft kind's
@@ -112,9 +117,10 @@ func (d Draft) GoString() string { return d.String() }
 func (d Draft) Format(state fmt.State, _ rune) { shared.WriteFormatted(state, d.String()) }
 
 type ReplyDraft struct {
-	source ReplySource
-	body   OutgoingBody
-	from   shared.Option[Recipient]
+	source      ReplySource
+	body        OutgoingBody
+	from        shared.Option[Recipient]
+	attachments []OutgoingAttachment
 }
 
 func NewReplyDraft(source ReplySource, body string) ReplyDraft {
@@ -140,6 +146,19 @@ func (d ReplyDraft) WithFrom(from Recipient) ReplyDraft {
 
 func (d ReplyDraft) From() shared.Option[Recipient] { return d.from }
 
+// WithAttachments returns a copy that carries list, which must fit the outgoing
+// bounds. The files are the user's own, added to the reply.
+func (d ReplyDraft) WithAttachments(list []OutgoingAttachment) (ReplyDraft, error) {
+	copied, err := copyOutgoingAttachments(list)
+	if err != nil {
+		return ReplyDraft{}, err
+	}
+	d.attachments = copied
+	return d, nil
+}
+
+func (d ReplyDraft) Attachments() []OutgoingAttachment { return slices.Clone(d.attachments) }
+
 func (d ReplyDraft) PendingSend(attempt SendAttempt, sourceSubject shared.Option[string]) PendingSend {
 	return NewPendingReply(d.source, attempt, sourceSubject)
 }
@@ -151,10 +170,11 @@ func (ReplyDraft) String() string {
 func (d ReplyDraft) Format(state fmt.State, _ rune) { shared.WriteFormatted(state, d.String()) }
 
 type ReplyAllDraft struct {
-	source     ReplySource
-	recipients ReplyAllRecipients
-	body       OutgoingBody
-	from       shared.Option[Recipient]
+	source      ReplySource
+	recipients  ReplyAllRecipients
+	body        OutgoingBody
+	from        shared.Option[Recipient]
+	attachments []OutgoingAttachment
 }
 
 func NewReplyAllDraft(source ReplySource, recipients ReplyAllRecipients, body PlainTextBody) ReplyAllDraft {
@@ -182,6 +202,19 @@ func (d ReplyAllDraft) WithFrom(from Recipient) ReplyAllDraft {
 
 func (d ReplyAllDraft) From() shared.Option[Recipient] { return d.from }
 
+// WithAttachments returns a copy that carries list, which must fit the outgoing
+// bounds. The files are the user's own, added to the reply.
+func (d ReplyAllDraft) WithAttachments(list []OutgoingAttachment) (ReplyAllDraft, error) {
+	copied, err := copyOutgoingAttachments(list)
+	if err != nil {
+		return ReplyAllDraft{}, err
+	}
+	d.attachments = copied
+	return d, nil
+}
+
+func (d ReplyAllDraft) Attachments() []OutgoingAttachment { return slices.Clone(d.attachments) }
+
 func (d ReplyAllDraft) PendingSend(attempt SendAttempt, sourceSubject shared.Option[string]) PendingSend {
 	return NewPendingReplyAll(d.source, attempt, sourceSubject)
 }
@@ -193,10 +226,11 @@ func (ReplyAllDraft) String() string {
 func (d ReplyAllDraft) Format(state fmt.State, _ rune) { shared.WriteFormatted(state, d.String()) }
 
 type ForwardDraft struct {
-	source     ReplySource
-	recipients Recipients
-	note       OutgoingBody
-	from       shared.Option[Recipient]
+	source      ReplySource
+	recipients  Recipients
+	note        OutgoingBody
+	from        shared.Option[Recipient]
+	attachments []OutgoingAttachment
 }
 
 func NewForwardDraft(source ReplySource, recipients Recipients, note PlainTextBody) ForwardDraft {
@@ -223,6 +257,20 @@ func (d ForwardDraft) WithFrom(from Recipient) ForwardDraft {
 }
 
 func (d ForwardDraft) From() shared.Option[Recipient] { return d.from }
+
+// WithAttachments returns a copy that carries list, which must fit the outgoing
+// bounds. The files are the user's own. The attachments of the forwarded message
+// are the provider's to keep, and they count against no bound here.
+func (d ForwardDraft) WithAttachments(list []OutgoingAttachment) (ForwardDraft, error) {
+	copied, err := copyOutgoingAttachments(list)
+	if err != nil {
+		return ForwardDraft{}, err
+	}
+	d.attachments = copied
+	return d, nil
+}
+
+func (d ForwardDraft) Attachments() []OutgoingAttachment { return slices.Clone(d.attachments) }
 
 func (d ForwardDraft) PendingSend(attempt SendAttempt, sourceSubject shared.Option[string]) PendingSend {
 	return NewPendingForward(d.source, d.recipients, attempt, sourceSubject)
@@ -255,10 +303,11 @@ func (d ForwardDraft) Compose(sourceText ForwardSourceText) ForwardSubmission {
 		composed = OutgoingBody{format: BodyFormatHTML, plain: plain.String(), html: markup.String()}
 	}
 	return ForwardSubmission{
-		source:     d.source,
-		recipients: d.recipients,
-		body:       composed,
-		from:       d.from,
+		source:      d.source,
+		recipients:  d.recipients,
+		body:        composed,
+		from:        d.from,
+		attachments: slices.Clone(d.attachments),
 	}
 }
 
@@ -359,10 +408,11 @@ func (t ForwardSourceText) Format(state fmt.State, _ rune) { shared.WriteFormatt
 // ForwardSubmission is the transient forward request passed from
 // the application to a provider. Only ForwardDraft.Compose creates one.
 type ForwardSubmission struct {
-	source     ReplySource
-	recipients Recipients
-	body       OutgoingBody
-	from       shared.Option[Recipient]
+	source      ReplySource
+	recipients  Recipients
+	body        OutgoingBody
+	from        shared.Option[Recipient]
+	attachments []OutgoingAttachment
 }
 
 func (s ForwardSubmission) Source() ReplySource { return s.source }
@@ -381,6 +431,10 @@ func (s ForwardSubmission) WithOutgoingBody(body OutgoingBody) ForwardSubmission
 func (s ForwardSubmission) OutgoingBody() OutgoingBody { return s.body }
 
 func (s ForwardSubmission) From() shared.Option[Recipient] { return s.from }
+
+// Attachments are the user's own files. The forwarded message's attachments are
+// not listed here.
+func (s ForwardSubmission) Attachments() []OutgoingAttachment { return slices.Clone(s.attachments) }
 
 func (ForwardSubmission) String() string { return "ForwardSubmission(" + shared.Redacted + ")" }
 

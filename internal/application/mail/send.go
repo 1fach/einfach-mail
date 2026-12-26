@@ -25,17 +25,38 @@ const (
 	// SendOutcomeUnknown means the message may have been sent. Its marker
 	// stays and the send is never retried automatically.
 	SendOutcomeUnknown
-	// SendDraftNotSent means a reply-all draft was saved but its recipients
-	// could not be confirmed, so it was not sent. Its draft-ready marker stays
-	// and nothing is retried.
+	// SendDraftNotSent means a reply-all or forward draft was saved but a step
+	// before the send stopped, so it was not sent. SendOutcome.Step names the
+	// step. Its draft-ready marker stays and nothing is retried.
 	SendDraftNotSent
 )
+
+// DraftStep names what finishing a created draft was doing when it stopped.
+type DraftStep int
+
+const (
+	// DraftStepRecipients is confirming the shown reply-all recipients.
+	DraftStepRecipients DraftStep = iota + 1
+	// DraftStepFiles is uploading the user's files.
+	DraftStepFiles
+)
+
+// draftStepError tells sendCreatedDraft which step of prepareDraft failed.
+type draftStepError struct {
+	step DraftStep
+	err  error
+}
+
+func (e *draftStepError) Error() string { return e.err.Error() }
+func (e *draftStepError) Unwrap() error { return e.err }
 
 type SendOutcome struct {
 	Kind SendOutcomeKind
 	// Pending is the marker that still needs resolution. It is the zero value
 	// for SendAccepted.
 	Pending domainmail.PendingSend
+	// Step is the step that stopped a SendDraftNotSent. It is zero otherwise.
+	Step DraftStep
 }
 
 func (w *MailWorkflow) LoadPendingSend(ctx context.Context) (domainmail.PendingSend, bool, error) {
@@ -49,13 +70,8 @@ func (w *MailWorkflow) LoadPendingSend(ctx context.Context) (domainmail.PendingS
 // SendMessage commits a body-free marker before the single provider request and
 // keeps it until the provider's answer is known.
 func (w *MailWorkflow) SendMessage(ctx context.Context, draft domainmail.Draft, createdAt time.Time) (SendOutcome, error) {
-	if attachments := draft.Attachments(); len(attachments) > 0 {
-		if err := domainmail.ValidateOutgoingAttachments(attachments); err != nil {
-			return SendOutcome{}, err
-		}
-		if err := w.ensureMailAction(ctx, domainaccount.MailActionSendAttachments); err != nil {
-			return SendOutcome{}, err
-		}
+	if err := w.checkOutgoingFiles(ctx, draft.Attachments()); err != nil {
+		return SendOutcome{}, err
 	}
 	body, err := w.prepareOutgoingBody(ctx, draft.OutgoingBody())
 	if err != nil {
@@ -84,6 +100,9 @@ func (w *MailWorkflow) ReplyToMessage(
 ) (SendOutcome, error) {
 	if draft.Source().AccountID() != w.accountID {
 		return SendOutcome{}, appshared.ErrAccountMismatch
+	}
+	if err := w.checkOutgoingFiles(ctx, draft.Attachments()); err != nil {
+		return SendOutcome{}, err
 	}
 	body, err := w.quotedReplyBody(ctx, draft.Source(), draft.OutgoingBody())
 	if err != nil {
@@ -130,6 +149,9 @@ func (w *MailWorkflow) ReplyAllToMessage(
 	if draft.Source().AccountID() != w.accountID {
 		return SendOutcome{}, appshared.ErrAccountMismatch
 	}
+	if err := w.checkOutgoingFiles(ctx, draft.Attachments()); err != nil {
+		return SendOutcome{}, err
+	}
 	body, err := w.quotedReplyBody(ctx, draft.Source(), draft.OutgoingBody())
 	if err != nil {
 		return SendOutcome{}, err
@@ -150,7 +172,10 @@ func (w *MailWorkflow) ReplyAllToMessage(
 	}
 	draftID, err := w.provider.CreateReplyAllDraft(ctx, w.accountID, draft)
 	return w.finishDraftCreation(ctx, pending, draftID, err, func() error {
-		return w.provider.SetReplyAllDraftRecipients(ctx, w.accountID, draftID, draft.Recipients())
+		if err := w.provider.SetReplyAllDraftRecipients(ctx, w.accountID, draftID, draft.Recipients()); err != nil {
+			return &draftStepError{step: DraftStepRecipients, err: err}
+		}
+		return w.attachFiles(ctx, draftID, draft.Attachments())
 	})
 }
 
@@ -164,6 +189,9 @@ func (w *MailWorkflow) ForwardMessage(
 ) (SendOutcome, error) {
 	if draft.Source().AccountID() != w.accountID {
 		return SendOutcome{}, appshared.ErrAccountMismatch
+	}
+	if err := w.checkOutgoingFiles(ctx, draft.Attachments()); err != nil {
+		return SendOutcome{}, err
 	}
 	note, err := w.prepareOutgoingBody(ctx, draft.OutgoingBody())
 	if err != nil {
@@ -194,7 +222,36 @@ func (w *MailWorkflow) ForwardMessage(
 		return SendOutcome{}, err
 	}
 	draftID, err := w.provider.CreateForwardDraft(ctx, w.accountID, composed)
-	return w.finishDraftCreation(ctx, pending, draftID, err, nil)
+	return w.finishDraftCreation(ctx, pending, draftID, err, func() error {
+		return w.attachFiles(ctx, draftID, composed.Attachments())
+	})
+}
+
+// checkOutgoingFiles refuses files that break the attachment limits or an
+// account that cannot attach files, before anything is reserved or staged.
+func (w *MailWorkflow) checkOutgoingFiles(ctx context.Context, files []domainmail.OutgoingAttachment) error {
+	if len(files) == 0 {
+		return nil
+	}
+	if err := domainmail.ValidateOutgoingAttachments(files); err != nil {
+		return err
+	}
+	return w.ensureMailAction(ctx, domainaccount.MailActionSendAttachments)
+}
+
+// attachFiles writes the user's files onto a created draft. No files, no request.
+func (w *MailWorkflow) attachFiles(
+	ctx context.Context,
+	draftID domainshared.MessageID,
+	files []domainmail.OutgoingAttachment,
+) error {
+	if len(files) == 0 {
+		return nil
+	}
+	if err := w.provider.AttachFilesToDraft(ctx, w.accountID, draftID, files); err != nil {
+		return &draftStepError{step: DraftStepFiles, err: err}
+	}
+	return nil
 }
 
 // ResolvePendingSend clears the account's marker after the user confirmed
@@ -367,7 +424,12 @@ func (w *MailWorkflow) sendCreatedDraft(
 	}
 	if prepareDraft != nil {
 		if err := prepareDraft(); err != nil {
-			return SendOutcome{Kind: SendDraftNotSent, Pending: ready}, nil
+			outcome := SendOutcome{Kind: SendDraftNotSent, Pending: ready}
+			var stepErr *draftStepError
+			if errors.As(err, &stepErr) {
+				outcome.Step = stepErr.step
+			}
+			return outcome, nil
 		}
 	}
 	sending, err := ready.BeforeDraftSend()

@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	domainmail "einfach-mail/internal/domain/mail"
+	domainshared "einfach-mail/internal/domain/shared"
 )
 
 // Shared provider categories live in the application shared package.
@@ -183,13 +184,13 @@ var (
 )
 
 var (
-	ErrDraftCreationAlreadyPending  = errors.New("a previous draft save needs to be resolved")
-	ErrPendingDraftCreationNotFound = errors.New("the pending draft save no longer exists")
-	ErrPendingDraftCreationMismatch = errors.New("the pending draft save does not match the requested operation")
+	ErrDraftSaveAlreadyPending  = errors.New("a previous draft save needs to be resolved")
+	ErrPendingDraftSaveNotFound = errors.New("the pending draft save no longer exists")
+	ErrPendingDraftSaveMismatch = errors.New("the pending draft save does not match the requested operation")
 )
 
 type PendingDraftResolutionRequiredError struct {
-	Pending domainmail.PendingDraftCreation
+	Pending domainmail.PendingDraftSave
 }
 
 func (e *PendingDraftResolutionRequiredError) Error() string {
@@ -197,14 +198,43 @@ func (e *PendingDraftResolutionRequiredError) Error() string {
 }
 
 func (e *PendingDraftResolutionRequiredError) Is(target error) bool {
-	return target == ErrDraftCreationAlreadyPending
+	return target == ErrDraftSaveAlreadyPending
 }
+
+// ErrDraftSaveIncomplete reports a save that wrote part of the draft and then
+// stopped. The draft on the server holds the confirmed part only.
+var ErrDraftSaveIncomplete = errors.New("the draft was saved only in part")
+
+// PartialDraftSaveError reports a multi-write save that stopped after it had
+// dispatched at least one write. DraftID names the draft that holds the written
+// part. Uncertain is true when the failing write may have reached the server. A
+// provider returns it only after the draft exists and never retries the write.
+type PartialDraftSaveError struct {
+	DraftID   domainshared.MessageID
+	Uncertain bool
+	Cause     error
+}
+
+func (e *PartialDraftSaveError) Error() string {
+	if e.Uncertain {
+		return "the draft save stopped and its last write may have reached the server"
+	}
+	return "the draft save stopped after part of it was written"
+}
+
+// Is makes an uncertain stop match ErrDraftSaveOutcomeUnknown, so callers that
+// keep markers for unknown outcomes keep them.
+func (e *PartialDraftSaveError) Is(target error) bool {
+	return target == ErrDraftSaveIncomplete || (e.Uncertain && target == ErrDraftSaveOutcomeUnknown)
+}
+
+func (e *PartialDraftSaveError) Unwrap() error { return e.Cause }
 
 // RejectedDraftNeedsResolutionError reports a rejected draft creation whose
 // local marker could not be cleared. The marker stays until the user resolves
 // it.
 type RejectedDraftNeedsResolutionError struct {
-	Pending  domainmail.PendingDraftCreation
+	Pending  domainmail.PendingDraftSave
 	Provider error
 	Cache    error
 }

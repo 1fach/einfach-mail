@@ -36,15 +36,22 @@ func (p *Provider) LoadServerDraft(
 }
 
 // CreateServerDraft implements [appmail.MailProvider]. One CreateItem saves the draft to
-// Drafts, tagged with operationID. It is never retried.
+// Drafts, tagged with operationID. Its MIME carries the files in additions, so the draft and
+// its files are one write. It is never retried. With files, one GetItem after the write
+// gives the files the server holds, and a failed read is a *appmail.PartialDraftSaveError
+// that names the draft.
 func (p *Provider) CreateServerDraft(
 	ctx context.Context,
 	accountID domainshared.AccountID,
 	operationID domainmail.DraftOperationID,
 	content domainmail.DraftContent,
+	additions []domainmail.OutgoingAttachment,
 ) (domainmail.VersionedServerDraft, error) {
 	if content.From().IsSome() {
 		return domainmail.VersionedServerDraft{}, appshared.ErrUnsupportedOperation
+	}
+	if err := domainmail.ValidateOutgoingAttachments(additions); err != nil {
+		return domainmail.VersionedServerDraft{}, appmail.ErrDraftSaveRejected
 	}
 	session, err := p.requireSession(accountID)
 	if err != nil {
@@ -53,7 +60,7 @@ func (p *Provider) CreateServerDraft(
 	resp, err := ews.Call[wire.ItemResponse](ctx, session.ews, wire.CreateMimeMessage{
 		Disposition: wire.SaveOnly,
 		SavedFolder: wire.Distinguished("drafts"),
-		MIME:        draftMIME(session, content),
+		MIME:        draftMIME(session, content, additions),
 		Bcc:         mailboxesOf(content.Bcc()),
 		ExtraProperties: []wire.ExtendedProperty{{
 			FieldURI: wire.DraftOperationProperty,
@@ -68,7 +75,31 @@ func (p *Provider) CreateServerDraft(
 		return domainmail.VersionedServerDraft{}, err
 	}
 	session.rememberItemID(created)
-	return confirmedDraft(accountID, created, content, appmail.ErrDraftSaveOutcomeUnknown)
+	if len(additions) == 0 {
+		return confirmedDraft(accountID, created, content, appmail.ErrDraftSaveOutcomeUnknown)
+	}
+	id, err := domainshared.NewMessageID(created.ID)
+	if err != nil {
+		return domainmail.VersionedServerDraft{}, appmail.ErrDraftSaveOutcomeUnknown
+	}
+	return readSavedDraft(ctx, session, accountID, id)
+}
+
+// readSavedDraft reads a draft the save has written, to give its files and version. The write
+// is done, so a failed read leaves the save unconfirmed and is an uncertain stop.
+func readSavedDraft(
+	ctx context.Context,
+	session *accountSession,
+	accountID domainshared.AccountID,
+	id domainshared.MessageID,
+) (domainmail.VersionedServerDraft, error) {
+	read, err := readDraft(ctx, session, accountID, id)
+	if err != nil {
+		return domainmail.VersionedServerDraft{}, &appmail.PartialDraftSaveError{
+			DraftID: id, Uncertain: true, Cause: mapDraftReadError(err),
+		}
+	}
+	return read.draft, nil
 }
 
 // RecoverServerDraftCreation implements [appmail.MailProvider]. It finds the draft tagged
@@ -140,26 +171,153 @@ func (p *Provider) UpdateServerDraft(
 	if err := preflightDraft(ctx, session, accountID, source); err != nil {
 		return domainmail.VersionedServerDraft{}, err
 	}
-	op, err := wire.UpdateDraftMessage(
-		wire.ItemID{ID: source.MessageID().Value(), ChangeKey: source.Version().Value()},
-		draftPatch(source.Content(), update.Updated()),
-	)
-	if err != nil {
-		return domainmail.VersionedServerDraft{}, appshared.ErrInvalidResponse
+	save := draftSave{
+		session: session,
+		id:      source.MessageID(),
+		current: wire.ItemID{ID: source.MessageID().Value(), ChangeKey: source.Version().Value()},
 	}
-	resp, err := ews.Call[wire.ItemResponse](ctx, session.ews, op)
+	if !source.Content().Equal(update.Updated()) {
+		if err := save.updateFields(ctx, source.Content(), update.Updated()); err != nil {
+			return domainmail.VersionedServerDraft{}, err
+		}
+	}
+	if !update.ChangesFiles() {
+		return confirmedDraftWithFiles(accountID, save.current, update.Updated(), source.Attachments())
+	}
+	if removals := update.Removals(); len(removals) > 0 {
+		if err := save.removeFiles(ctx, removals); err != nil {
+			return domainmail.VersionedServerDraft{}, err
+		}
+	}
+	if additions := update.Additions(); len(additions) > 0 {
+		if err := save.addFiles(ctx, additions); err != nil {
+			return domainmail.VersionedServerDraft{}, err
+		}
+	}
+	return readSavedDraft(ctx, session, accountID, save.id)
+}
+
+// draftSave tracks one update of a draft that may be more than one write. current is the item
+// the next write names, with the change key the last confirmed write returned. A failure of the
+// first write is a plain error, because nothing of this save is on the server yet. A failure
+// after a confirmed write is a *appmail.PartialDraftSaveError.
+type draftSave struct {
+	session *accountSession
+	id      domainshared.MessageID
+	current wire.ItemID
+	wrote   bool
+}
+
+// fail returns the error of a step. uncertain is true when the step may have reached the server.
+func (d *draftSave) fail(err error, uncertain bool) error {
+	if !d.wrote {
+		if uncertain {
+			return fmt.Errorf("%w: %w", appmail.ErrDraftSaveOutcomeUnknown, err)
+		}
+		return err
+	}
+	return &appmail.PartialDraftSaveError{DraftID: d.id, Uncertain: uncertain, Cause: err}
+}
+
+// stepFailure maps the error of a dispatched write and says whether it may have been applied.
+func stepFailure(err error) (mapped error, uncertain bool) {
+	mapped = mapDraftWriteError(err, appmail.ErrDraftSaveOutcomeUnknown, appmail.ErrDraftSaveRejected)
+	return mapped, appshared.OutcomeUnknown(mapped, appmail.ErrDraftSaveOutcomeUnknown)
+}
+
+// responseFailure maps an Error-class response message. It is a refusal, except for the codes
+// that mean Exchange may have run the operation.
+func responseFailure(err error) (mapped error, uncertain bool) {
+	if isUncertainEWSWriteError(err) {
+		return mapDraftWriteError(err, appmail.ErrDraftSaveOutcomeUnknown, appmail.ErrDraftSaveRejected), true
+	}
+	if isDraftConflict(err) {
+		return appmail.ErrDraftChanged, false
+	}
+	return mapDraftResponseError(err, appmail.ErrDraftSaveRejected), false
+}
+
+// updateFields is one UpdateItem under NeverOverwrite.
+func (d *draftSave) updateFields(ctx context.Context, from, to domainmail.DraftContent) error {
+	op, err := wire.UpdateDraftMessage(d.current, draftPatch(from, to))
 	if err != nil {
-		return domainmail.VersionedServerDraft{}, mapDraftWriteError(err, appmail.ErrDraftSaveOutcomeUnknown, appmail.ErrDraftSaveRejected)
+		return appshared.ErrInvalidResponse
+	}
+	resp, err := ews.Call[wire.ItemResponse](ctx, d.session.ews, op)
+	if err != nil {
+		return d.fail(stepFailure(err))
 	}
 	written, err := singleWrittenItem(resp, appmail.ErrDraftSaveOutcomeUnknown, appmail.ErrDraftSaveRejected)
 	if err != nil {
-		return domainmail.VersionedServerDraft{}, err
+		return d.fail(err, errors.Is(err, appmail.ErrDraftSaveOutcomeUnknown))
 	}
-	if written.ID != source.MessageID().Value() {
-		return domainmail.VersionedServerDraft{}, appmail.ErrDraftSaveOutcomeUnknown
+	if written.ID != d.id.Value() {
+		return d.fail(appmail.ErrDraftSaveOutcomeUnknown, true)
 	}
-	session.rememberItemID(written)
-	return confirmedDraft(accountID, written, update.Updated(), appmail.ErrDraftSaveOutcomeUnknown)
+	d.session.rememberItemID(written)
+	d.current, d.wrote = written, true
+	return nil
+}
+
+// removeFiles is one DeleteAttachment for every removal.
+func (d *draftSave) removeFiles(ctx context.Context, removals []domainmail.AttachmentID) error {
+	ids := make([]string, 0, len(removals))
+	for _, id := range removals {
+		ids = append(ids, id.Value())
+	}
+	resp, err := ews.Call[wire.DeleteAttachmentResponse](ctx, d.session.ews, wire.DeleteAttachment{IDs: ids})
+	if err != nil {
+		return d.fail(stepFailure(err))
+	}
+	msg, err := resp.Messages.Single()
+	if err != nil {
+		return d.fail(appmail.ErrDraftSaveOutcomeUnknown, true)
+	}
+	if err := msg.Err(); err != nil {
+		return d.fail(responseFailure(err))
+	}
+	d.confirmRoot(msg.RootItemID)
+	return nil
+}
+
+// addFiles is one CreateAttachment for every addition. Exchange answers one message for each
+// file and may apply some of them, so an answer that is not a clean success for every file
+// leaves the save uncertain, and the read that follows shows what landed.
+func (d *draftSave) addFiles(ctx context.Context, additions []domainmail.OutgoingAttachment) error {
+	files := make([]wire.FileAttachment, 0, len(additions))
+	for _, addition := range additions {
+		files = append(files, wire.FileAttachment{
+			Name: addition.Name(), ContentType: addition.ContentType(), Content: addition.Bytes(),
+		})
+	}
+	resp, err := ews.Call[wire.AttachmentResponse](ctx, d.session.ews, wire.CreateAttachment{Parent: d.current, Files: files})
+	if err != nil {
+		return d.fail(stepFailure(err))
+	}
+	if len(resp.Messages.Items) != len(files) {
+		return d.fail(appmail.ErrDraftSaveOutcomeUnknown, true)
+	}
+	var root wire.AttachmentID
+	for _, msg := range resp.Messages.Items {
+		if err := msg.Err(); err != nil {
+			mapped, _ := responseFailure(err)
+			d.wrote = true
+			return d.fail(mapped, true)
+		}
+		if len(msg.Attachments.Items) == 1 {
+			root = msg.Attachments.Items[0].AttachmentID
+		}
+	}
+	d.confirmRoot(&wire.AttachmentRootItemID{RootItemID: root.RootItemID, RootItemChangeKey: root.RootItemChangeKey})
+	return nil
+}
+
+// confirmRoot takes the item and change key an attachment write answered with.
+func (d *draftSave) confirmRoot(root *wire.AttachmentRootItemID) {
+	d.wrote = true
+	if root != nil && root.RootItemID == d.id.Value() && root.RootItemChangeKey != "" {
+		d.current = wire.ItemID{ID: root.RootItemID, ChangeKey: root.RootItemChangeKey}
+	}
 }
 
 // DiscardServerDraft implements [appmail.MailProvider]. It reads the draft, refuses when its
@@ -289,7 +447,8 @@ func decodeDraft(accountID domainshared.AccountID, it wire.Item) (readDraftResul
 	if isDraft, known := it.IsDraft.Get(); !known || !isDraft {
 		return readDraftResult{}, errDraftNotEditable
 	}
-	if hasAttachments, known := it.HasAttachments.Get(); !known || hasAttachments {
+	files, ok := draftFiles(it)
+	if !ok {
 		return readDraftResult{}, errDraftNotEditable
 	}
 	if !strings.EqualFold(strings.TrimSpace(it.ItemClass), "IPM.Note") {
@@ -327,11 +486,46 @@ func decodeDraft(accountID domainshared.AccountID, it wire.Item) (readDraftResul
 	if err != nil {
 		return readDraftResult{}, appshared.ErrInvalidResponse
 	}
+	if draft, err = draft.WithAttachments(files); err != nil {
+		return readDraftResult{}, errDraftNotEditable
+	}
 	result := readDraftResult{draft: draft, tag: domainshared.None[string]()}
 	if tag, ok := it.ExtendedProperties.Lookup(wire.DraftOperationProperty); ok {
 		result.tag = domainshared.Some(tag)
 	}
 	return result, nil
+}
+
+// draftFiles returns the files of a draft read. It fails closed: a read that does not say whether
+// the draft has attachments, or that says it has some and lists none, cannot show what a save
+// would keep. Only a file attachment passes. An attached item, a reference, a contact photo and
+// an inline file are not files the composer shows, and domainmail.CheckDraftAttachments decides
+// the rest.
+func draftFiles(it wire.Item) ([]domainmail.Attachment, bool) {
+	has, known := it.HasAttachments.Get()
+	if !known || (has && len(it.Attachments.Items) == 0) {
+		return nil, false
+	}
+	files := make([]domainmail.Attachment, 0, len(it.Attachments.Items))
+	for _, att := range it.Attachments.Items {
+		if mapEWSAttachmentKind(att.XMLName.Local) != domainmail.AttachmentKindFile || att.IsContactPhoto {
+			return nil, false
+		}
+		id, err := domainmail.NewAttachmentID(att.AttachmentID.ID)
+		if err != nil {
+			return nil, false
+		}
+		size := domainshared.None[int64]()
+		if n, ok := att.Size.Get(); ok {
+			size = domainshared.Some(n)
+		}
+		file, err := domainmail.NewAttachment(id, att.Name, att.ContentType, size, domainmail.AttachmentKindFile, att.IsInline)
+		if err != nil {
+			return nil, false
+		}
+		files = append(files, file)
+	}
+	return files, true
 }
 
 // draftBody returns a text body, or an HTML body as the server sent it. A truncated body, or
@@ -402,6 +596,21 @@ func singleWrittenItem(resp wire.ItemResponse, unknown, rejected error) (wire.It
 	return msg.Items.Items[0].ItemID, nil
 }
 
+// confirmedDraftWithFiles is confirmedDraft for an update that left the files alone, so the draft
+// holds the files its source held.
+func confirmedDraftWithFiles(
+	accountID domainshared.AccountID,
+	id wire.ItemID,
+	content domainmail.DraftContent,
+	files []domainmail.Attachment,
+) (domainmail.VersionedServerDraft, error) {
+	draft, err := confirmedDraft(accountID, id, content, appmail.ErrDraftSaveOutcomeUnknown)
+	if err != nil {
+		return domainmail.VersionedServerDraft{}, err
+	}
+	return draft.WithAttachments(files)
+}
+
 // confirmedDraft binds the server-issued id and change key to the content that was written.
 func confirmedDraft(
 	accountID domainshared.AccountID,
@@ -424,7 +633,7 @@ func confirmedDraft(
 	return draft, nil
 }
 
-func draftMIME(session *accountSession, content domainmail.DraftContent) []byte {
+func draftMIME(session *accountSession, content domainmail.DraftContent, additions []domainmail.OutgoingAttachment) []byte {
 	return buildComposeMIME(mimeComposeParams{
 		From:     session.settings.MailboxAddress(),
 		To:       recipientAddresses(content.To()),
@@ -433,7 +642,7 @@ func draftMIME(session *accountSession, content domainmail.DraftContent) []byte 
 		Body:     content.Body().PlainText(),
 		HTMLBody: content.Body().HTML(),
 		IsHTML:   content.Body().IsHTML(),
-	}, nil)
+	}, additions)
 }
 
 func mailboxesOf(list []domainmail.Recipient) []wire.Mailbox {

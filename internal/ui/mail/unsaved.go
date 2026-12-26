@@ -26,8 +26,8 @@ func (cs *composerState) holdsUnsavedInput(htmlOK bool) bool {
 	case cs.status == composerAccepted, cs.status == composerAcceptedNeedsResolution, cs.status == composerDraftDiscarded:
 		// The provider has the message, or already discarded the draft.
 		return false
-	case len(cs.attachments) > 0:
-		// A draft keeps no attachments.
+	case cs.changesFiles():
+		// Picked files and removals of a draft's files are not saved yet.
 		return true
 	case cs.bound:
 		return cs.differsFromDraft(htmlOK)

@@ -25,6 +25,7 @@ var draftEditPaths = Paths{
 	FieldURI{FieldURI: "item:Body"},
 	FieldURI{FieldURI: "item:IsDraft"},
 	FieldURI{FieldURI: "item:HasAttachments"},
+	FieldURI{FieldURI: "item:Attachments"},
 	FieldURI{FieldURI: "message:ToRecipients"},
 	FieldURI{FieldURI: "message:CcRecipients"},
 	FieldURI{FieldURI: "message:BccRecipients"},

@@ -2,6 +2,7 @@ package applicationtest
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -30,7 +31,7 @@ type MailCache struct {
 	states          map[domainmail.FolderReference]appmail.SyncState
 	writeMarkers    map[domainmail.FolderReference]bool
 	pending         domainshared.Option[domainmail.PendingSend]
-	pendingDraft    domainshared.Option[domainmail.PendingDraftCreation]
+	pendingDraft    domainshared.Option[domainmail.PendingDraftSave]
 	signature       domainmail.Signature
 	masterCats      []domainmail.MasterCategory
 	contacts        []domainmail.Contact
@@ -116,13 +117,13 @@ func (c *MailCache) SeedPendingSend(pending domainmail.PendingSend) {
 	c.pending = domainshared.Some(pending)
 }
 
-func (c *MailCache) SeedPendingDraftCreation(pending domainmail.PendingDraftCreation) {
+func (c *MailCache) SeedPendingDraftSave(pending domainmail.PendingDraftSave) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.pendingDraft = domainshared.Some(pending)
 }
 
-func (c *MailCache) PendingDraft() (domainmail.PendingDraftCreation, bool) {
+func (c *MailCache) PendingDraft() (domainmail.PendingDraftSave, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.pendingDraft.Get()
@@ -935,50 +936,67 @@ func (c *MailCache) ClearPendingSend(
 	return nil
 }
 
-func (c *MailCache) LoadPendingDraftCreation(
+func (c *MailCache) LoadPendingDraftSave(
 	_ context.Context,
 	account domainshared.AccountID,
-) (domainmail.PendingDraftCreation, bool, error) {
+) (domainmail.PendingDraftSave, bool, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if err := c.begin("LoadPendingDraftCreation", account); err != nil {
-		return domainmail.PendingDraftCreation{}, false, err
+	if err := c.begin("LoadPendingDraftSave", account); err != nil {
+		return domainmail.PendingDraftSave{}, false, err
 	}
 	pending, found := c.pendingDraft.Get()
 	return pending, found, nil
 }
 
-func (c *MailCache) StagePendingDraftCreation(_ context.Context, pending domainmail.PendingDraftCreation) error {
+func (c *MailCache) StagePendingDraftSave(_ context.Context, pending domainmail.PendingDraftSave) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if err := c.begin("StagePendingDraftCreation", pending.AccountID()); err != nil {
+	if err := c.begin("StagePendingDraftSave", pending.AccountID()); err != nil {
 		return err
 	}
 	if c.pendingDraft.IsSome() {
-		return appmail.ErrDraftCreationAlreadyPending
+		return appmail.ErrDraftSaveAlreadyPending
 	}
 	c.pendingDraft = domainshared.Some(pending)
 	return nil
 }
 
-func (c *MailCache) ClearPendingDraftCreation(
+func (c *MailCache) AdvancePendingDraftSave(_ context.Context, pending domainmail.PendingDraftSave) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.begin("AdvancePendingDraftSave", pending.AccountID()); err != nil {
+		return err
+	}
+	stored, found := c.pendingDraft.Get()
+	if !found {
+		return appmail.ErrPendingDraftSaveNotFound
+	}
+	if stored.OperationID() != pending.OperationID() {
+		return appmail.ErrPendingDraftSaveMismatch
+	}
+	c.pendingDraft = domainshared.Some(pending)
+	return nil
+}
+
+func (c *MailCache) ClearPendingDraftSave(
 	_ context.Context,
 	account domainshared.AccountID,
 	operationID domainmail.DraftOperationID,
 ) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if err := c.begin("ClearPendingDraftCreation", account); err != nil {
+	if err := c.begin("ClearPendingDraftSave", account); err != nil {
 		return err
 	}
 	stored, found := c.pendingDraft.Get()
 	if !found {
-		return appmail.ErrPendingDraftCreationNotFound
+		return appmail.ErrPendingDraftSaveNotFound
 	}
 	if stored.OperationID() != operationID {
-		return appmail.ErrPendingDraftCreationMismatch
+		return appmail.ErrPendingDraftSaveMismatch
 	}
-	c.pendingDraft = domainshared.None[domainmail.PendingDraftCreation]()
+	c.pendingDraft = domainshared.None[domainmail.PendingDraftSave]()
 	return nil
 }
 
@@ -1052,6 +1070,8 @@ type MailProvider struct {
 	// nobody else addressed and nothing for a forward to drop.
 	ReplyContextFn       func() (domainmail.ReplyContext, error)
 	SetDraftRecipientsFn func(recipients domainmail.ReplyAllRecipients) error
+	// AttachFilesFn replaces the default no-op that succeeds.
+	AttachFilesFn func(files []domainmail.OutgoingAttachment) error
 
 	// SearchFn is nil for a provider without server search.
 	SearchFn func(
@@ -1084,15 +1104,16 @@ type MailProvider struct {
 	AttachmentBytesByID  map[string][]byte
 	DownloadAttachmentFn func(folder domainmail.FolderReference, messageID domainshared.MessageID, attachmentID domainmail.AttachmentID) ([]byte, error)
 
-	sentBodies      []string
-	sentOutgoing    []domainmail.OutgoingBody
-	sentFroms       []domainshared.Option[domainmail.Recipient]
-	sentAttachments [][]domainmail.OutgoingAttachment
-	senderOverrides []domainmail.SenderClassificationOverride
-	categoryWrites  [][]domainmail.CategoryName
-	createdDrafts   []domainmail.DraftContent
-	draftOperations []domainmail.DraftOperationID
-	draftUpdates    []domainmail.DraftUpdate
+	sentBodies        []string
+	sentOutgoing      []domainmail.OutgoingBody
+	sentFroms         []domainshared.Option[domainmail.Recipient]
+	sentAttachments   [][]domainmail.OutgoingAttachment
+	senderOverrides   []domainmail.SenderClassificationOverride
+	categoryWrites    [][]domainmail.CategoryName
+	createdDrafts     []domainmail.DraftContent
+	createdDraftFiles [][]domainmail.OutgoingAttachment
+	draftOperations   []domainmail.DraftOperationID
+	draftUpdates      []domainmail.DraftUpdate
 }
 
 func (p *MailProvider) CategoryWrites() [][]domainmail.CategoryName {
@@ -1120,7 +1141,7 @@ func (p *MailProvider) SentFroms() []domainshared.Option[domainmail.Recipient] {
 	return slices.Clone(p.sentFroms)
 }
 
-// SentAttachments covers SendMail calls only.
+// SentAttachments lists the files each send, reply, reply-all or forward carried.
 func (p *MailProvider) SentAttachments() [][]domainmail.OutgoingAttachment {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -1137,9 +1158,14 @@ func (p *MailProvider) SentOutgoingBodies() []domainmail.OutgoingBody {
 	return slices.Clone(p.sentOutgoing)
 }
 
-func (p *MailProvider) recordSend(body domainmail.OutgoingBody, from domainshared.Option[domainmail.Recipient]) {
+func (p *MailProvider) recordSend(
+	body domainmail.OutgoingBody,
+	from domainshared.Option[domainmail.Recipient],
+	files []domainmail.OutgoingAttachment,
+) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	p.sentAttachments = append(p.sentAttachments, files)
 	p.sentBodies = append(p.sentBodies, body.PlainText())
 	p.sentOutgoing = append(p.sentOutgoing, body)
 	p.sentFroms = append(p.sentFroms, from)
@@ -1514,10 +1540,7 @@ func (p *MailProvider) VerifiedSenders(context.Context, domainshared.AccountID) 
 }
 
 func (p *MailProvider) SendMail(_ context.Context, _ domainshared.AccountID, draft domainmail.Draft) error {
-	p.recordSend(draft.OutgoingBody(), draft.From())
-	p.mu.Lock()
-	p.sentAttachments = append(p.sentAttachments, draft.Attachments())
-	p.mu.Unlock()
+	p.recordSend(draft.OutgoingBody(), draft.From(), draft.Attachments())
 	return p.send("SendMail")
 }
 
@@ -1555,7 +1578,7 @@ func (p *MailProvider) DownloadMessageAttachment(
 }
 
 func (p *MailProvider) ReplyToMessage(_ context.Context, _ domainshared.AccountID, draft domainmail.ReplyDraft) error {
-	p.recordSend(draft.OutgoingBody(), draft.From())
+	p.recordSend(draft.OutgoingBody(), draft.From(), draft.Attachments())
 	return p.send("ReplyToMessage")
 }
 
@@ -1606,12 +1629,25 @@ func (p *MailProvider) SetReplyAllDraftRecipients(
 	return nil
 }
 
+func (p *MailProvider) AttachFilesToDraft(
+	_ context.Context,
+	_ domainshared.AccountID,
+	_ domainshared.MessageID,
+	attachments []domainmail.OutgoingAttachment,
+) error {
+	p.write("AttachFilesToDraft")
+	if p.AttachFilesFn != nil {
+		return p.AttachFilesFn(attachments)
+	}
+	return nil
+}
+
 func (p *MailProvider) CreateReplyAllDraft(
 	_ context.Context,
 	_ domainshared.AccountID,
 	draft domainmail.ReplyAllDraft,
 ) (domainshared.MessageID, error) {
-	p.recordSend(draft.OutgoingBody(), draft.From())
+	p.recordSend(draft.OutgoingBody(), draft.From(), draft.Attachments())
 	return p.createDraft("CreateReplyAllDraft")
 }
 
@@ -1620,7 +1656,7 @@ func (p *MailProvider) CreateForwardDraft(
 	_ domainshared.AccountID,
 	submission domainmail.ForwardSubmission,
 ) (domainshared.MessageID, error) {
-	p.recordSend(submission.OutgoingBody(), submission.From())
+	p.recordSend(submission.OutgoingBody(), submission.From(), submission.Attachments())
 	return p.createDraft("CreateForwardDraft")
 }
 
@@ -1657,16 +1693,29 @@ func (p *MailProvider) CreateServerDraft(
 	account domainshared.AccountID,
 	operationID domainmail.DraftOperationID,
 	content domainmail.DraftContent,
+	additions []domainmail.OutgoingAttachment,
 ) (domainmail.VersionedServerDraft, error) {
 	p.write("CreateServerDraft")
 	p.mu.Lock()
 	p.createdDrafts = append(p.createdDrafts, content)
+	p.createdDraftFiles = append(p.createdDraftFiles, slices.Clone(additions))
 	p.draftOperations = append(p.draftOperations, operationID)
 	p.mu.Unlock()
 	if p.CreateServerDraftFn != nil {
 		return p.CreateServerDraftFn(operationID, content)
 	}
-	return serverDraft(account, MessageID("server-draft"), "v1", content)
+	draft, err := serverDraft(account, MessageID("server-draft"), "v1", content)
+	if err != nil {
+		return domainmail.VersionedServerDraft{}, err
+	}
+	return draft.WithAttachments(uploadedFiles(nil, additions))
+}
+
+// CreatedDraftFiles returns the additions of every CreateServerDraft call.
+func (p *MailProvider) CreatedDraftFiles() [][]domainmail.OutgoingAttachment {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return slices.Clone(p.createdDraftFiles)
 }
 
 func (p *MailProvider) RecoverServerDraftCreation(
@@ -1693,7 +1742,35 @@ func (p *MailProvider) UpdateServerDraft(
 	if p.UpdateServerDraftFn != nil {
 		return p.UpdateServerDraftFn(update)
 	}
-	return serverDraft(account, update.Source().MessageID(), "v2", update.Updated())
+	draft, err := serverDraft(account, update.Source().MessageID(), "v2", update.Updated())
+	if err != nil {
+		return domainmail.VersionedServerDraft{}, err
+	}
+	return draft.WithAttachments(uploadedFiles(update.KeptFiles(), update.Additions()))
+}
+
+// AttachSizeOverhead is what the fake adds to the length of an uploaded file,
+// as Exchange and Graph report the MAPI attachment size, which counts every
+// property of the attachment object and not the content alone.
+const AttachSizeOverhead int64 = 384
+
+// uploadedFiles is the file list a server holds after it kept the files in kept
+// and stored the additions under new IDs, each with the reported size.
+func uploadedFiles(kept []domainmail.Attachment, additions []domainmail.OutgoingAttachment) []domainmail.Attachment {
+	files := slices.Clone(kept)
+	for i, addition := range additions {
+		id, err := domainmail.NewAttachmentID(fmt.Sprintf("uploaded-%d-%s", len(files)+i, addition.Name()))
+		if err != nil {
+			continue
+		}
+		file, err := domainmail.NewAttachment(
+			id, addition.Name(), addition.ContentType(), domainshared.Some(addition.Size()+AttachSizeOverhead), domainmail.AttachmentKindFile, false,
+		)
+		if err == nil {
+			files = append(files, file)
+		}
+	}
+	return files
 }
 
 func (p *MailProvider) DiscardServerDraft(

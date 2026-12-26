@@ -65,6 +65,7 @@ const (
 	composerDraftFailed
 	composerDraftConflict
 	composerDraftOutcomeUnknown
+	composerDraftIncomplete
 	composerDraftDiscarding
 	composerDraftDiscarded
 )
@@ -118,6 +119,9 @@ type composerState struct {
 	// source's attachments, and forwardCheckFailed when that could not be read.
 	forwardOmitsAttachments bool
 	forwardCheckFailed      bool
+	// notSentStep is the step that stopped a draft from being sent, for the
+	// composerDraftNotSent text.
+	notSentStep appmail.DraftStep
 
 	// draft is the server draft the composer is bound to once bound. It holds
 	// the server's content, so an edit is saved only when it differs.
@@ -131,7 +135,12 @@ type composerState struct {
 	// unknown. Check Drafts binds the draft it finds only to this message.
 	createAttempt domainshared.Option[domainmail.DraftOperationID]
 
+	// attachments are the files picked from the disk, read when the message is
+	// sent or saved. removed are the files of the bound draft the user took off,
+	// and fileAttempt is what a save that stopped early had in flight.
 	attachments   []SelectedLocalFile
+	removed       []domainmail.AttachmentID
+	fileAttempt   *draftFileAttempt
 	attachPicking bool
 	attachErr     string
 
@@ -645,7 +654,7 @@ func (v *View) buildForwardAttachmentNotice(cs *composerState) {
 	notice := func() string {
 		switch {
 		case cs.forwardOmitsAttachments:
-			return "Attachments are not included when forwarding from this account"
+			return "Attachments of the original are not included when forwarding from this account"
 		case cs.forwardCheckFailed:
 			return "Could not check the message for attachments. Attachments may not be included."
 		default:
@@ -826,7 +835,7 @@ func (v *View) composerStatusDetails(cs *composerState) (msg string, tone theme.
 	case composerCacheFailed:
 		return sendCacheErrorMessage(cs.statusCacheErr), theme.ToneError, true, ""
 	case composerDraftNotSent:
-		return "Reply all was not sent, because its recipients could not be confirmed. It was saved as a draft that may list other recipients. Check them before sending it.", theme.ToneWarning, true, ""
+		return cs.draftNotSentMessage(), theme.ToneWarning, true, ""
 	case composerCacheUnavailable:
 		return "The send status could not be checked. Unlock your keyring before sending again.", theme.ToneError, true, ""
 	case composerDuplicateConfirmation:
@@ -836,12 +845,12 @@ func (v *View) composerStatusDetails(cs *composerState) (msg string, tone theme.
 	}
 }
 
-// draftAttachmentsNote says why a message with attachments cannot be saved as
-// a draft.
-const draftAttachmentsNote = "Remove attachments to save a draft."
-
-func (v *View) draftNoteVisible(cs *composerState) bool {
-	return v.draftWritesSupported() && cs.mode == composerNewMessage && len(cs.attachments) > 0
+// draftNotSentMessage says what stopped the saved draft and what to check on it.
+func (cs *composerState) draftNotSentMessage() string {
+	if cs.notSentStep == appmail.DraftStepFiles {
+		return "The message was not sent, because its files could not be attached. It was saved as a draft that may miss some of them. Check it before sending it."
+	}
+	return "Reply all was not sent, because its recipients could not be confirmed. It was saved as a draft that may list other recipients. Check them before sending it."
 }
 
 func (v *View) buildComposerActions(cs *composerState) {
@@ -968,44 +977,19 @@ func (v *View) submitComposer() {
 	ctx := v.rootCtx
 
 	go func() {
-		if submission.mode == composerNewMessage && len(attached) > 0 {
-			if files == nil {
+		if len(attached) > 0 {
+			withFiles, msg := attachFilesToSubmission(ctx, files, submission, attached)
+			if msg != "" {
 				v.postUI(func() {
 					cs.inFlight = false
 					if v.composer == cs {
 						cs.status = composerInvalidDraft
-						cs.validationErr = "Attachment file access is unavailable. Nothing was sent."
+						cs.validationErr = msg
 					}
 				})
 				return
 			}
-			outgoing := make([]domainmail.OutgoingAttachment, 0, len(attached))
-			for _, f := range attached {
-				att, readErr := files.ReadAttachment(ctx, f.Path, domainmail.MaxOutgoingAttachmentBytes)
-				if readErr != nil {
-					v.postUI(func() {
-						cs.inFlight = false
-						if v.composer == cs {
-							cs.status = composerInvalidDraft
-							cs.validationErr = localAttachmentReadMessage(readErr)
-						}
-					})
-					return
-				}
-				outgoing = append(outgoing, att)
-			}
-			withAtts, attErr := submission.draft.WithAttachments(outgoing)
-			if attErr != nil {
-				v.postUI(func() {
-					cs.inFlight = false
-					if v.composer == cs {
-						cs.status = composerInvalidDraft
-						cs.validationErr = localAttachmentReadMessage(attErr)
-					}
-				})
-				return
-			}
-			submission.draft = withAtts
+			submission = withFiles
 		}
 
 		outcome, sendErr := dispatchComposerSubmission(ctx, workflow, submission)
@@ -1014,6 +998,42 @@ func (v *View) submitComposer() {
 			v.finishComposerSend(cs, outcome, sendErr, pending, found, pendingErr)
 		})
 	}()
+}
+
+// attachFilesToSubmission reads the picked files and puts them on whichever
+// draft the submission holds. A non-empty message means nothing may be sent.
+func attachFilesToSubmission(
+	ctx context.Context,
+	files AttachmentFiles,
+	submission validatedSubmission,
+	attached []SelectedLocalFile,
+) (validatedSubmission, string) {
+	if files == nil {
+		return submission, "Attachment file access is unavailable. Nothing was sent."
+	}
+	outgoing := make([]domainmail.OutgoingAttachment, 0, len(attached))
+	for _, f := range attached {
+		att, err := files.ReadAttachment(ctx, f.Path, domainmail.MaxOutgoingAttachmentBytes)
+		if err != nil {
+			return submission, localAttachmentReadMessage(err)
+		}
+		outgoing = append(outgoing, att)
+	}
+	var err error
+	switch submission.mode {
+	case composerNewMessage:
+		submission.draft, err = submission.draft.WithAttachments(outgoing)
+	case composerReply:
+		submission.replyDraft, err = submission.replyDraft.WithAttachments(outgoing)
+	case composerReplyAll:
+		submission.replyAll, err = submission.replyAll.WithAttachments(outgoing)
+	case composerForward:
+		submission.forward, err = submission.forward.WithAttachments(outgoing)
+	}
+	if err != nil {
+		return submission, localAttachmentReadMessage(err)
+	}
+	return submission, ""
 }
 
 type validatedSubmission struct {
@@ -1182,6 +1202,7 @@ func (v *View) finishComposerSend(
 			v.pendingSend = &pCopy
 			cs.certainty = certaintyUnknown
 			cs.status = composerDraftNotSent
+			cs.notSentStep = outcome.Step
 		}
 		return
 	}

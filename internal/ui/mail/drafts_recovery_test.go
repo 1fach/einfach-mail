@@ -62,7 +62,7 @@ func TestCheckDraftsLeavesAnotherMessageUnbound(t *testing.T) {
 			h := newMailTestHarness(t, draftCapabilities())
 			unknownPlanCreate(t, h)
 			if name == "the app restarted" {
-				h.cache.SeedPendingDraftCreation(domainmail.NewPendingDraftCreation(
+				h.cache.SeedPendingDraftSave(domainmail.NewPendingDraftSave(
 					h.accountID, domainmail.NewDraftOperationID(), domainshared.Some("Plan"), h.now))
 			}
 			tt := startDraftTester(t, h)
@@ -116,7 +116,7 @@ func TestCheckDraftsNotCreatedLeavesAnotherMessageAlone(t *testing.T) {
 func TestCheckDraftsWithNoMessageOpenOpensTheFoundDraft(t *testing.T) {
 	h := newMailTestHarness(t, draftCapabilities())
 	unknownPlanCreate(t, h)
-	h.cache.SeedPendingDraftCreation(domainmail.NewPendingDraftCreation(
+	h.cache.SeedPendingDraftSave(domainmail.NewPendingDraftSave(
 		h.accountID, domainmail.NewDraftOperationID(), domainshared.Some("Plan"), h.now))
 	tt := startDraftTester(t, h)
 	waitMailUntil(t, tt, func() bool { return h.view.pendingDraft != nil }, "marker loaded")
@@ -175,7 +175,7 @@ func TestOnlyAnUnknownCreateRecordsItsMarker(t *testing.T) {
 			return domainmail.VersionedServerDraft{}, appmail.ErrDraftSaveOutcomeUnknown
 		}
 		foundOther(t, h)
-		h.cache.SeedPendingDraftCreation(domainmail.NewPendingDraftCreation(
+		h.cache.SeedPendingDraftSave(domainmail.NewPendingDraftSave(
 			h.accountID, domainmail.NewDraftOperationID(), domainshared.None[string](), h.now))
 		tt := startDraftTester(t, h)
 		waitMailUntil(t, tt, func() bool { return h.view.pendingDraft != nil }, "marker loaded")
@@ -197,12 +197,12 @@ func TestOnlyAnUnknownCreateRecordsItsMarker(t *testing.T) {
 	t.Run("a create refused by a marker the page had not loaded", func(t *testing.T) {
 		h := newMailTestHarness(t, draftCapabilities())
 		foundOther(t, h)
-		h.cache.SeedPendingDraftCreation(domainmail.NewPendingDraftCreation(
+		h.cache.SeedPendingDraftSave(domainmail.NewPendingDraftSave(
 			h.accountID, domainmail.NewDraftOperationID(), domainshared.None[string](), h.now))
-		h.cache.Fail("LoadPendingDraftCreation", errors.New("synthetic cache failure"))
+		h.cache.Fail("LoadPendingDraftSave", errors.New("synthetic cache failure"))
 		tt := startDraftTester(t, h)
 		openNewComposerWith(t, tt, "bob@example.test", "Lunch", "Body")
-		h.cache.Fail("LoadPendingDraftCreation", nil)
+		h.cache.Fail("LoadPendingDraftSave", nil)
 		cs := h.view.composer
 		h.view.commit(h.view.saveDraft)
 		waitMailUntil(t, tt, func() bool { return h.view.pendingDraft != nil && !cs.inFlight }, "marker found by the save")

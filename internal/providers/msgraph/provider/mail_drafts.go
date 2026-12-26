@@ -10,6 +10,7 @@ import (
 	"einfach-mail/internal/domain/shared"
 	"einfach-mail/internal/providers/msgraph/auth"
 	"einfach-mail/internal/providers/msgraph/transport"
+	"einfach-mail/internal/providers/msgraph/wire"
 )
 
 // LoadServerDraft reads one draft for editing. It is a read, so the transport may retry a
@@ -24,15 +25,17 @@ func (p *Provider) LoadServerDraft(
 	})
 }
 
-// CreateServerDraft creates one draft tagged with operationID without retrying.
+// CreateServerDraft creates one draft tagged with operationID, then uploads its files, without
+// retrying any write.
 func (p *Provider) CreateServerDraft(
 	ctx context.Context,
 	accountID shared.AccountID,
 	operationID domainmail.DraftOperationID,
 	content domainmail.DraftContent,
+	additions []domainmail.OutgoingAttachment,
 ) (domainmail.VersionedServerDraft, error) {
 	return runDraftOp(ctx, p, accountID, func(opCtx context.Context, token *auth.AccessToken) (domainmail.VersionedServerDraft, error) {
-		return p.api.CreateServerDraft(opCtx, accountID, operationID, content, token)
+		return p.api.CreateServerDraft(opCtx, accountID, operationID, content, additions, token)
 	})
 }
 
@@ -100,6 +103,14 @@ func runDraftOp[T any](
 }
 
 func mapDraftGraphError(err error) error {
+	var partial *wire.PartialDraftSave
+	if errors.As(err, &partial) {
+		return &appmail.PartialDraftSaveError{
+			DraftID:   partial.DraftID,
+			Uncertain: partial.Uncertain,
+			Cause:     mapDraftGraphError(partial.Err),
+		}
+	}
 	var rateLimit *transport.RateLimitError
 	if errors.As(err, &rateLimit) {
 		return mapMailGraphError(err)
@@ -121,6 +132,8 @@ func mapDraftGraphError(err error) error {
 		return appmail.ErrDraftNotEditable
 	case errors.Is(err, transport.ErrDraftNotFound):
 		return appmail.ErrDraftCreationNotFound
+	case errors.Is(err, transport.ErrAttachmentTooLarge):
+		return appmail.ErrAttachmentTooLarge
 	default:
 		return mapMailGraphError(err)
 	}

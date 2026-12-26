@@ -608,6 +608,25 @@ func (c *Client) DeleteServerDraft(
 	return classifyServerDraftDelete(resp, c.maxBytes, c.now())
 }
 
+// DeleteDraftAttachment executes a single DELETE of one file of a saved draft with zero
+// automatic retry. Only a 204 is success. It takes no entity tag, because Graph documents
+// none for an attachment.
+func (c *Client) DeleteDraftAttachment(ctx context.Context, target URL, token *auth.AccessToken) error {
+	spec := requestSpec{
+		method:       http.MethodDelete,
+		target:       target,
+		prefer:       preferImmutableID,
+		uncertainErr: ErrDraftSaveOutcomeUnknown,
+	}
+	resp, err := c.doOnce(ctx, spec, token)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	return classifyDraftAttachmentDelete(resp, c.now())
+}
+
 // DeleteTempDraft performs a best-effort single DELETE of a temporary attachment draft
 // with Prefer: IdType="ImmutableId" and zero automatic retry.
 func (c *Client) DeleteTempDraft(

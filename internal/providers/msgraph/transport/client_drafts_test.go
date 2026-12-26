@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -143,5 +144,46 @@ func TestClient_DraftOperationsAskForTheUnfilteredHTML(t *testing.T) {
 		if got := prefer.Load(); got != tc.want {
 			t.Errorf("%s: Prefer = %q, want %q", name, got, tc.want)
 		}
+	}
+}
+
+func TestClient_DeleteDraftAttachmentSendsOneRequestAndClassifiesTheAnswer(t *testing.T) {
+	t.Parallel()
+	tok := syntheticAccessToken(t)
+	for name, tc := range map[string]struct {
+		status int
+		want   error
+	}{
+		"deleted":          {http.StatusNoContent, nil},
+		"token rejected":   {http.StatusUnauthorized, transport.ErrAccessTokenRejected},
+		"access denied":    {http.StatusForbidden, transport.ErrAccessDenied},
+		"gone":             {http.StatusNotFound, transport.ErrDraftChanged},
+		"rejected":         {http.StatusBadRequest, transport.ErrDraftSaveRejected},
+		"server error":     {http.StatusInternalServerError, transport.ErrDraftSaveOutcomeUnknown},
+		"timeout":          {http.StatusRequestTimeout, transport.ErrDraftSaveOutcomeUnknown},
+		"conflict":         {http.StatusConflict, transport.ErrDraftSaveOutcomeUnknown},
+		"undocumented 200": {http.StatusOK, transport.ErrDraftSaveOutcomeUnknown},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var hits atomic.Int32
+			var method, path string
+			_, authority, client := newTLSFixture(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				hits.Add(1)
+				method, path = r.Method, r.URL.EscapedPath()
+				w.WriteHeader(tc.status)
+			}))
+			target, err := authority.MessageAttachmentURL("draft-1", "file-1")
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = client.DeleteDraftAttachment(context.Background(), target, tok)
+			if tc.want == nil && err != nil || tc.want != nil && !errors.Is(err, tc.want) {
+				t.Fatalf("error = %v, want %v", err, tc.want)
+			}
+			if hits.Load() != 1 || method != http.MethodDelete || !strings.HasSuffix(path, "/attachments/file-1") {
+				t.Fatalf("requests = %d, %s %s, want one DELETE of the attachment path", hits.Load(), method, path)
+			}
+		})
 	}
 }

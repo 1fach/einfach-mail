@@ -90,34 +90,6 @@ func TestInlineComposerFillsTheCompactPaneWithTheSidebarToggle(t *testing.T) {
 	}
 }
 
-func TestFooterNoteSaysWhatToChangeToSaveADraft(t *testing.T) {
-	h := newPopoutHarness(t)
-	cs := openInline(t, h)
-	noNote := func() bool { return !h.tt.HasText(draftAttachmentsNote) }
-	if !noNote() {
-		t.Fatal("a draft note shows although Save draft is available")
-	}
-	openedComposer(t, h.mailTestHarness, h.tt)
-	if !noNote() {
-		t.Fatalf("a draft note shows with no file attached; texts=%q", h.tt.Texts())
-	}
-	if save, ok := h.tt.AccessByRole(ui.RoleButton, "Save draft"); !ok || save.Disabled {
-		t.Errorf("Save draft: found=%v disabled=%v", ok, save.Disabled)
-	}
-	h.view.commit(func() {
-		cs.attachments = []SelectedLocalFile{{Path: "/synthetic/a.txt", Name: "a.txt", ContentType: "text/plain", Size: 1}}
-	})
-	h.tt.Frame()
-	if noNote() {
-		t.Fatalf("a file lacks the attachments note; texts=%q", h.tt.Texts())
-	}
-	h.view.commit(func() { cs.attachments = nil })
-	h.tt.Frame()
-	if !noNote() {
-		t.Fatal("a draft note stayed after its cause went")
-	}
-}
-
 func TestFooterDiscardLabelsFollowTheDraftBinding(t *testing.T) {
 	h := newPopoutHarness(t)
 	cs := openInline(t, h)

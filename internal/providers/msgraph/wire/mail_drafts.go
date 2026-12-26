@@ -3,6 +3,8 @@ package wire
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"strings"
 
 	"einfach-mail/internal/domain/mail"
@@ -31,7 +33,24 @@ type wireServerDraft struct {
 	IsDraft                       *bool               `json:"isDraft"`
 	HasAttachments                *bool               `json:"hasAttachments"`
 	SingleValueExtendedProperties []wireDraftProperty `json:"singleValueExtendedProperties"`
+	// Attachments is the expanded file list of a draft read. A create or update
+	// answer carries none.
+	Attachments         []wireAttachment `json:"attachments"`
+	AttachmentsNextLink *string          `json:"attachments@odata.nextLink"`
 }
+
+// PartialDraftSave is returned by a save that wrote the draft and then stopped. DraftID names the
+// draft that holds the written part. Uncertain is true when the failing step may have reached the
+// server. Err is the failing step's own error.
+type PartialDraftSave struct {
+	DraftID   shared.MessageID
+	Uncertain bool
+	Err       error
+}
+
+func (e *PartialDraftSave) Error() string { return "draft save stopped after part of it was written" }
+
+func (e *PartialDraftSave) Unwrap() error { return e.Err }
 
 type decodedDraft struct {
 	draft mail.VersionedServerDraft
@@ -75,7 +94,7 @@ func (a *API) readServerDraft(
 	if err := json.Unmarshal(raw, &message); err != nil {
 		return decodedDraft{}, transport.ErrInvalidResponse
 	}
-	read, err := message.decode(accountID)
+	read, err := message.decode(accountID, true)
 	if err != nil {
 		return decodedDraft{}, err
 	}
@@ -86,14 +105,18 @@ func (a *API) readServerDraft(
 }
 
 // CreateServerDraft creates one draft with a single POST /me/messages, tagged with
-// operationID, and returns the draft the server confirms. The write is never retried.
-// Any answer that does not prove the draft matches the request is an unknown outcome,
-// because the draft may exist.
+// operationID. The write is never retried. Any answer that does not prove the draft matches
+// the request is an unknown outcome, because the draft may exist.
+//
+// With additions it then uploads each file to the draft, one write each and never retried, and
+// reads the draft once more, so the draft it returns carries its files as the server holds
+// them. A step that fails after the draft exists is a *PartialDraftSave.
 func (a *API) CreateServerDraft(
 	ctx context.Context,
 	accountID shared.AccountID,
 	operationID mail.DraftOperationID,
 	content mail.DraftContent,
+	additions []mail.OutgoingAttachment,
 	token *auth.AccessToken,
 ) (mail.VersionedServerDraft, error) {
 	target, err := a.authority.MessagesCreateURL()
@@ -112,7 +135,7 @@ func (a *API) CreateServerDraft(
 	if err != nil {
 		return mail.VersionedServerDraft{}, err
 	}
-	read, err := decodeDraftAnswer(raw, accountID)
+	read, err := decodeDraftAnswer(raw, accountID, false)
 	if err != nil {
 		return mail.VersionedServerDraft{}, transport.ErrDraftSaveOutcomeUnknown
 	}
@@ -122,7 +145,100 @@ func (a *API) CreateServerDraft(
 	if !sameDraftContent(read.draft.Content(), content) {
 		return mail.VersionedServerDraft{}, transport.ErrDraftSaveOutcomeUnknown
 	}
+	if len(additions) == 0 {
+		return read.draft, nil
+	}
+	steps := a.draftFileSteps(read.draft.MessageID(), nil, additions, token)
+	return a.finishDraftSave(ctx, accountID, read.draft.MessageID(), content, steps, true, token)
+}
+
+// draftStep is one write of a draft save.
+type draftStep func(ctx context.Context) error
+
+// draftFileSteps lists the writes that bring a draft's files to the requested state: each removal
+// is one DELETE, and each addition one POST, or an upload session for a large file.
+func (a *API) draftFileSteps(
+	draftID shared.MessageID,
+	removals []mail.AttachmentID,
+	additions []mail.OutgoingAttachment,
+	token *auth.AccessToken,
+) []draftStep {
+	steps := make([]draftStep, 0, len(removals)+len(additions))
+	for _, id := range removals {
+		steps = append(steps, func(ctx context.Context) error {
+			target, err := a.authority.MessageAttachmentURL(draftID.Value(), id.Value())
+			if err != nil {
+				return err
+			}
+			return a.transport.DeleteDraftAttachment(ctx, target, token)
+		})
+	}
+	for _, addition := range additions {
+		steps = append(steps, func(ctx context.Context) error {
+			if addition.Size() < mail.GraphSimpleAttachmentLimitBytes {
+				return a.uploadSmallAttachment(ctx, draftID, addition, token)
+			}
+			return a.uploadLargeAttachment(ctx, draftID, addition, token)
+		})
+	}
+	return steps
+}
+
+// finishDraftSave runs the file writes and then reads the draft once. A save that has already
+// written something (wrote) turns any later failure into a *PartialDraftSave. A failure of the
+// very first write stays a plain error, because nothing of this save is on the server yet. The
+// final read must show the content the save asked for, or the save is not confirmed.
+func (a *API) finishDraftSave(
+	ctx context.Context,
+	accountID shared.AccountID,
+	draftID shared.MessageID,
+	want mail.DraftContent,
+	steps []draftStep,
+	wrote bool,
+	token *auth.AccessToken,
+) (mail.VersionedServerDraft, error) {
+	for _, step := range steps {
+		err := step(ctx)
+		if err == nil {
+			wrote = true
+			continue
+		}
+		uncertain := draftStepUncertain(err)
+		if !wrote {
+			if uncertain {
+				return mail.VersionedServerDraft{}, fmt.Errorf("%w: %w", transport.ErrDraftSaveOutcomeUnknown, err)
+			}
+			return mail.VersionedServerDraft{}, err
+		}
+		return mail.VersionedServerDraft{}, &PartialDraftSave{DraftID: draftID, Uncertain: uncertain, Err: err}
+	}
+	read, err := a.readServerDraft(ctx, accountID, draftID, token)
+	if err != nil {
+		return mail.VersionedServerDraft{}, &PartialDraftSave{DraftID: draftID, Uncertain: true, Err: err}
+	}
+	if !sameDraftContent(read.draft.Content(), want) {
+		return mail.VersionedServerDraft{}, &PartialDraftSave{DraftID: draftID, Uncertain: true, Err: transport.ErrDraftSaveOutcomeUnknown}
+	}
 	return read.draft, nil
+}
+
+// draftStepUncertain reports whether a failed write may have reached the server. Only an answer
+// that proves the request was refused or not processed is definite. Every other failure of a
+// write to a saved draft, a lost connection, a server error or a cancellation, is uncertain, and
+// so is a failed upload, because a lost final answer may follow a stored file.
+func draftStepUncertain(err error) bool {
+	var rateLimit *transport.RateLimitError
+	switch {
+	case errors.As(err, &rateLimit),
+		errors.Is(err, transport.ErrAccessTokenRejected),
+		errors.Is(err, transport.ErrAccessDenied),
+		errors.Is(err, transport.ErrAttachmentTooLarge),
+		errors.Is(err, transport.ErrMessageNotFound),
+		errors.Is(err, transport.ErrDraftChanged),
+		errors.Is(err, transport.ErrDraftSaveRejected):
+		return false
+	}
+	return true
 }
 
 // RecoverServerDraftCreation lists the drafts tagged with operationID with one safe GET.
@@ -156,7 +272,7 @@ func (a *API) RecoverServerDraftCreation(
 	if len(page.Value) == 0 {
 		return mail.VersionedServerDraft{}, transport.ErrDraftNotFound
 	}
-	read, err := decodeDraftAnswer(page.Value[0], accountID)
+	read, err := decodeDraftAnswer(page.Value[0], accountID, true)
 	if err != nil {
 		return mail.VersionedServerDraft{}, transport.ErrDraftSaveOutcomeUnknown
 	}
@@ -166,10 +282,13 @@ func (a *API) RecoverServerDraftCreation(
 	return read.draft, nil
 }
 
-// UpdateServerDraft replaces the draft's changed fields. It reads the draft first and
+// UpdateServerDraft replaces the draft's changed fields and files. It reads the draft first and
 // refuses with transport.ErrDraftChanged when its change key is not the one the caller
 // holds. The PATCH is then conditional on the entity tag of that read, so a draft changed
-// in between is refused by the server. The write is never retried.
+// in between is refused by the server. Each removal and each upload is a further write after
+// it, none of them retried, and a read after the last write gives the draft's files and
+// version. A step that fails after an earlier one was written is a *PartialDraftSave. A draft
+// whose files the update does not touch keeps the files of its source.
 func (a *API) UpdateServerDraft(
 	ctx context.Context,
 	accountID shared.AccountID,
@@ -185,28 +304,34 @@ func (a *API) UpdateServerDraft(
 	if err != nil {
 		return mail.VersionedServerDraft{}, err
 	}
-	if !changed {
+	if !changed && !update.ChangesFiles() {
 		return current.draft, nil
 	}
-	target, err := a.authority.MessageUpdateURL(source.MessageID().Value())
-	if err != nil {
-		return mail.VersionedServerDraft{}, err
+	if changed {
+		target, err := a.authority.MessageUpdateURL(source.MessageID().Value())
+		if err != nil {
+			return mail.VersionedServerDraft{}, err
+		}
+		raw, err := a.transport.PatchJSON(ctx, transport.PatchJSONRequest{
+			Operation: transport.PatchServerDraftUpdate,
+			URL:       target,
+			Body:      payload,
+			IfMatch:   current.etag,
+		}, token)
+		if err != nil {
+			return mail.VersionedServerDraft{}, err
+		}
+		read, err := decodeDraftAnswer(raw, accountID, false)
+		if err != nil || read.draft.MessageID() != source.MessageID() ||
+			!sameDraftContent(read.draft.Content(), update.Updated()) {
+			return mail.VersionedServerDraft{}, transport.ErrDraftSaveOutcomeUnknown
+		}
+		if !update.ChangesFiles() {
+			return read.draft.WithAttachments(source.Attachments())
+		}
 	}
-	raw, err := a.transport.PatchJSON(ctx, transport.PatchJSONRequest{
-		Operation: transport.PatchServerDraftUpdate,
-		URL:       target,
-		Body:      payload,
-		IfMatch:   current.etag,
-	}, token)
-	if err != nil {
-		return mail.VersionedServerDraft{}, err
-	}
-	read, err := decodeDraftAnswer(raw, accountID)
-	if err != nil || read.draft.MessageID() != source.MessageID() ||
-		!sameDraftContent(read.draft.Content(), update.Updated()) {
-		return mail.VersionedServerDraft{}, transport.ErrDraftSaveOutcomeUnknown
-	}
-	return read.draft, nil
+	steps := a.draftFileSteps(source.MessageID(), update.Removals(), update.Additions(), token)
+	return a.finishDraftSave(ctx, accountID, source.MessageID(), update.Updated(), steps, changed, token)
 }
 
 // DiscardServerDraft deletes the draft under the same read-then-conditional-write rule as
@@ -263,19 +388,22 @@ func (a *API) preflightServerDraft(
 	return read, nil
 }
 
-func decodeDraftAnswer(raw []byte, accountID shared.AccountID) (decodedDraft, error) {
+// decodeDraftAnswer decodes one message. withFiles is true for an expanded read, which must
+// carry the draft's files. A create or update answer carries none, so its draft holds none and
+// the caller supplies the files it knows.
+func decodeDraftAnswer(raw []byte, accountID shared.AccountID, withFiles bool) (decodedDraft, error) {
 	var message wireServerDraft
 	if err := json.Unmarshal(raw, &message); err != nil {
 		return decodedDraft{}, transport.ErrInvalidResponse
 	}
-	return message.decode(accountID)
+	return message.decode(accountID, withFiles)
 }
 
 // decode applies the fail-closed editable-draft rules. It returns transport.ErrDraftNotEditable
 // for a message that is not known to be an attachment-free draft with a text or HTML body and
 // strictly valid addresses, and transport.ErrInvalidResponse for a record that lacks a required
 // field. An HTML body passes as the server sent it, for the application to check.
-func (m wireServerDraft) decode(accountID shared.AccountID) (decodedDraft, error) {
+func (m wireServerDraft) decode(accountID shared.AccountID, withFiles bool) (decodedDraft, error) {
 	if m.ID == nil || m.ChangeKey == nil || m.Body == nil || m.Body.ContentType == nil ||
 		m.To == nil || m.Cc == nil || m.Bcc == nil {
 		return decodedDraft{}, transport.ErrInvalidResponse
@@ -288,7 +416,7 @@ func (m wireServerDraft) decode(accountID shared.AccountID) (decodedDraft, error
 	if err != nil {
 		return decodedDraft{}, transport.ErrInvalidRecord
 	}
-	if m.IsDraft == nil || !*m.IsDraft || m.HasAttachments == nil || *m.HasAttachments {
+	if m.IsDraft == nil || !*m.IsDraft {
 		return decodedDraft{}, transport.ErrDraftNotEditable
 	}
 	body, ok := draftBody(m.Body)
@@ -303,6 +431,15 @@ func (m wireServerDraft) decode(accountID shared.AccountID) (decodedDraft, error
 	if err != nil {
 		return decodedDraft{}, transport.ErrInvalidRecord
 	}
+	if withFiles {
+		files, ok := m.files()
+		if !ok {
+			return decodedDraft{}, transport.ErrDraftNotEditable
+		}
+		if draft, err = draft.WithAttachments(files); err != nil {
+			return decodedDraft{}, transport.ErrDraftNotEditable
+		}
+	}
 	read := decodedDraft{draft: draft, operationTag: shared.None[string]()}
 	if m.ETag != nil {
 		read.etag = *m.ETag
@@ -313,6 +450,28 @@ func (m wireServerDraft) decode(accountID shared.AccountID) (decodedDraft, error
 		}
 	}
 	return read, nil
+}
+
+// files returns the draft's files from an expanded read. It fails closed: a read that does not
+// say whether the draft has attachments, that lacks the expanded list, that holds a further page
+// of files, or that says the draft has files and lists none cannot show what a save would keep.
+// Which files the composer supports is decided by mail.CheckDraftAttachments.
+func (m wireServerDraft) files() ([]mail.Attachment, bool) {
+	if m.HasAttachments == nil || m.Attachments == nil || m.AttachmentsNextLink != nil {
+		return nil, false
+	}
+	if *m.HasAttachments && len(m.Attachments) == 0 {
+		return nil, false
+	}
+	files := make([]mail.Attachment, 0, len(m.Attachments))
+	for _, item := range m.Attachments {
+		file, err := item.toDomain()
+		if err != nil {
+			return nil, false
+		}
+		files = append(files, file)
+	}
+	return files, true
 }
 
 // draftBody returns a text body, or an HTML body as the server sent it. An HTML body over

@@ -13,29 +13,29 @@ import (
 	domainshared "einfach-mail/internal/domain/shared"
 )
 
-func TestPendingDraftCreationLifecycleAndReopen(t *testing.T) {
+func TestPendingDraftSaveLifecycleAndReopen(t *testing.T) {
 	t.Parallel()
 
 	env := newMailTestEnv(t)
 	ctx := context.Background()
 	now := time.Date(2030, 1, 7, 10, 0, 0, 123, time.UTC)
 
-	if _, found, err := env.cache.LoadPendingDraftCreation(ctx, env.accountID); err != nil || found {
-		t.Fatalf("LoadPendingDraftCreation on an empty cache = (%v, %v), want not found", found, err)
+	if _, found, err := env.cache.LoadPendingDraftSave(ctx, env.accountID); err != nil || found {
+		t.Fatalf("LoadPendingDraftSave on an empty cache = (%v, %v), want not found", found, err)
 	}
-	pending := domainmail.NewPendingDraftCreation(env.accountID, domainmail.NewDraftOperationID(), domainshared.Some("Synthetic subject"), now)
-	if err := env.cache.StagePendingDraftCreation(ctx, pending); err != nil {
-		t.Fatalf("StagePendingDraftCreation failed: %v", err)
+	pending := domainmail.NewPendingDraftSave(env.accountID, domainmail.NewDraftOperationID(), domainshared.Some("Synthetic subject"), now)
+	if err := env.cache.StagePendingDraftSave(ctx, pending); err != nil {
+		t.Fatalf("StagePendingDraftSave failed: %v", err)
 	}
-	other := domainmail.NewPendingDraftCreation(env.accountID, domainmail.NewDraftOperationID(), domainshared.None[string](), now)
-	if err := env.cache.StagePendingDraftCreation(ctx, other); !errors.Is(err, appmail.ErrDraftCreationAlreadyPending) {
-		t.Fatalf("second StagePendingDraftCreation error = %v, want ErrDraftCreationAlreadyPending", err)
+	other := domainmail.NewPendingDraftSave(env.accountID, domainmail.NewDraftOperationID(), domainshared.None[string](), now)
+	if err := env.cache.StagePendingDraftSave(ctx, other); !errors.Is(err, appmail.ErrDraftSaveAlreadyPending) {
+		t.Fatalf("second StagePendingDraftSave error = %v, want ErrDraftSaveAlreadyPending", err)
 	}
 
 	reopened := env.reopen(t)
-	loaded, found, err := reopened.LoadPendingDraftCreation(ctx, env.accountID)
+	loaded, found, err := reopened.LoadPendingDraftSave(ctx, env.accountID)
 	if err != nil || !found {
-		t.Fatalf("LoadPendingDraftCreation after reopen = (%v, %v), want found", found, err)
+		t.Fatalf("LoadPendingDraftSave after reopen = (%v, %v), want found", found, err)
 	}
 	if loaded.OperationID() != pending.OperationID() || loaded.AccountID() != env.accountID || !loaded.CreatedAt().Equal(now) {
 		t.Errorf("loaded marker = %v, want the staged one", loaded)
@@ -44,50 +44,115 @@ func TestPendingDraftCreationLifecycleAndReopen(t *testing.T) {
 		t.Errorf("loaded subject = %v", loaded.Subject())
 	}
 
-	if err := reopened.ClearPendingDraftCreation(ctx, env.accountID, other.OperationID()); !errors.Is(err, appmail.ErrPendingDraftCreationMismatch) {
-		t.Fatalf("clear with another operation = %v, want ErrPendingDraftCreationMismatch", err)
+	if err := reopened.ClearPendingDraftSave(ctx, env.accountID, other.OperationID()); !errors.Is(err, appmail.ErrPendingDraftSaveMismatch) {
+		t.Fatalf("clear with another operation = %v, want ErrPendingDraftSaveMismatch", err)
 	}
-	if _, found, _ := reopened.LoadPendingDraftCreation(ctx, env.accountID); !found {
+	if _, found, _ := reopened.LoadPendingDraftSave(ctx, env.accountID); !found {
 		t.Fatal("a mismatched clear removed the marker")
 	}
-	if err := reopened.ClearPendingDraftCreation(ctx, env.accountID, pending.OperationID()); err != nil {
-		t.Fatalf("ClearPendingDraftCreation failed: %v", err)
+	if err := reopened.ClearPendingDraftSave(ctx, env.accountID, pending.OperationID()); err != nil {
+		t.Fatalf("ClearPendingDraftSave failed: %v", err)
 	}
-	if err := reopened.ClearPendingDraftCreation(ctx, env.accountID, pending.OperationID()); !errors.Is(err, appmail.ErrPendingDraftCreationNotFound) {
-		t.Fatalf("clear when absent = %v, want ErrPendingDraftCreationNotFound", err)
+	if err := reopened.ClearPendingDraftSave(ctx, env.accountID, pending.OperationID()); !errors.Is(err, appmail.ErrPendingDraftSaveNotFound) {
+		t.Fatalf("clear when absent = %v, want ErrPendingDraftSaveNotFound", err)
 	}
-	if err := reopened.StagePendingDraftCreation(ctx, other); err != nil {
+	if err := reopened.StagePendingDraftSave(ctx, other); err != nil {
 		t.Fatalf("staging after a clear failed: %v", err)
 	}
 }
 
-func TestPendingDraftCreationRejectsAnotherAccount(t *testing.T) {
+func TestPendingDraftSaveAdvancesThroughItsPhasesAndSurvivesReopen(t *testing.T) {
 	t.Parallel()
 
 	env := newMailTestEnv(t)
 	ctx := context.Background()
-	foreign := domainmail.NewPendingDraftCreation(env.otherID, domainmail.NewDraftOperationID(), domainshared.None[string](), time.Now())
-	if err := env.cache.StagePendingDraftCreation(ctx, foreign); !errors.Is(err, appshared.ErrCacheAccountMismatch) {
+	now := time.Date(2030, 1, 7, 10, 0, 0, 0, time.UTC)
+	draftID, _ := domainshared.NewMessageID("saved-draft-1")
+	created := domainmail.NewPendingDraftSave(env.accountID, domainmail.NewDraftOperationID(), domainshared.Some("Synthetic"), now).WithFiles()
+
+	if err := env.cache.AdvancePendingDraftSave(ctx, created); !errors.Is(err, appmail.ErrPendingDraftSaveNotFound) {
+		t.Fatalf("advance with no marker = %v, want ErrPendingDraftSaveNotFound", err)
+	}
+	if err := env.cache.StagePendingDraftSave(ctx, created); err != nil {
+		t.Fatal(err)
+	}
+	step := created.ForDraft(draftID, true)
+	if err := env.cache.AdvancePendingDraftSave(ctx, step); err != nil {
+		t.Fatalf("advance to the uncertain step failed: %v", err)
+	}
+	loaded, found, err := env.reopen(t).LoadPendingDraftSave(ctx, env.accountID)
+	if err != nil || !found {
+		t.Fatalf("Load after reopen = (%v, %v)", found, err)
+	}
+	if id, named := loaded.DraftID().Get(); !named || id != draftID || loaded.Phase() != domainmail.DraftSaveStepUncertain || !loaded.HasFiles() {
+		t.Fatalf("loaded = (%v, files %v), want the uncertain step on the draft with files", loaded.Phase(), loaded.HasFiles())
+	}
+	if loaded.OperationID() != created.OperationID() {
+		t.Error("an advance changed the operation of the marker")
+	}
+
+	incomplete := step.ForDraft(draftID, false)
+	if err := env.cache.AdvancePendingDraftSave(ctx, incomplete); err != nil {
+		t.Fatalf("advance to incomplete failed: %v", err)
+	}
+	if again, _, _ := env.cache.LoadPendingDraftSave(ctx, env.accountID); again.Phase() != domainmail.DraftSaveIncomplete {
+		t.Fatalf("phase = %v, want incomplete", again.Phase())
+	}
+	other := domainmail.NewPendingDraftSave(env.accountID, domainmail.NewDraftOperationID(), domainshared.None[string](), now).ForDraft(draftID, true)
+	if err := env.cache.AdvancePendingDraftSave(ctx, other); !errors.Is(err, appmail.ErrPendingDraftSaveMismatch) {
+		t.Fatalf("advance of another operation = %v, want ErrPendingDraftSaveMismatch", err)
+	}
+}
+
+func TestPendingDraftSaveRowThatContradictsItsPhaseFailsClosed(t *testing.T) {
+	t.Parallel()
+
+	env := newMailTestEnv(t)
+	ctx := context.Background()
+	pending := domainmail.NewPendingDraftSave(env.accountID, domainmail.NewDraftOperationID(), domainshared.None[string](), time.Now())
+	if err := env.cache.StagePendingDraftSave(ctx, pending); err != nil {
+		t.Fatal(err)
+	}
+	// The table's checks refuse this row, so a damaged cache cannot reach the decoder through SQL.
+	if _, err := env.accountDB.DB().ExecContext(ctx, `UPDATE mail_pending_draft_save SET phase = 'incomplete'`); err == nil {
+		t.Fatal("the cache accepted a draft-less marker in a phase that needs a draft")
+	}
+	if _, err := env.accountDB.DB().ExecContext(ctx, `UPDATE mail_pending_draft_save SET phase = 'incomplete', draft_id = 'draft-1', has_files = 1`); err != nil {
+		t.Fatal(err)
+	}
+	loaded, found, err := env.cache.LoadPendingDraftSave(ctx, env.accountID)
+	if err != nil || !found || loaded.Phase() != domainmail.DraftSaveIncomplete || !loaded.HasFiles() {
+		t.Fatalf("Load = (%v, %v, %v), want the incomplete marker with files", loaded.Phase(), found, err)
+	}
+}
+
+func TestPendingDraftSaveRejectsAnotherAccount(t *testing.T) {
+	t.Parallel()
+
+	env := newMailTestEnv(t)
+	ctx := context.Background()
+	foreign := domainmail.NewPendingDraftSave(env.otherID, domainmail.NewDraftOperationID(), domainshared.None[string](), time.Now())
+	if err := env.cache.StagePendingDraftSave(ctx, foreign); !errors.Is(err, appshared.ErrCacheAccountMismatch) {
 		t.Errorf("Stage for another account = %v, want ErrCacheAccountMismatch", err)
 	}
-	if _, _, err := env.cache.LoadPendingDraftCreation(ctx, env.otherID); !errors.Is(err, appshared.ErrCacheAccountMismatch) {
+	if _, _, err := env.cache.LoadPendingDraftSave(ctx, env.otherID); !errors.Is(err, appshared.ErrCacheAccountMismatch) {
 		t.Errorf("Load for another account = %v, want ErrCacheAccountMismatch", err)
 	}
-	if err := env.cache.ClearPendingDraftCreation(ctx, env.otherID, domainmail.NewDraftOperationID()); !errors.Is(err, appshared.ErrCacheAccountMismatch) {
+	if err := env.cache.ClearPendingDraftSave(ctx, env.otherID, domainmail.NewDraftOperationID()); !errors.Is(err, appshared.ErrCacheAccountMismatch) {
 		t.Errorf("Clear for another account = %v, want ErrCacheAccountMismatch", err)
 	}
 }
 
-func TestPendingDraftCreationStoresNoBodyOrAddress(t *testing.T) {
+func TestPendingDraftSaveStoresNoBodyOrAddress(t *testing.T) {
 	t.Parallel()
 
 	env := newMailTestEnv(t)
 	ctx := context.Background()
-	pending := domainmail.NewPendingDraftCreation(env.accountID, domainmail.NewDraftOperationID(), domainshared.None[string](), time.Now())
-	if err := env.cache.StagePendingDraftCreation(ctx, pending); err != nil {
+	pending := domainmail.NewPendingDraftSave(env.accountID, domainmail.NewDraftOperationID(), domainshared.None[string](), time.Now())
+	if err := env.cache.StagePendingDraftSave(ctx, pending); err != nil {
 		t.Fatal(err)
 	}
-	rows, err := env.accountDB.DB().QueryContext(ctx, `PRAGMA table_info(mail_pending_draft_creation)`)
+	rows, err := env.accountDB.DB().QueryContext(ctx, `PRAGMA table_info(mail_pending_draft_save)`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +168,7 @@ func TestPendingDraftCreationStoresNoBodyOrAddress(t *testing.T) {
 		}
 		columns = append(columns, name)
 	}
-	want := []string{"account_id", "operation_id", "subject", "created_seconds", "created_nanoseconds"}
+	want := []string{"account_id", "operation_id", "subject", "created_seconds", "created_nanoseconds", "phase", "draft_id", "has_files"}
 	if len(columns) != len(want) {
 		t.Fatalf("columns = %v, want %v: the marker holds no body and no address", columns, want)
 	}
@@ -114,19 +179,19 @@ func TestPendingDraftCreationStoresNoBodyOrAddress(t *testing.T) {
 	}
 }
 
-func TestPendingDraftCreationDamagedRowFailsClosed(t *testing.T) {
+func TestPendingDraftSaveDamagedRowFailsClosed(t *testing.T) {
 	t.Parallel()
 
 	env := newMailTestEnv(t)
 	ctx := context.Background()
-	pending := domainmail.NewPendingDraftCreation(env.accountID, domainmail.NewDraftOperationID(), domainshared.None[string](), time.Now())
-	if err := env.cache.StagePendingDraftCreation(ctx, pending); err != nil {
+	pending := domainmail.NewPendingDraftSave(env.accountID, domainmail.NewDraftOperationID(), domainshared.None[string](), time.Now())
+	if err := env.cache.StagePendingDraftSave(ctx, pending); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := env.accountDB.DB().ExecContext(ctx, `UPDATE mail_pending_draft_creation SET operation_id = 'not-a-uuid'`); err != nil {
+	if _, err := env.accountDB.DB().ExecContext(ctx, `UPDATE mail_pending_draft_save SET operation_id = 'not-a-uuid'`); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := env.cache.LoadPendingDraftCreation(ctx, env.accountID); !errors.Is(err, appshared.ErrCacheInvalidData) {
+	if _, _, err := env.cache.LoadPendingDraftSave(ctx, env.accountID); !errors.Is(err, appshared.ErrCacheInvalidData) {
 		t.Fatalf("Load of a damaged marker = %v, want ErrCacheInvalidData", err)
 	}
 }

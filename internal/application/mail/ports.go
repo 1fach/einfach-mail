@@ -413,19 +413,24 @@ type MailCache interface {
 		accountID domainshared.AccountID,
 		operationID domainmail.SendOperationID,
 	) error
-	// LoadPendingDraftCreation returns the account's unresolved, body-free draft
-	// creation marker.
-	LoadPendingDraftCreation(
+	// LoadPendingDraftSave returns the account's unresolved, body-free marker
+	// of a draft save that is not known to be complete.
+	LoadPendingDraftSave(
 		ctx context.Context,
 		accountID domainshared.AccountID,
-	) (domainmail.PendingDraftCreation, bool, error)
-	// StagePendingDraftCreation durably stores a draft creation marker before
-	// dispatch. An existing marker is ErrDraftCreationAlreadyPending.
-	StagePendingDraftCreation(ctx context.Context, pending domainmail.PendingDraftCreation) error
-	// ClearPendingDraftCreation removes only the marker with operationID. A
-	// different marker is ErrPendingDraftCreationMismatch, and none is
-	// ErrPendingDraftCreationNotFound.
-	ClearPendingDraftCreation(
+	) (domainmail.PendingDraftSave, bool, error)
+	// StagePendingDraftSave durably stores a draft save marker before the
+	// first write. An existing marker is ErrDraftSaveAlreadyPending.
+	StagePendingDraftSave(ctx context.Context, pending domainmail.PendingDraftSave) error
+	// AdvancePendingDraftSave replaces the phase, draft and file flag of the
+	// stored marker with the same operation ID, and keeps its subject and
+	// creation time. A different marker is ErrPendingDraftSaveMismatch, and none
+	// is ErrPendingDraftSaveNotFound.
+	AdvancePendingDraftSave(ctx context.Context, pending domainmail.PendingDraftSave) error
+	// ClearPendingDraftSave removes only the marker with operationID. A
+	// different marker is ErrPendingDraftSaveMismatch, and none is
+	// ErrPendingDraftSaveNotFound.
+	ClearPendingDraftSave(
 		ctx context.Context,
 		accountID domainshared.AccountID,
 		operationID domainmail.DraftOperationID,
@@ -701,6 +706,17 @@ type MailProvider interface {
 		draftID domainshared.MessageID,
 		recipients domainmail.ReplyAllRecipients,
 	) error
+	// AttachFilesToDraft puts the user's own files on a reply-all or forward
+	// draft CreateReplyAllDraft or CreateForwardDraft returned, one write each,
+	// and stops at the first failure. A provider that creates the draft with
+	// the files already in it returns nil without a request. It is never
+	// retried, and the draft stays unsent when it fails.
+	AttachFilesToDraft(
+		ctx context.Context,
+		accountID domainshared.AccountID,
+		draftID domainshared.MessageID,
+		attachments []domainmail.OutgoingAttachment,
+	) error
 	CreateForwardDraft(
 		ctx context.Context,
 		accountID domainshared.AccountID,
@@ -709,22 +725,27 @@ type MailProvider interface {
 	SendDraft(ctx context.Context, accountID domainshared.AccountID, draftID domainshared.MessageID) error
 	// LoadServerDraft reads one draft from the server for editing. It
 	// performs no write. It returns ErrDraftNotEditable unless the message is
-	// known to be a draft without attachments, with no HTML body and with
+	// known to be a draft whose files the composer can show (see
+	// domainmail.CheckDraftAttachments), with a body the app checks, and with
 	// addresses that all parse, and ErrDraftChanged when the draft is gone.
+	// The draft carries its files, read in the same request as its version.
 	LoadServerDraft(
 		ctx context.Context,
 		accountID domainshared.AccountID,
 		messageID domainshared.MessageID,
 	) (domainmail.VersionedServerDraft, error)
-	// CreateServerDraft creates one draft in the server's Drafts folder and
-	// tags it with operationID so RecoverServerDraftCreation can find it. It
-	// returns the draft as the server holds it, or ErrDraftSaveOutcomeUnknown
-	// when the request may have reached the server. It is never retried.
+	// CreateServerDraft creates one draft in the server's Drafts folder with
+	// the files in additions, and tags it with operationID so
+	// RecoverServerDraftCreation can find it. It returns the draft as one read
+	// after the last write holds it, or ErrDraftSaveOutcomeUnknown when the
+	// first write may have reached the server. A save that wrote the draft and
+	// then stopped is a *PartialDraftSaveError. No write is retried.
 	CreateServerDraft(
 		ctx context.Context,
 		accountID domainshared.AccountID,
 		operationID domainmail.DraftOperationID,
 		content domainmail.DraftContent,
+		additions []domainmail.OutgoingAttachment,
 	) (domainmail.VersionedServerDraft, error)
 	// RecoverServerDraftCreation looks in Drafts for the draft tagged with
 	// operationID. It performs no write. Exactly one match is returned,
@@ -735,11 +756,12 @@ type MailProvider interface {
 		accountID domainshared.AccountID,
 		operationID domainmail.DraftOperationID,
 	) (domainmail.VersionedServerDraft, error)
-	// UpdateServerDraft replaces the draft's content if the server still holds
-	// the update's source version, and returns the draft at its new version.
-	// It returns ErrDraftChanged for another version or a missing draft, and
-	// ErrDraftSaveOutcomeUnknown when the request may have reached the server.
-	// It is never retried.
+	// UpdateServerDraft replaces the draft's content and files if the server
+	// still holds the update's source version, and returns the draft as one
+	// read after the last write holds it. It returns ErrDraftChanged for another
+	// version or a missing draft, and ErrDraftSaveOutcomeUnknown when the first
+	// write may have reached the server. A save that wrote part of the update
+	// and then stopped is a *PartialDraftSaveError. No write is retried.
 	UpdateServerDraft(
 		ctx context.Context,
 		accountID domainshared.AccountID,

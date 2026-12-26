@@ -112,10 +112,8 @@ func (p *Provider) SendMail(
 		IsHTML:   draft.OutgoingBody().IsHTML(),
 	}
 	attachments := draft.Attachments()
-	if len(attachments) > 0 {
-		if err := domainmail.ValidateOutgoingAttachments(attachments); err != nil {
-			return appmail.ErrSendRejected
-		}
+	if err := checkOutgoingFiles(attachments); err != nil {
+		return err
 	}
 	rawMIME := buildComposeMIME(params, attachments)
 	_, err = dispatchCreateMime(ctx, session, wire.CreateMimeMessage{
@@ -136,6 +134,9 @@ func (p *Provider) ReplyToMessage(
 	}
 	if draft.From().IsSome() {
 		return appshared.ErrUnsupportedOperation
+	}
+	if err := checkOutgoingFiles(draft.Attachments()); err != nil {
+		return err
 	}
 	session, err := p.requireSession(accountID)
 	if err != nil {
@@ -158,7 +159,7 @@ func (p *Provider) ReplyToMessage(
 		Body:       draft.OutgoingBody().PlainText(),
 		HTMLBody:   draft.OutgoingBody().HTML(),
 		IsHTML:     draft.OutgoingBody().IsHTML(),
-	}, nil)
+	}, draft.Attachments())
 	_, err = dispatchCreateMime(ctx, session, wire.CreateMimeMessage{
 		Disposition: wire.SendAndSaveCopy,
 		SavedFolder: wire.Distinguished("sentitems"),
@@ -266,6 +267,9 @@ func (p *Provider) CreateReplyAllDraft(
 	if draft.From().IsSome() {
 		return domainshared.MessageID{}, appshared.ErrUnsupportedOperation
 	}
+	if err := checkOutgoingFiles(draft.Attachments()); err != nil {
+		return domainshared.MessageID{}, err
+	}
 	session, err := p.requireSession(accountID)
 	if err != nil {
 		return domainshared.MessageID{}, err
@@ -284,7 +288,7 @@ func (p *Provider) CreateReplyAllDraft(
 		Body:       draft.OutgoingBody().PlainText(),
 		HTMLBody:   draft.OutgoingBody().HTML(),
 		IsHTML:     draft.OutgoingBody().IsHTML(),
-	}, nil)
+	}, draft.Attachments())
 	return dispatchCreateMime(ctx, session, wire.CreateMimeMessage{
 		Disposition: wire.SaveOnly,
 		SavedFolder: wire.Distinguished("drafts"),
@@ -304,6 +308,18 @@ func (p *Provider) SetReplyAllDraftRecipients(
 	return nil
 }
 
+// AttachFilesToDraft implements [appmail.MailProvider]. The EWS reply-all and
+// forward drafts are created from MIME that already holds the files, so there
+// is nothing to upload and no request is made.
+func (p *Provider) AttachFilesToDraft(
+	context.Context,
+	domainshared.AccountID,
+	domainshared.MessageID,
+	[]domainmail.OutgoingAttachment,
+) error {
+	return nil
+}
+
 func (p *Provider) CreateForwardDraft(
 	ctx context.Context,
 	accountID domainshared.AccountID,
@@ -314,6 +330,9 @@ func (p *Provider) CreateForwardDraft(
 	}
 	if submission.From().IsSome() {
 		return domainshared.MessageID{}, appshared.ErrUnsupportedOperation
+	}
+	if err := checkOutgoingFiles(submission.Attachments()); err != nil {
+		return domainshared.MessageID{}, err
 	}
 	session, err := p.requireSession(accountID)
 	if err != nil {
@@ -331,7 +350,7 @@ func (p *Provider) CreateForwardDraft(
 		Body:     submission.OutgoingBody().PlainText(),
 		HTMLBody: submission.OutgoingBody().HTML(),
 		IsHTML:   submission.OutgoingBody().IsHTML(),
-	}, nil)
+	}, submission.Attachments())
 	return dispatchCreateMime(ctx, session, wire.CreateMimeMessage{
 		Disposition: wire.SaveOnly,
 		SavedFolder: wire.Distinguished("drafts"),
@@ -366,6 +385,18 @@ func (p *Provider) SendDraft(
 	}
 	if msgErr := msg.Err(); msgErr != nil {
 		return mapSendResponseError(msgErr)
+	}
+	return nil
+}
+
+// checkOutgoingFiles refuses files that break the attachment limits before the
+// MIME that carries them is built.
+func checkOutgoingFiles(files []domainmail.OutgoingAttachment) error {
+	if len(files) == 0 {
+		return nil
+	}
+	if err := domainmail.ValidateOutgoingAttachments(files); err != nil {
+		return appmail.ErrSendRejected
 	}
 	return nil
 }

@@ -389,7 +389,7 @@ func TestMigration_CreatesPrivateEncryptedBackup(t *testing.T) {
 		}
 	}
 	manifest := account.manifestFields()
-	if manifest.State != "migrated" || manifest.FromSchema != 32 || manifest.ToSchema != 33 ||
+	if manifest.State != "migrated" || manifest.FromSchema != 32 || manifest.ToSchema != store.LatestSchemaVersion ||
 		manifest.BackupSHA256 != sha256File(t, account.paths.PreMigrationBackupPath) ||
 		manifest.MigratedSHA256 != sha256File(t, account.paths.DatabasePath) {
 		t.Fatal("manifest does not describe the encrypted backup and migrated database")
@@ -414,7 +414,7 @@ func TestRollback_RestoresExactSchema32State(t *testing.T) {
 	}{
 		{name: "after clean close", prep: func(*testing.T, *rollbackAccount) {}},
 		{name: "after read-only reopen", prep: func(t *testing.T, account *rollbackAccount) {
-			account.requireState(0, cacheState{schema: 33, subject: rollbackSubject, pendingSend: 1, pendingCreation: 1})
+			account.requireState(0, cacheState{schema: store.LatestSchemaVersion, subject: rollbackSubject, pendingSend: 1, pendingCreation: 1})
 			account.requireRollbackFiles()
 		}},
 		{name: "after crash leaving shm and empty wal", prep: func(t *testing.T, account *rollbackAccount) {
@@ -442,7 +442,7 @@ func TestRollback_RestoresExactSchema32State(t *testing.T) {
 			}
 
 			// The newer build migrates the restored cache again behind a new backup.
-			account.requireState(0, cacheState{schema: 33, subject: rollbackSubject, pendingSend: 1, pendingCreation: 1})
+			account.requireState(0, cacheState{schema: store.LatestSchemaVersion, subject: rollbackSubject, pendingSend: 1, pendingCreation: 1})
 			account.requireRollbackFiles()
 		})
 	}
@@ -450,7 +450,7 @@ func TestRollback_RestoresExactSchema32State(t *testing.T) {
 
 func interruptMigration(t *testing.T, account *rollbackAccount, from, stopAfter int) {
 	t.Helper()
-	mgr, err := store.NewManagerFailingAfter(store.Options{DataRoot: account.dataRoot, Secrets: account.secrets}, 33, stopAfter)
+	mgr, err := store.NewManagerFailingAfter(store.Options{DataRoot: account.dataRoot, Secrets: account.secrets}, store.LatestSchemaVersion, stopAfter)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -459,7 +459,7 @@ func interruptMigration(t *testing.T, account *rollbackAccount, from, stopAfter 
 	}
 	account.requireRollbackFiles()
 	manifest := account.manifestFields()
-	if manifest.State != "migrating" || manifest.FromSchema != from || manifest.ToSchema != 33 ||
+	if manifest.State != "migrating" || manifest.FromSchema != from || manifest.ToSchema != store.LatestSchemaVersion ||
 		manifest.MigratedSHA256 != "" {
 		t.Fatal("manifest was finalized after an interrupted migration")
 	}
@@ -484,7 +484,7 @@ func TestRollback_InterruptedMigrationKeepsOriginalSchema(t *testing.T) {
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
-	account.requireState(0, cacheState{schema: 33, subject: rollbackSubject, pendingSend: 1, pendingCreation: 1})
+	account.requireState(0, cacheState{schema: store.LatestSchemaVersion, subject: rollbackSubject, pendingSend: 1, pendingCreation: 1})
 	if manifest := account.manifestFields(); manifest.State != "migrated" || manifest.FromSchema != 31 {
 		t.Fatal("retry did not publish a completed migration from schema 31")
 	}
@@ -547,7 +547,7 @@ func TestRollback_PostMigrationWriteBlocksRollback(t *testing.T) {
 	t.Parallel()
 
 	template := newCacheTemplate(t, 32)
-	want33 := cacheState{schema: 33, subject: rollbackSubject, pendingSend: 2, pendingCreation: 1}
+	want33 := cacheState{schema: store.LatestSchemaVersion, subject: rollbackSubject, pendingSend: 2, pendingCreation: 1}
 
 	t.Run("checkpointed after close", func(t *testing.T) {
 		t.Parallel()
@@ -689,7 +689,7 @@ func TestRollback_InvalidBackupFailsClosed(t *testing.T) {
 			account.writeManifest(strings.Replace(account.manifest(), `"state"`, `"State"`, 1))
 		}},
 		{"to_schema does not match the live database", func(t *testing.T, account *rollbackAccount) {
-			account.writeManifest(strings.Replace(account.manifest(), `"to_schema":33`, `"to_schema":34`, 1))
+			account.writeManifest(strings.Replace(account.manifest(), fmt.Sprintf(`"to_schema":%d`, store.LatestSchemaVersion), fmt.Sprintf(`"to_schema":%d`, store.LatestSchemaVersion+1), 1))
 		}},
 		{"trailing data", func(t *testing.T, account *rollbackAccount) {
 			account.writeManifest(account.manifest() + "{}")
@@ -786,7 +786,7 @@ func TestOpen_OpenHandleBlocksMigrationAndRollback(t *testing.T) {
 				if err != nil {
 					t.Fatalf("Open failed: %v", err)
 				}
-				second := secondManager(account, 33, first)
+				second := secondManager(account, store.LatestSchemaVersion, first)
 				if _, err := second.Open(context.Background(), account.accountID); !errors.Is(err, store.ErrInUse) {
 					t.Fatalf("migrating Open error = %v, want ErrInUse", err)
 				}
@@ -800,7 +800,7 @@ func TestOpen_OpenHandleBlocksMigrationAndRollback(t *testing.T) {
 				if err := holder.Close(); err != nil {
 					t.Fatalf("Close failed: %v", err)
 				}
-				account.requireState(33, cacheState{schema: 33, subject: rollbackSubject, pendingSend: 1, pendingCreation: 1})
+				account.requireState(store.LatestSchemaVersion, cacheState{schema: store.LatestSchemaVersion, subject: rollbackSubject, pendingSend: 1, pendingCreation: 1})
 			})
 
 			t.Run("rollback", func(t *testing.T) {
@@ -848,7 +848,7 @@ func TestOpen_PrunesBackupThatCanNoLongerBeRestored(t *testing.T) {
 		}
 		account.requireRollbackFiles()
 
-		account.requireState(0, cacheState{schema: 33, subject: rollbackSubject, pendingSend: 2, pendingCreation: 1})
+		account.requireState(0, cacheState{schema: store.LatestSchemaVersion, subject: rollbackSubject, pendingSend: 2, pendingCreation: 1})
 		account.requireNoRollbackFiles()
 	})
 
@@ -859,7 +859,7 @@ func TestOpen_PrunesBackupThatCanNoLongerBeRestored(t *testing.T) {
 		if err := os.Remove(account.paths.PreMigrationBackupPath); err != nil {
 			t.Fatalf("remove backup: %v", err)
 		}
-		account.requireState(0, cacheState{schema: 33, subject: rollbackSubject, pendingSend: 1, pendingCreation: 1})
+		account.requireState(0, cacheState{schema: store.LatestSchemaVersion, subject: rollbackSubject, pendingSend: 1, pendingCreation: 1})
 		account.requireNoRollbackFiles()
 	})
 
@@ -869,7 +869,7 @@ func TestOpen_PrunesBackupThatCanNoLongerBeRestored(t *testing.T) {
 		account.openAndClose(0)
 		account.makeManifestIncomplete()
 		// Writes may have followed, so the backup is no longer a safe rollback.
-		account.requireState(0, cacheState{schema: 33, subject: rollbackSubject, pendingSend: 1, pendingCreation: 1})
+		account.requireState(0, cacheState{schema: store.LatestSchemaVersion, subject: rollbackSubject, pendingSend: 1, pendingCreation: 1})
 		account.requireNoRollbackFiles()
 	})
 
@@ -878,7 +878,7 @@ func TestOpen_PrunesBackupThatCanNoLongerBeRestored(t *testing.T) {
 		account := template.clone(t, "synthetic-prune-unreadable")
 		account.openAndClose(0)
 		account.writeManifest("{")
-		account.requireState(0, cacheState{schema: 33, subject: rollbackSubject, pendingSend: 1, pendingCreation: 1})
+		account.requireState(0, cacheState{schema: store.LatestSchemaVersion, subject: rollbackSubject, pendingSend: 1, pendingCreation: 1})
 		account.requireRollbackFiles()
 	})
 }
