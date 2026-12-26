@@ -3,6 +3,7 @@ package components
 import (
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"einfach-mail/internal/ui/theme"
@@ -184,6 +185,20 @@ func barPixels(tt *ui.Tester, list ui.Rect, a appearance) int {
 	return n
 }
 
+// colorPixels counts the pixels of the area that are the color.
+func colorPixels(tt *ui.Tester, r ui.Rect, c s.Color) int {
+	img := tt.Image()
+	n := 0
+	for y := int(r.Y); y < int(r.Y+r.H); y++ {
+		for x := int(r.X); x < int(r.X+r.W); x++ {
+			if near(img.RGBAAt(x, y), c) {
+				n++
+			}
+		}
+	}
+	return n
+}
+
 // The bar sits below the labels and so never covers one, in either direction,
 // and every label is drawn the whole way.
 func TestUnderlineTabsBarNeverCoversALabelWhileItMoves(t *testing.T) {
@@ -198,10 +213,11 @@ func TestUnderlineTabsBarNeverCoversALabelWhileItMoves(t *testing.T) {
 				app.selected = 2
 			}
 			tt := newTester(t, app.view, 500, 200, a.options())
-			ink := func(name string) int {
+			label := func(name string) ui.Rect {
 				b := tab(t, tt, name).Bounds
-				return inkPixels(tt, ui.Rect{X: b.X, Y: b.Y, W: b.W, H: b.H - 2*underlineBarHeight}, a.palette().Content)
+				return ui.Rect{X: b.X, Y: b.Y, W: b.W, H: b.H - 2*underlineBarHeight}
 			}
+			ink := func(name string) int { return inkPixels(tt, label(name), a.palette().Content) }
 			rest := map[string]int{}
 			for _, name := range labels {
 				if rest[name] = ink(name); rest[name] == 0 {
@@ -211,13 +227,28 @@ func TestUnderlineTabsBarNeverCoversALabelWhileItMoves(t *testing.T) {
 			if err := tt.Click(move.to); err != nil {
 				t.Fatal(err)
 			}
-			for step := 0; step < 12; step++ {
+			const steps = 12
+			var during [steps]map[string]int
+			for step := range during {
+				during[step] = map[string]int{}
 				for _, name := range labels {
-					if got := ink(name); got < rest[name]*3/4 {
-						t.Errorf("moving %s, %q shows %d label pixels %d steps in, from %d at rest", move.name, name, got, step+1, rest[name])
+					during[step][name] = ink(name)
+					// No label is drawn in the bar's color, so any of it is the bar over a label.
+					if n := colorPixels(tt, label(name), a.palette().Primary); n > 0 {
+						t.Errorf("moving %s, the bar covers %d pixels of %q %d steps in", move.name, n, name, step+1)
 					}
 				}
-				tt.Advance(theme.MotionMove.Duration / 12)
+				tt.Advance(theme.MotionMove.Duration / steps)
+			}
+			// The chosen tab and the one left change weight at once, so a label
+			// is held to the lighter of its two settled weights, not to its start.
+			for _, name := range labels {
+				floor := min(rest[name], ink(name)) * 3 / 4
+				for step, got := range during {
+					if got[name] < floor {
+						t.Errorf("moving %s, %q shows %d label pixels %d steps in, from %d at rest and %d settled", move.name, name, got[name], step+1, rest[name], ink(name))
+					}
+				}
 			}
 		})
 	}

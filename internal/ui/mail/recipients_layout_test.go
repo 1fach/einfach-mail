@@ -166,13 +166,13 @@ func TestManyCombiningMarksDrawNothingOutsideTheirLine(t *testing.T) {
 		}
 	}
 	cc := e.person(t, "Ed, ed@example.test")
-	// The text is the name's box without the room for its ring. The rows between
-	// it and its neighbours' text hold nothing. The sender's address is left out
-	// of the rows above, where its own glyphs reach down, and the Cc name out of
-	// the rows below.
-	textTop, textBottom := name.Bounds.Y+recipientRingY, name.Bounds.Y+name.Bounds.H-recipientRingY
+	// The rows between the name's box and its neighbours' text hold nothing. The
+	// name's own ring room, inside the scroll area's clip, is left out: a mark
+	// may reach into it. The sender's address is left out of the rows above,
+	// where its own glyphs reach down, and the Cc name out of the rows below.
+	textBottom := name.Bounds.Y + name.Bounds.H - recipientRingY
 	fromX := address.Bounds.X + address.Bounds.W
-	above := ui.Rect{X: fromX, Y: sender.Bounds.Y + sender.Bounds.H, W: name.Bounds.X + name.Bounds.W - fromX, H: textTop - sender.Bounds.Y - sender.Bounds.H}
+	above := ui.Rect{X: fromX, Y: sender.Bounds.Y + sender.Bounds.H, W: name.Bounds.X + name.Bounds.W - fromX, H: name.Bounds.Y - sender.Bounds.Y - sender.Bounds.H}
 	// Past the short Cc name, the rows under the line are empty down to the Cc line's own bottom.
 	ccEnd := cc.Bounds.X + cc.Bounds.W + 8
 	below := ui.Rect{X: ccEnd, Y: textBottom + 1.5, W: name.Bounds.X + name.Bounds.W - ccEnd, H: cc.Bounds.Y + cc.Bounds.H - textBottom - 1.5}

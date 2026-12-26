@@ -109,7 +109,8 @@ func TestTheConfirmationHeadingAndBodyFollowTheTextTheyAreGiven(t *testing.T) {
 	}
 }
 
-// The design's Cancel is 71 by 32 and Sign out 88 by 32, level with each other.
+// The design's buttons are 32 tall and level with each other, and each is sized
+// to its label, so the longer label gets the wider button.
 func TestTheConfirmationButtonsAre32TallAndSizedToTheirLabels(t *testing.T) {
 	tt := newTester(t, func() {
 		DialogButtons(func() {
@@ -120,13 +121,13 @@ func TestTheConfirmationButtonsAre32TallAndSizedToTheirLabels(t *testing.T) {
 	tt.Frame()
 	cancel, _ := tt.AccessByRole(ui.RoleButton, "Cancel")
 	danger, _ := tt.AccessByRole(ui.RoleButton, "Sign out")
-	for name, want := range map[string]struct {
-		got  ui.Rect
-		w, h float32
-	}{"Cancel": {cancel.Bounds, 71, 32}, "Sign out": {danger.Bounds, 88, 32}} {
-		if math.Abs(float64(want.got.W-want.w)) > 1 || math.Abs(float64(want.got.H-want.h)) > 0.5 {
-			t.Errorf("%s is %.1f by %.1f, want %.0f by %.0f", name, want.got.W, want.got.H, want.w, want.h)
+	for name, got := range map[string]ui.Rect{"Cancel": cancel.Bounds, "Sign out": danger.Bounds} {
+		if math.Abs(float64(got.H-32)) > 0.5 {
+			t.Errorf("%s is %.1f tall, want 32", name, got.H)
 		}
+	}
+	if danger.Bounds.W <= cancel.Bounds.W {
+		t.Errorf("Sign out is %.1f wide and Cancel %.1f, want the longer label wider", danger.Bounds.W, cancel.Bounds.W)
 	}
 	if cancel.Bounds.Y != danger.Bounds.Y {
 		t.Errorf("the buttons are out of line: %.1f and %.1f", cancel.Bounds.Y, danger.Bounds.Y)

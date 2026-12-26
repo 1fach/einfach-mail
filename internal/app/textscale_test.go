@@ -337,7 +337,12 @@ func TestTextScaleNavigationWidth(t *testing.T) {
 
 var monthTitleText = regexp.MustCompile(`^[A-Z][a-z]+ [0-9]{4}$`)
 
-type textStyle struct{ bold, caption bool }
+// textStyle is the look of a title in the tree, which the natural box has to
+// share: a heavier or larger style is wider in every font.
+type textStyle struct {
+	semibold bool
+	label    bool
+}
 
 func naturalBox(t *testing.T, text string, style textStyle, scale float32) ui.Rect {
 	t.Helper()
@@ -346,11 +351,11 @@ func naturalBox(t *testing.T, text string, style textStyle, scale float32) ui.Re
 		// A row sizes the text to its content, where a column stretches it.
 		ui.Row().Children(func() {
 			el := ui.Text(text)
-			if style.bold {
-				el.Style(mygostyle.FontWeight(mygostyle.Bold))
+			if style.semibold {
+				el.Style(mygostyle.FontWeight(mygostyle.Semibold))
 			}
-			if style.caption {
-				el.Style(mygostyle.FontSize(theme.Caption))
+			if style.label {
+				el.Style(mygostyle.FontSize(theme.Label))
 			}
 		})
 	}
@@ -391,7 +396,7 @@ func TestTextScaleCalendarNavigationShowsTheMonthWhole(t *testing.T) {
 			if month == "" {
 				t.Fatalf("no month title in texts %q", tt.Texts())
 			}
-			requireNotEllipsized(t, tt, month, textStyle{bold: true}, scale)
+			requireNotEllipsized(t, tt, month, textStyle{semibold: true, label: true}, scale)
 
 			for _, text := range tt.Texts() {
 				if strings.HasPrefix(text, "Updated") {
