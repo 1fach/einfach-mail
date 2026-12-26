@@ -80,6 +80,9 @@ func TestReplyAllNeverSendsWhenRecipientsAreNotConfirmed(t *testing.T) {
 			if err != nil || outcome.Kind != appmail.SendDraftNotSent {
 				t.Fatalf("ReplyAllToMessage() = %+v, %v; want SendDraftNotSent", outcome, err)
 			}
+			if outcome.Step != appmail.DraftStepRecipients {
+				t.Fatalf("step = %v, want the recipients", outcome.Step)
+			}
 			if f.provider.Count("SendDraft") != 0 {
 				t.Fatal("the draft was sent although its recipients were not confirmed")
 			}

@@ -16,12 +16,27 @@ import (
 	"einfach-mail/internal/ui/theme"
 )
 
+// canAttachFiles is true in every mode where the account can send the message
+// kind and attach files. A bound draft is already on the server.
 func (v *View) canAttachFiles(cs *composerState) bool {
 	return cs != nil &&
-		cs.mode == composerNewMessage &&
 		v.opts.AttachmentFiles != nil &&
-		(cs.bound || v.mailCaps().Supports(domainaccount.MailActionSend)) &&
+		(cs.bound || v.mailCaps().Supports(cs.sendAction())) &&
 		v.mailCaps().Supports(domainaccount.MailActionSendAttachments)
+}
+
+// sendAction is the account capability that sends this kind of message.
+func (cs *composerState) sendAction() domainaccount.MailAction {
+	switch cs.mode {
+	case composerReply:
+		return domainaccount.MailActionReply
+	case composerReplyAll:
+		return domainaccount.MailActionReplyAll
+	case composerForward:
+		return domainaccount.MailActionForward
+	default:
+		return domainaccount.MailActionSend
+	}
 }
 
 // keptFiles are the files of the bound draft that a save would leave on it.

@@ -576,6 +576,19 @@ func (p *Provider) CreateReplyAllDraft(
 	})
 }
 
+// AttachFilesToDraft uploads the files to a created draft without retrying.
+func (p *Provider) AttachFilesToDraft(
+	ctx context.Context,
+	accountID shared.AccountID,
+	draftID shared.MessageID,
+	attachments []domainmail.OutgoingAttachment,
+) error {
+	_, err := runSendOp(ctx, p, accountID, func(opCtx context.Context, token *auth.AccessToken) (struct{}, error) {
+		return struct{}{}, p.api.AttachFilesToDraft(opCtx, draftID, attachments, token)
+	})
+	return err
+}
+
 // CreateForwardDraft creates one forward draft without retrying.
 func (p *Provider) CreateForwardDraft(
 	ctx context.Context,

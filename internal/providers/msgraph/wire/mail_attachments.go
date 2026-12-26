@@ -217,15 +217,51 @@ func encodeAttachmentTempDraftRequest(draft mail.Draft) ([]byte, error) {
 	return payload, nil
 }
 
-// sendMailWithAttachments creates a temporary draft, uploads each attachment
+// sendMailWithAttachments sends a new message with files through a temporary draft.
+func (a *API) sendMailWithAttachments(
+	ctx context.Context,
+	draft mail.Draft,
+	attachments []mail.OutgoingAttachment,
+	token *auth.AccessToken,
+) error {
+	createURL, err := a.authority.MessagesCreateURL()
+	if err != nil {
+		return err
+	}
+	payload, err := encodeAttachmentTempDraftRequest(draft)
+	if err != nil {
+		return err
+	}
+	return a.sendTempDraftWithAttachments(ctx, createURL, payload, attachments, token)
+}
+
+// replyWithAttachments sends a reply with files through a createReply draft.
+func (a *API) replyWithAttachments(
+	ctx context.Context,
+	draft mail.ReplyDraft,
+	token *auth.AccessToken,
+) error {
+	createURL, err := a.authority.MessageCreateReplyURL(draft.Source().MessageID().Value())
+	if err != nil {
+		return err
+	}
+	payload, err := encodeReplyBody(draft.OutgoingBody(), draft.From())
+	if err != nil {
+		return err
+	}
+	return a.sendTempDraftWithAttachments(ctx, createURL, payload, draft.Attachments(), token)
+}
+
+// sendTempDraftWithAttachments creates a temporary draft with one POST, uploads each attachment
 // (small < 3 MB via POST /attachments, >= 3 MB via createUploadSession + 320 KiB-aligned
 // sequential PUT chunks without Authorization), and dispatches POST /send once with zero retry.
 // Any failure before SendDraft cleans up the upload session and temp draft on a best-effort
 // basis and returns a pre-send error (never ErrSendOutcomeUnknown). A definite SendDraft
 // rejection also deletes the temp draft. An uncertain one never does.
-func (a *API) sendMailWithAttachments(
+func (a *API) sendTempDraftWithAttachments(
 	ctx context.Context,
-	draft mail.Draft,
+	createURL transport.URL,
+	createPayload []byte,
 	attachments []mail.OutgoingAttachment,
 	token *auth.AccessToken,
 ) error {
@@ -234,15 +270,6 @@ func (a *API) sendMailWithAttachments(
 	}
 	if ctx.Err() != nil {
 		return transport.ErrAttachmentUploadCanceled
-	}
-
-	createURL, err := a.authority.MessagesCreateURL()
-	if err != nil {
-		return err
-	}
-	createPayload, err := encodeAttachmentTempDraftRequest(draft)
-	if err != nil {
-		return err
 	}
 	createdRaw, err := a.transport.PostJSON(ctx, transport.PostJSONRequest{
 		Operation: transport.PostAttachmentDraftCreate,
@@ -268,24 +295,9 @@ func (a *API) sendMailWithAttachments(
 		}
 	}
 
-	for _, att := range attachments {
-		if ctx.Err() != nil {
-			cleanupDraft()
-			return transport.ErrAttachmentUploadCanceled
-		}
-		var uploadErr error
-		if att.Size() < mail.GraphSimpleAttachmentLimitBytes {
-			uploadErr = a.uploadSmallAttachment(ctx, draftID, att, token)
-		} else {
-			uploadErr = a.uploadLargeAttachment(ctx, draftID, att, token)
-		}
-		if uploadErr != nil {
-			cleanupDraft()
-			if ctx.Err() != nil {
-				return transport.ErrAttachmentUploadCanceled
-			}
-			return uploadErr
-		}
+	if err := a.uploadAttachments(ctx, draftID, attachments, token); err != nil {
+		cleanupDraft()
+		return err
 	}
 
 	err = a.SendDraft(ctx, draftID, token)
@@ -295,6 +307,47 @@ func (a *API) sendMailWithAttachments(
 		cleanupDraft()
 	}
 	return err
+}
+
+// AttachFilesToDraft uploads every file to an existing draft, one write each,
+// and never retries. It stops at the first failure and leaves the draft as it
+// is, so the caller can keep it unsent.
+func (a *API) AttachFilesToDraft(
+	ctx context.Context,
+	draftID shared.MessageID,
+	attachments []mail.OutgoingAttachment,
+	token *auth.AccessToken,
+) error {
+	if err := mail.ValidateOutgoingAttachments(attachments); err != nil {
+		return transport.ErrAttachmentUploadFailed
+	}
+	return a.uploadAttachments(ctx, draftID, attachments, token)
+}
+
+func (a *API) uploadAttachments(
+	ctx context.Context,
+	draftID shared.MessageID,
+	attachments []mail.OutgoingAttachment,
+	token *auth.AccessToken,
+) error {
+	for _, att := range attachments {
+		if ctx.Err() != nil {
+			return transport.ErrAttachmentUploadCanceled
+		}
+		var err error
+		if att.Size() < mail.GraphSimpleAttachmentLimitBytes {
+			err = a.uploadSmallAttachment(ctx, draftID, att, token)
+		} else {
+			err = a.uploadLargeAttachment(ctx, draftID, att, token)
+		}
+		if err != nil {
+			if ctx.Err() != nil {
+				return transport.ErrAttachmentUploadCanceled
+			}
+			return err
+		}
+	}
+	return nil
 }
 
 func decodeTempDraftID(raw []byte) (shared.MessageID, error) {

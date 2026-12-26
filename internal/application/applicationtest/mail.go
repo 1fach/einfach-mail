@@ -1070,6 +1070,8 @@ type MailProvider struct {
 	// nobody else addressed and nothing for a forward to drop.
 	ReplyContextFn       func() (domainmail.ReplyContext, error)
 	SetDraftRecipientsFn func(recipients domainmail.ReplyAllRecipients) error
+	// AttachFilesFn replaces the default no-op that succeeds.
+	AttachFilesFn func(files []domainmail.OutgoingAttachment) error
 
 	// SearchFn is nil for a provider without server search.
 	SearchFn func(
@@ -1139,7 +1141,7 @@ func (p *MailProvider) SentFroms() []domainshared.Option[domainmail.Recipient] {
 	return slices.Clone(p.sentFroms)
 }
 
-// SentAttachments covers SendMail calls only.
+// SentAttachments lists the files each send, reply, reply-all or forward carried.
 func (p *MailProvider) SentAttachments() [][]domainmail.OutgoingAttachment {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -1156,9 +1158,14 @@ func (p *MailProvider) SentOutgoingBodies() []domainmail.OutgoingBody {
 	return slices.Clone(p.sentOutgoing)
 }
 
-func (p *MailProvider) recordSend(body domainmail.OutgoingBody, from domainshared.Option[domainmail.Recipient]) {
+func (p *MailProvider) recordSend(
+	body domainmail.OutgoingBody,
+	from domainshared.Option[domainmail.Recipient],
+	files []domainmail.OutgoingAttachment,
+) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	p.sentAttachments = append(p.sentAttachments, files)
 	p.sentBodies = append(p.sentBodies, body.PlainText())
 	p.sentOutgoing = append(p.sentOutgoing, body)
 	p.sentFroms = append(p.sentFroms, from)
@@ -1533,10 +1540,7 @@ func (p *MailProvider) VerifiedSenders(context.Context, domainshared.AccountID) 
 }
 
 func (p *MailProvider) SendMail(_ context.Context, _ domainshared.AccountID, draft domainmail.Draft) error {
-	p.recordSend(draft.OutgoingBody(), draft.From())
-	p.mu.Lock()
-	p.sentAttachments = append(p.sentAttachments, draft.Attachments())
-	p.mu.Unlock()
+	p.recordSend(draft.OutgoingBody(), draft.From(), draft.Attachments())
 	return p.send("SendMail")
 }
 
@@ -1574,7 +1578,7 @@ func (p *MailProvider) DownloadMessageAttachment(
 }
 
 func (p *MailProvider) ReplyToMessage(_ context.Context, _ domainshared.AccountID, draft domainmail.ReplyDraft) error {
-	p.recordSend(draft.OutgoingBody(), draft.From())
+	p.recordSend(draft.OutgoingBody(), draft.From(), draft.Attachments())
 	return p.send("ReplyToMessage")
 }
 
@@ -1625,12 +1629,25 @@ func (p *MailProvider) SetReplyAllDraftRecipients(
 	return nil
 }
 
+func (p *MailProvider) AttachFilesToDraft(
+	_ context.Context,
+	_ domainshared.AccountID,
+	_ domainshared.MessageID,
+	attachments []domainmail.OutgoingAttachment,
+) error {
+	p.write("AttachFilesToDraft")
+	if p.AttachFilesFn != nil {
+		return p.AttachFilesFn(attachments)
+	}
+	return nil
+}
+
 func (p *MailProvider) CreateReplyAllDraft(
 	_ context.Context,
 	_ domainshared.AccountID,
 	draft domainmail.ReplyAllDraft,
 ) (domainshared.MessageID, error) {
-	p.recordSend(draft.OutgoingBody(), draft.From())
+	p.recordSend(draft.OutgoingBody(), draft.From(), draft.Attachments())
 	return p.createDraft("CreateReplyAllDraft")
 }
 
@@ -1639,7 +1656,7 @@ func (p *MailProvider) CreateForwardDraft(
 	_ domainshared.AccountID,
 	submission domainmail.ForwardSubmission,
 ) (domainshared.MessageID, error) {
-	p.recordSend(submission.OutgoingBody(), submission.From())
+	p.recordSend(submission.OutgoingBody(), submission.From(), submission.Attachments())
 	return p.createDraft("CreateForwardDraft")
 }
 

@@ -65,3 +65,69 @@ func TestRouter_ReplyContextAndDraftRecipientsFollowTheirCapabilities(t *testing
 		})
 	}
 }
+
+func TestRouter_ReplyKindsCarryFilesOnlyWithSendAttachments(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	accountID := applicationtest.AccountID("files-acct")
+	folderID, _ := domainshared.NewFolderID("inbox")
+	source := domainmail.NewReplySource(domainmail.NewFolderReference(accountID, folderID), applicationtest.MessageID("m1"))
+	recipient, _ := domainmail.ParseRecipient("a@example.test")
+	reply := applicationtest.Must(domainmail.NewReplyDraft(source, "hi").WithAttachments(
+		[]domainmail.OutgoingAttachment{applicationtest.Must(domainmail.NewOutgoingAttachment("a.txt", "text/plain", []byte("x")))}))
+	files := reply.Attachments()
+	recipients, _ := domainmail.NewReplyAllRecipients([]domainmail.Recipient{recipient}, nil)
+	replyAll := applicationtest.Must(domainmail.NewReplyAllDraft(source, recipients, domainmail.NewPlainTextBody("hi")).WithAttachments(files))
+	forwardRecipients, _ := domainmail.NewRecipients([]domainmail.Recipient{recipient})
+	forward := applicationtest.Must(domainmail.NewForwardDraft(source, forwardRecipients, domainmail.NewPlainTextBody("hi")).WithAttachments(files)).
+		Compose(domainmail.NewForwardSourceText(domainmail.ForwardHeaders{}, domainmail.NewPlainTextBody("original")))
+	draftID := applicationtest.MessageID("draft")
+
+	dispatch := map[string]func(*router.AccountProviderRouter) error{
+		"ReplyToMessage": func(r *router.AccountProviderRouter) error { return r.ReplyToMessage(ctx, accountID, reply) },
+		"CreateReplyAllDraft": func(r *router.AccountProviderRouter) error {
+			_, err := r.CreateReplyAllDraft(ctx, accountID, replyAll)
+			return err
+		},
+		"CreateForwardDraft": func(r *router.AccountProviderRouter) error {
+			_, err := r.CreateForwardDraft(ctx, accountID, forward)
+			return err
+		},
+		"AttachFilesToDraft": func(r *router.AccountProviderRouter) error {
+			return r.AttachFilesToDraft(ctx, accountID, draftID, files)
+		},
+	}
+	kinds := map[string]domainaccount.MailAction{
+		"ReplyToMessage":      domainaccount.MailActionReply,
+		"CreateReplyAllDraft": domainaccount.MailActionReplyAll,
+		"CreateForwardDraft":  domainaccount.MailActionForward,
+		"AttachFilesToDraft":  domainaccount.MailActionReplyAll,
+	}
+	for name, call := range dispatch {
+		for _, withFiles := range []bool{false, true} {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+				actions := []domainaccount.MailAction{kinds[name]}
+				if withFiles {
+					actions = append(actions, domainaccount.MailActionSendAttachments)
+				}
+				caps := domainaccount.NewCapabilities(domainaccount.NewMailCapabilities(actions...), domainaccount.FullCalendarCapabilities())
+				backend := newFakeBackend(appaccount.ProviderMicrosoftGraph, accountID, caps)
+				r := router.NewAccountProviderRouter(backend, nil, true)
+				if _, err := r.ConnectAccount(ctx, appaccount.Microsoft365ConnectionRequest(), nil); err != nil {
+					t.Fatalf("ConnectAccount: %v", err)
+				}
+				err := call(r)
+				if withFiles {
+					if err != nil || backend.MailProvider.Count(name) != 1 {
+						t.Errorf("with SendAttachments: err=%v calls=%d, want dispatched once", err, backend.MailProvider.Count(name))
+					}
+					return
+				}
+				if !errors.Is(err, appshared.ErrUnsupportedOperation) || backend.MailProvider.Count(name) != 0 {
+					t.Errorf("without SendAttachments: err=%v calls=%d, want refused before dispatch", err, backend.MailProvider.Count(name))
+				}
+			})
+		}
+	}
+}

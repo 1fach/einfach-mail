@@ -675,10 +675,8 @@ func (r *AccountProviderRouter) SendMail(
 	if err != nil {
 		return err
 	}
-	if len(draft.Attachments()) > 0 {
-		if _, err := r.requireMailAction(ctx, accountID, domainaccount.MailActionSendAttachments); err != nil {
-			return err
-		}
+	if err := r.requireOutgoingFiles(ctx, accountID, draft.Attachments()); err != nil {
+		return err
 	}
 	if err := r.requireOutgoingBody(ctx, accountID, draft.OutgoingBody()); err != nil {
 		return err
@@ -696,6 +694,9 @@ func (r *AccountProviderRouter) ReplyToMessage(
 	}
 	backend, err := r.requireSendActions(ctx, accountID, domainaccount.MailActionReply, draft.From())
 	if err != nil {
+		return err
+	}
+	if err := r.requireOutgoingFiles(ctx, accountID, draft.Attachments()); err != nil {
 		return err
 	}
 	if err := r.requireOutgoingBody(ctx, accountID, draft.OutgoingBody()); err != nil {
@@ -764,6 +765,9 @@ func (r *AccountProviderRouter) CreateReplyAllDraft(
 	if err != nil {
 		return domainshared.MessageID{}, err
 	}
+	if err := r.requireOutgoingFiles(ctx, accountID, draft.Attachments()); err != nil {
+		return domainshared.MessageID{}, err
+	}
 	if err := r.requireOutgoingBody(ctx, accountID, draft.OutgoingBody()); err != nil {
 		return domainshared.MessageID{}, err
 	}
@@ -782,10 +786,34 @@ func (r *AccountProviderRouter) CreateForwardDraft(
 	if err != nil {
 		return domainshared.MessageID{}, err
 	}
+	if err := r.requireOutgoingFiles(ctx, accountID, submission.Attachments()); err != nil {
+		return domainshared.MessageID{}, err
+	}
 	if err := r.requireOutgoingBody(ctx, accountID, submission.OutgoingBody()); err != nil {
 		return domainshared.MessageID{}, err
 	}
 	return backend.CreateForwardDraft(ctx, accountID, submission)
+}
+
+func (r *AccountProviderRouter) AttachFilesToDraft(
+	ctx context.Context,
+	accountID domainshared.AccountID,
+	draftID domainshared.MessageID,
+	attachments []domainmail.OutgoingAttachment,
+) error {
+	backend, err := r.requireAnyMailAction(
+		ctx,
+		accountID,
+		domainaccount.MailActionReplyAll,
+		domainaccount.MailActionForward,
+	)
+	if err != nil {
+		return err
+	}
+	if err := r.requireOutgoingFiles(ctx, accountID, attachments); err != nil {
+		return err
+	}
+	return backend.AttachFilesToDraft(ctx, accountID, draftID, attachments)
 }
 
 func (r *AccountProviderRouter) SendDraft(
@@ -828,13 +856,8 @@ func (r *AccountProviderRouter) CreateServerDraft(
 	if err != nil {
 		return domainmail.VersionedServerDraft{}, err
 	}
-	if len(additions) > 0 {
-		if _, err := r.requireMailAction(ctx, accountID, domainaccount.MailActionSendAttachments); err != nil {
-			return domainmail.VersionedServerDraft{}, err
-		}
-		if err := domainmail.ValidateOutgoingAttachments(additions); err != nil {
-			return domainmail.VersionedServerDraft{}, err
-		}
+	if err := r.requireOutgoingFiles(ctx, accountID, additions); err != nil {
+		return domainmail.VersionedServerDraft{}, err
 	}
 	if err := r.requireOutgoingBody(ctx, accountID, content.Body()); err != nil {
 		return domainmail.VersionedServerDraft{}, err
@@ -1202,6 +1225,22 @@ func (r *AccountProviderRouter) requireSendActions(
 		return backend, err
 	}
 	return r.requireMailAction(ctx, accountID, domainaccount.MailActionSendFromAlias)
+}
+
+// requireOutgoingFiles refuses files an account cannot attach or the limits
+// refuse, before any request is dispatched.
+func (r *AccountProviderRouter) requireOutgoingFiles(
+	ctx context.Context,
+	accountID domainshared.AccountID,
+	files []domainmail.OutgoingAttachment,
+) error {
+	if len(files) == 0 {
+		return nil
+	}
+	if _, err := r.requireMailAction(ctx, accountID, domainaccount.MailActionSendAttachments); err != nil {
+		return err
+	}
+	return domainmail.ValidateOutgoingAttachments(files)
 }
 
 func (r *AccountProviderRouter) requireOutgoingBody(

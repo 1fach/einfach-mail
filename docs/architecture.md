@@ -888,7 +888,7 @@ Rejected: a local-only draft row with a placeholder ID that is remapped after th
 | --- | --- | --- |
 | `MaxListedAttachments` | `100` | Caps per-message attachment listing metadata. |
 | `MaxAttachmentDownloadBytes` | `25 * 1024 * 1024` (25 MiB) | Bounds downloaded attachment memory; fits EWS 64 MiB SOAP response cap even after base64 expansion. |
-| `MaxOutgoingAttachments` | `20` | Bounds outgoing attachment count per new message. |
+| `MaxOutgoingAttachments` | `20` | Bounds outgoing attachment count per message. |
 | `MaxOutgoingAttachmentBytes` | `25 * 1024 * 1024` (25 MiB) | Per-file raw byte limit; outgoing attachments must also be non-empty (`> 0` bytes) because Graph rejects empty `contentBytes`. |
 | `MaxOutgoingTotalAttachmentBytes` | `25 * 1024 * 1024` (25 MiB) | Total raw byte limit across all attachments on one outgoing message. |
 | `GraphSimpleAttachmentLimitBytes` | `3_000_000` | Files `< 3,000,000` bytes use `POST /v1.0/me/messages/{draftId}/attachments` so base64 stays under Graph's 4 MB request cap; files `>= 3,000,000` bytes use an upload session. |
@@ -928,7 +928,7 @@ Every domain, application, wire, and transport type holding attachment names, ID
 
 - `MailActionSendAttachments` is a write capability (bit 23 in `MailCapabilities`, included in `FullMailCapabilities`). Read-only accounts cannot send attachments, while listing and saving attachments require **no** write capability so read-only accounts can still list and download them.
 - Microsoft Graph declares `MailActionSendAttachments`. Exchange EWS declares it from `Exchange2007_SP1` (`CapabilitiesForVersion`).
-- Both `MailWorkflow.SendMessage` and `AccountProviderRouter.SendMail` enforce `MailActionSendAttachments` (alongside `MailActionSend` and optional `MailActionSendFromAlias`) when `len(draft.Attachments()) > 0`, before staging any `PendingSend` marker.
+- Both `MailWorkflow.SendMessage` and `AccountProviderRouter.SendMail` enforce `MailActionSendAttachments` (alongside `MailActionSend` and optional `MailActionSendFromAlias`) when `len(draft.Attachments()) > 0`, before staging any `PendingSend` marker. `ReplyToMessage`, `ReplyAllToMessage` and `ForwardMessage` do the same with their own action ([Reply and forward attachments](#reply-and-forward-attachments)).
 
 ### Provider transport & write-safety
 
@@ -944,9 +944,24 @@ Every domain, application, wire, and transport type holding attachment names, ID
   - Download: `GetAttachment` (`ReadOnly: true`), requiring `FileAttachment` (non-file returns `ErrAttachmentNotDownloadable`), verifying `AttachmentId.RootItemId` matches `messageID` when present, and enforcing pre-decode and post-decode `<= MaxAttachmentDownloadBytes`.
   - Send with attachments builds RFC 5322 `multipart/mixed` MIME (base64 `text/plain; charset=utf-8` part followed by one base64 attachment part per file with sanitized `Content-Type` and `Content-Disposition`) and dispatches one `CreateItem(SendAndSaveCopy)` with zero automatic retry; post-dispatch uncertain errors map to `ErrSendOutcomeUnknown`. That includes an HTTP 200 SOAP response message carrying `ErrorTimeoutExpired` or `ErrorInternalServerError`, which never clears `PendingSend`.
 
+### Reply and forward attachments
+
+Issue #795. The composer of a reply, a reply all and a forward attaches files with the same paperclip, chips, limits and messages as a new message. The limits are 20 files, 25 MiB per file and 25 MiB in total, and `domain/mail.ValidateOutgoingAttachments` is the one check. `ReplyDraft`, `ReplyAllDraft`, `ForwardDraft` and `ForwardSubmission` hold the files through `WithAttachments`, which validates and copies. Only the user's own files are on a draft. The original's attachments are a provider matter.
+
+**Before anything is staged.** `ReplyToMessage`, `ReplyAllToMessage` and `ForwardMessage` validate the files and require `MailActionSendAttachments` before they reserve the account, read the source or stage a marker, like `SendMessage`. `AccountProviderRouter` checks the capability and the limits again for `ReplyToMessage`, `CreateReplyAllDraft`, `CreateForwardDraft` and `AttachFilesToDraft`. A file that cannot be read on disk stops the send in the UI before any workflow call, so no marker exists.
+
+**Marker flow is unchanged.** A reply is still one single-request marker. Reply all and forward still stage a create marker, advance it to draft-ready with the draft ID, run the draft's preparation, and send once. The preparation of a reply all is now "set the recipients, then attach the files". The preparation of a forward is "attach the files". A step that fails or is uncertain leaves the draft in Drafts unsent and the marker draft-ready, and `SendOutcome.Step` (`DraftStepRecipients` or `DraftStepFiles`) tells the composer which text to show. Nothing is retried, so a later attempt meets the marker and is refused until the user resolves it. `formal/MailWriteSafety.tla` already models the draft-ready phase and a preparation that stops before the send, so the model did not change.
+
+**Port.** `MailProvider.AttachFilesToDraft(ctx, accountID, draftID, files)` uploads to the draft that `CreateReplyAllDraft` or `CreateForwardDraft` returned, one write per file, stops at the first failure and never retries. A provider that creates the draft with the files already inside returns nil without a request.
+
+- **Microsoft Graph v1.0.** A reply with files is not the single `POST /me/messages/{id}/reply`. `ReplyToMessage` creates a draft with `POST /v1.0/me/messages/{id}/createReply` (the same body as `/reply`, so quoting and Reply-To addressing are the service's), uploads each file the way a new message with files does (`POST .../attachments` under 3,000,000 bytes, an upload session from there), and dispatches `POST /v1.0/me/messages/{draftId}/send` once. A failure before the send deletes the temporary draft best-effort and returns a definite pre-send error. An uncertain send keeps the draft and returns `ErrSendOutcomeUnknown`. A reply without files keeps `/reply`. `createReplyAll` and `createForward` drafts get their files from `AttachFilesToDraft` after the recipients are confirmed. `createForward` carries the original's attachments server-side, so a forward keeps them beside the user's files.
+- **Exchange EWS.** Reply, reply all and forward pass the files to `buildComposeMIME`, which writes the `multipart/mixed` MIME of a new message with files, and dispatch the same `CreateItem` as before. `AttachFilesToDraft` makes no request. The provider validates the files again and answers `ErrSendRejected` for a list the limits refuse. **A forward still drops the original's attachments**, because its MIME is built from the plain-text source and not from the item. The composer says so when the source has attachments or that is unknown: "Attachments of the original are not included when forwarding from this account". The user's own files are attached. This is a known limitation and no original is dropped silently.
+- **Size.** The files are bounded to 25 MiB raw. MIME base64 makes that about 35 MB, and the EWS SOAP envelope base64-encodes the MIME again, about 47 MB. This client sets no request cap, so a server that limits the request size may refuse such a message with a definite error. That limit is unverified.
+- **Not verified live.** Graph `createReply` with uploads on its draft, the same uploads on `createReplyAll` and `createForward` drafts, and an EWS MIME reply or forward with files have not been exercised against a live service. They rest on Microsoft documentation, the read-only EWS references and synthetic fixtures.
+
 ### Scope boundaries & unverified disclaimer
 
-- Attachments on replies, reply-all and forwards are out of scope for `#496`. Saved drafts keep their files ([Draft attachments](#draft-attachments)).
+- Replies, reply-all and forwards carry the user's own files ([Reply and forward attachments](#reply-and-forward-attachments)). Saved drafts keep their files ([Draft attachments](#draft-attachments)).
 - **Not verified live:** Live Microsoft 365 (Graph) and real or sanitized Exchange Server (EWS) attachment listing, download, upload session, and multipart MIME send behavior has **not** been verified against live services and must not be claimed as live-verified.
 
 ## Rich Text (HTML) Compose

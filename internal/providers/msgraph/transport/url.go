@@ -439,6 +439,10 @@ func (a Authority) MessageReplyURL(messageID string) (URL, error) {
 	return a.messageActionURL(messageID, "reply")
 }
 
+func (a Authority) MessageCreateReplyURL(messageID string) (URL, error) {
+	return a.messageActionURL(messageID, "createReply")
+}
+
 func (a Authority) MessageForwardSourceURL(messageID string) (URL, error) {
 	p, err := messageItemRelPath(messageID)
 	if err != nil {

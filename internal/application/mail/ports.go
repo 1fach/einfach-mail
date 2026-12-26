@@ -706,6 +706,17 @@ type MailProvider interface {
 		draftID domainshared.MessageID,
 		recipients domainmail.ReplyAllRecipients,
 	) error
+	// AttachFilesToDraft puts the user's own files on a reply-all or forward
+	// draft CreateReplyAllDraft or CreateForwardDraft returned, one write each,
+	// and stops at the first failure. A provider that creates the draft with
+	// the files already in it returns nil without a request. It is never
+	// retried, and the draft stays unsent when it fails.
+	AttachFilesToDraft(
+		ctx context.Context,
+		accountID domainshared.AccountID,
+		draftID domainshared.MessageID,
+		attachments []domainmail.OutgoingAttachment,
+	) error
 	CreateForwardDraft(
 		ctx context.Context,
 		accountID domainshared.AccountID,

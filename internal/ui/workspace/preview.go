@@ -376,6 +376,10 @@ func (p *previewProvider) SetReplyAllDraftRecipients(context.Context, domainshar
 	return appshared.ErrUnsupportedOperation
 }
 
+func (p *previewProvider) AttachFilesToDraft(context.Context, domainshared.AccountID, domainshared.MessageID, []domainmail.OutgoingAttachment) error {
+	return appshared.ErrUnsupportedOperation
+}
+
 func (p *previewProvider) CreateReplyAllDraft(context.Context, domainshared.AccountID, domainmail.ReplyAllDraft) (domainshared.MessageID, error) {
 	return domainshared.MessageID{}, appshared.ErrUnsupportedOperation
 }

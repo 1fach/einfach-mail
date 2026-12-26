@@ -163,7 +163,7 @@ func TestReplyAllReportsASavedDraftThatWasNotSent(t *testing.T) {
 }
 
 func TestForwardComposerWarnsOnlyWhenAttachmentsAreNotCarried(t *testing.T) {
-	const notice = "Attachments are not included when forwarding from this account"
+	const notice = "Attachments of the original are not included when forwarding from this account"
 	for _, tc := range []struct {
 		name string
 		omit bool
