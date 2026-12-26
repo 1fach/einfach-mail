@@ -19,6 +19,11 @@ func (v *View) commit(change func()) {
 	v.announceFeedback()
 	v.syncControls()
 	v.rev.Bump()
+	if v.regionHeld && !v.periodHeld() {
+		region := v.heldRegion
+		v.regionHeld = false
+		v.commit(func() { v.followRegion(region) })
+	}
 }
 
 // syncControls leaves a signal that already agrees alone, so typing is never

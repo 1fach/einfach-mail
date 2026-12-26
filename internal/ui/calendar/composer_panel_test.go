@@ -1,7 +1,9 @@
 package calendar
 
 import (
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -9,6 +11,7 @@ import (
 	appshared "einfach-mail/internal/application/shared"
 	domainaccount "einfach-mail/internal/domain/account"
 	domaincalendar "einfach-mail/internal/domain/calendar"
+	"einfach-mail/internal/ui/components"
 )
 
 // openNewEvent opens the editor of a new event with what is typed in it.
@@ -237,4 +240,100 @@ func TestTheCalendarListWaitsWhileTheEditorWrites(t *testing.T) {
 	}
 	close(gate)
 	h.waitFor("created", func() bool { return h.tt.HasText("Event created and saved to the calendar.") })
+}
+
+func TestEscapeStillClosesTheEditorAfterAPressOnTheScrimOrTheBarePanel(t *testing.T) {
+	h := newHarness(t, domainaccount.FullCalendarCapabilities(), nil)
+	h.openNewEvent("Synthetic planning")
+	panel := h.editorBounds()
+
+	for name, at := range map[string]ui.Point{
+		"scrim":      {X: panel.X - 12, Y: panel.Y + 40},
+		"bare panel": {X: panel.X + 1, Y: panel.Y + panel.H/2},
+	} {
+		h.tt.ClickAt(at)
+		h.tt.Frame()
+		if h.cal.composer == nil || h.cal.composer.subject != "Synthetic planning" {
+			t.Fatalf("a press on the %s dropped the event: %+v", name, h.cal.composer)
+		}
+		if !h.mustHave(ui.RoleDialog, h.cal.composerLabel(h.cal.composer)).Focused {
+			t.Errorf("a press on the %s took the focus out of the editor", name)
+		}
+	}
+	h.tt.Key(0, ui.KeyEscape)
+	h.tt.Frame()
+	if h.cal.composer != nil {
+		t.Fatal("Escape did not close the editor after a press on the scrim")
+	}
+}
+
+func TestAChangeOfFirstWeekdayWaitsWhileTheEditorIsOpen(t *testing.T) {
+	h := newHarness(t, domainaccount.FullCalendarCapabilities(), nil)
+	h.openNewEvent("Synthetic planning")
+	period := h.cal.period
+
+	h.tt.SetRegion(regionUS)
+	h.tt.Frame()
+	if h.cal.period != period {
+		t.Fatalf("a region change moved the period under the editor: %v", h.cal.period.Start())
+	}
+	if h.cal.hourCycle != regionUS.HourCycle {
+		t.Errorf("the hour cycle did not follow the region: %d", h.cal.hourCycle)
+	}
+
+	h.cal.CloseComposer()
+	h.tt.Frame()
+	if got := h.cal.period.FirstWeekday(); got != time.Sunday {
+		t.Errorf("the period still starts on %v once the editor closed, want Sunday", got)
+	}
+}
+
+func TestAnEventThatIsBeingWrittenCannotBeClosed(t *testing.T) {
+	gate := make(chan struct{})
+	var release sync.Once
+	open := func() { release.Do(func() { close(gate) }) }
+	h := newHarness(t, domainaccount.FullCalendarCapabilities(), func(h *harness) {
+		h.provider.CreateFn = func(creation domaincalendar.EventCreation) (domaincalendar.Occurrence, error) {
+			<-gate
+			return applicationtest.CreatedOccurrence(creation, "created"), nil
+		}
+	})
+	// A failed assertion must not leave the write waiting. It runs before the
+	// harness closes, which waits for the write.
+	t.Cleanup(open)
+	h.openNewEvent("Synthetic planning")
+	h.click("Create event")
+	h.waitFor("creating", func() bool { return h.tt.HasText("Creating event…") })
+
+	h.cal.CloseComposer()
+	if h.cal.composer == nil {
+		t.Fatal("CloseComposer dropped the event while it is written")
+	}
+	// Create disables as the write starts, so the focus goes back to the panel.
+	if err := h.tt.Focus(h.cal.composerLabel(h.cal.composer)); err != nil {
+		t.Fatalf("focus the editor: %v", err)
+	}
+	h.tt.Key(0, ui.KeyEscape)
+	h.tt.Frame()
+	if h.cal.composer == nil {
+		t.Fatal("Escape in the editor dropped the event while it is written")
+	}
+	open()
+	h.waitFor("created", func() bool { return h.tt.HasText("Event created and saved to the calendar.") })
+}
+
+func TestTheEditorLeavesRoomForTheRailInAWindowThatFits640ButNotTheRail(t *testing.T) {
+	// 680 px holds the 640 px editor and the dialog margin, but not once the rail
+	// and the scrim's padding are taken from it.
+	account := domainaccount.NewCapabilities(domainaccount.FullMailCapabilities(), domainaccount.FullCalendarCapabilities())
+	h := newHarnessSized(t, regionDE, account, 680, 700, ui.TesterOptions{}, nil)
+	h.waitSynced()
+	h.cal.OpenCreateComposer()
+	h.waitFor("editor", func() bool { return h.tt.HasText("Create event") })
+
+	// The panel's border adds 2 px to its body.
+	limit := float32(680) - components.RailWidth - 2*composerBackdropPadding + 2
+	if panel := h.editorBounds(); panel.W > limit {
+		t.Errorf("the editor is %v px wide, want at most %v beside the rail", panel.W, limit)
+	}
 }

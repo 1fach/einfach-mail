@@ -50,9 +50,26 @@ func (c *composer) markBaseline() {
 
 // holdsUnsavedInput reports whether the editor holds input that closing it would
 // lose. A new event with nothing changed holds none, and neither does a loaded
-// event that was not edited.
+// event that was not edited. Only a form that can still be edited holds any: a
+// sent or settled event is on the server or is not a draft, so closing loses
+// nothing.
 func (c *composer) holdsUnsavedInput() bool {
+	if !c.editable() {
+		return false
+	}
+	// DeepEqual on the times is safe: the editor's writers keep the period's or
+	// the loaded event's zone and strip monotonic readings.
 	return !reflect.DeepEqual(c.values(), c.baseline)
+}
+
+// editable reports that the form shows its fields and nothing was sent from it.
+func (c *composer) editable() bool {
+	switch c.phase {
+	case phaseDraft, phaseInvalidDraft, phaseDraftFailed,
+		phaseEditing, phaseEditInvalid, phaseUpdateFailed, phaseDeleteFailed:
+		return true
+	}
+	return false
 }
 
 // HasUnsavedComposer reports whether the event editor, shown or hidden, holds

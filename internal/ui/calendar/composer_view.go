@@ -65,14 +65,17 @@ func (v *View) buildComposerPanel(mode func() components.NavigationMode) {
 		if comp == nil {
 			return
 		}
+		var panel ui.Element
 		ui.Box().Key("event-composer-backdrop").
 			Style(
 				s.Position(s.Absolute), s.Insets(0), s.Align(s.Center), s.Justify(s.Center),
 				s.Padding(composerBackdropPadding), s.Background(theme.Of().Overlay),
 			).
-			OnHover(func(bool) {}).
+			// A handler makes the scrim take the press. It keeps the focus in the
+			// editor, so Escape still closes it after a press on the scrim.
+			OnPointer(keepFocusOnPress(&panel)).
 			Children(func() {
-				v.buildComposerFrame(comp, mode)
+				panel = v.buildComposerFrame(comp, mode)
 			})
 	})
 }
@@ -80,9 +83,10 @@ func (v *View) buildComposerPanel(mode func() components.NavigationMode) {
 // buildComposerFrame is the panel itself. It takes the focus as it opens, so
 // Escape works in every phase, and a field inside takes it in the phases that
 // have one.
-func (v *View) buildComposerFrame(comp *composer, mode func() components.NavigationMode) {
+func (v *View) buildComposerFrame(comp *composer, mode func() components.NavigationMode) ui.Element {
 	p := theme.Of()
-	panel := ui.Column().Key("event-composer").
+	var panel ui.Element
+	panel = ui.Column().Key("event-composer").
 		Role(ui.RoleDialog).
 		Label(live(v, func() string { return v.composerLabel(comp) })).
 		Style(
@@ -97,10 +101,23 @@ func (v *View) buildComposerFrame(comp *composer, mode func() components.Navigat
 		AutoFocus().
 		// An element takes the pointer only with a handler, so a press on a bare
 		// part of the panel would reach the scrim.
-		OnHover(func(bool) {}).
+		OnPointer(keepFocusOnPress(&panel)).
 		OnShortcut(0, ui.KeyEscape, v.CloseComposer)
 	styleDialogPanel(panel)
 	panel.Children(func() { v.buildComposerBody(comp, mode) })
+	return panel
+}
+
+// keepFocusOnPress takes a press that no control of the editor wanted and puts
+// the focus on the panel, as a press on bare ground would otherwise leave it
+// nowhere. It is a func of the element's address, as the panel is made after the
+// scrim that holds it.
+func keepFocusOnPress(panel *ui.Element) func(ui.PointerEvent) {
+	return func(ev ui.PointerEvent) {
+		if ev.Kind == ui.PointerPress {
+			panel.Focus()
+		}
+	}
 }
 
 // composerLabel names the panel by what it shows.

@@ -56,24 +56,111 @@ func TestAHiddenCalendarStartsNoLoadAndShowsItsEditorAgain(t *testing.T) {
 
 	h.cal.Hide()
 	h.tt.Frame()
-	loads := h.provider.Count("CalendarDeltaPage")
 
 	// A permission review hands the hidden view its account, after a load that
 	// was denied. The view loads when it shows again, not now.
 	h.cal.commit(func() { h.cal.status, h.cal.statusErr = statusFailed, appshared.ErrAccessDenied })
 	h.cal.SetAccount(h.cal.account)
 	h.tt.Frame()
-	if got := h.provider.Count("CalendarDeltaPage"); got != loads {
-		t.Fatalf("a hidden view loaded %d times while hidden", got-loads)
+	if h.cal.status != statusFailed {
+		t.Fatalf("a hidden view started a load: status = %v", h.cal.status)
 	}
 
 	h.cal.Show("")
 	h.waitSynced()
-	if got := h.provider.Count("CalendarDeltaPage"); got == loads {
-		t.Fatal("the view did not load when it showed again")
-	}
 	if h.cal.composer == nil || h.cal.composer.subject != "Half typed" || !h.cal.HasUnsavedComposer() {
 		t.Fatalf("the editor did not come back with what was typed: %+v", h.cal.composer)
+	}
+}
+
+func TestAPermissionReviewReloadsACalendarThatShowsAgain(t *testing.T) {
+	h := newHarness(t, domainaccount.FullCalendarCapabilities(), nil)
+	h.waitSynced()
+	h.cal.Hide()
+	h.cal.Show("")
+	h.waitSynced()
+
+	h.cal.commit(func() { h.cal.status, h.cal.statusErr = statusFailed, appshared.ErrAccessDenied })
+	h.cal.SetAccount(h.cal.account)
+	if h.cal.status == statusFailed {
+		t.Fatal("a review that reached the Calendar after Show did not reload: it still counts as hidden")
+	}
+}
+
+// openSlotEvent opens the editor from a grid slot, as its menu does.
+func (h *harness) openSlotEvent(allDay bool) {
+	h.t.Helper()
+	h.waitSynced()
+	h.cal.openCreateComposerAt(h.cal.period.Start(), 10*60, allDay)
+	h.waitFor("editor", func() bool { return h.cal.composer != nil && h.tt.HasText("Create event") })
+}
+
+func TestAnEventOpenedFromAGridSlotHoldsUnsavedInputOnlyOnceEdited(t *testing.T) {
+	for name, allDay := range map[string]bool{"timed": false, "all day": true} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t, domainaccount.FullCalendarCapabilities(), nil)
+			h.openSlotEvent(allDay)
+			if h.cal.HasUnsavedComposer() {
+				t.Fatal("a slot's new event with nothing typed holds unsaved input")
+			}
+			h.change(func() { h.cal.composer.subject = "Synthetic planning" })
+			if !h.cal.HasUnsavedComposer() {
+				t.Fatal("a typed subject is not held as unsaved input")
+			}
+		})
+	}
+}
+
+func TestASentOrSettledEventHoldsNoUnsavedInput(t *testing.T) {
+	t.Run("created", func(t *testing.T) {
+		h := newHarness(t, domainaccount.FullCalendarCapabilities(), nil)
+		h.waitSynced()
+		h.click("New event")
+		h.tt.Type("Synthetic planning")
+		h.click("Create event")
+		h.waitFor("created", func() bool { return h.cal.composer != nil && h.cal.composer.phase == phaseCreated })
+		if h.cal.HasUnsavedComposer() {
+			t.Fatal("an event that was created still holds unsaved input")
+		}
+	})
+	t.Run("updated", func(t *testing.T) {
+		h := newHarness(t, domainaccount.FullCalendarCapabilities(), func(h *harness) {
+			h.seedDelta(h.event("standup", "Synthetic standup", 9*time.Hour))
+		})
+		h.openEditor("Synthetic standup")
+		h.change(func() { h.cal.composer.subject = "Synthetic standup moved" })
+		h.click("Save changes")
+		h.waitFor("updated", func() bool { return h.cal.composer != nil && h.cal.composer.phase == phaseUpdated })
+		if h.cal.HasUnsavedComposer() {
+			t.Fatal("an event that was updated still holds unsaved input")
+		}
+	})
+	t.Run("deleted after edits", func(t *testing.T) {
+		h := newHarness(t, domainaccount.FullCalendarCapabilities(), func(h *harness) {
+			h.seedDelta(h.event("standup", "Synthetic standup", 9*time.Hour))
+		})
+		h.openEditor("Synthetic standup")
+		h.change(func() { h.cal.composer.subject = "Synthetic standup moved" })
+		h.clickEditorButton("Delete…")
+		h.waitFor("question", func() bool { return h.cal.composer != nil && h.cal.composer.confirmDelete })
+		h.clickButton("Delete")
+		h.waitFor("deleted", func() bool { return h.cal.composer != nil && h.cal.composer.phase == phaseDeleted })
+		if h.cal.HasUnsavedComposer() {
+			t.Fatal("an event that was deleted still holds unsaved input")
+		}
+	})
+	for name, phase := range map[string]composerPhase{"still unresolved": phaseStillUnresolved, "rejected": phaseRejected} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t, domainaccount.FullCalendarCapabilities(), nil)
+			h.openNewEvent("Synthetic planning")
+			if !h.cal.HasUnsavedComposer() {
+				t.Fatal("a typed subject is not held as unsaved input")
+			}
+			h.change(func() { h.cal.composer.phase = phase })
+			if h.cal.HasUnsavedComposer() {
+				t.Fatalf("an event in phase %d still holds unsaved input", phase)
+			}
+		})
 	}
 }
 

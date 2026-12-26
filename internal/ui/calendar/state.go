@@ -94,6 +94,10 @@ type View struct {
 	hourCycle   int
 	regionRead  bool
 	loadPending bool
+	// heldRegion is a region whose first weekday arrived while the open editor
+	// held the period. It applies once the editor closes.
+	heldRegion i18n.Region
+	regionHeld bool
 
 	events []domaincalendar.Occurrence
 	// shown counts the changes of what the agenda is built from other than the
@@ -449,6 +453,12 @@ func (v *View) followRegion(region i18n.Region) {
 		return
 	}
 	if !first {
+		// An open editor holds the period it was opened over, so the new first
+		// weekday waits until the editor closes.
+		if v.periodHeld() {
+			v.heldRegion, v.regionHeld = region, true
+			return
+		}
 		v.showPeriod(period)
 		return
 	}
@@ -534,6 +544,9 @@ func (v *View) stopRefresh() {
 
 func (v *View) showDay(day components.Date) {
 	v.commit(func() {
+		if v.periodHeld() {
+			return
+		}
 		v.anchor = day
 		v.SetPeriod(PeriodDay)
 	})
