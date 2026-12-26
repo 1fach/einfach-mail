@@ -139,6 +139,13 @@ type UnsavedInputReporter interface {
 	HasUnsavedComposer() bool
 }
 
+// KeptInputReporter is optional. A pane that returns true keeps the message it
+// holds for the next start, so a quit does not lose it. The window-close
+// question says so only then. Read it in a binding, after the pane's Follow.
+type KeptInputReporter interface {
+	KeepsUnsavedComposer() bool
+}
+
 // RecoveryForgetter is optional. A pane that keeps the message being written for
 // the next start removes it when the account signs out, because the sign-out
 // closes the message and keeps nothing. A quit does not call it: the pane keeps

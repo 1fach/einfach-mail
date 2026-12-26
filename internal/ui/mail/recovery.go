@@ -141,6 +141,21 @@ func (v *View) recoveryActive() bool {
 	return v.workflow != nil && r.ready && !r.stopped && r.offer == nil && !v.isClosed()
 }
 
+// KeepsUnsavedComposer is true while the message being written is one the cache
+// holds, or will hold when the app quits. It is false for a message that
+// recovery does not keep: a saved draft's edits, a message beside an offer that
+// waits for an answer, one over the bounds of a snapshot and one the cache
+// refused. The snapshot is made to see the bounds before the pause is over, and
+// is not written. Read it in a binding, with [View.Follow].
+func (v *View) KeepsUnsavedComposer() bool {
+	r := &v.recovery
+	if !v.HasUnsavedComposer() || !v.recoveryActive() || !v.recoveryKeyNow().keeps() || r.unkept() {
+		return false
+	}
+	_, keep, err := v.recoverySnapshot()
+	return keep && err == nil
+}
+
 // touchRecovery is for each change of what the person types. The snapshot is
 // written once typing has rested.
 func (v *View) touchRecovery() {
@@ -376,7 +391,10 @@ func (v *View) settleRecoveryOffer(recovery domainmail.ComposerRecovery, found b
 // canRestoreRecovery is false while a message is open: one message at a time.
 func (v *View) canRestoreRecovery() bool {
 	offer := v.recovery.offer
-	if offer == nil || v.workflow == nil || v.composer != nil || v.syncStatus.isActive() {
+	if offer == nil || v.workflow == nil || v.composer != nil || v.syncStatus.isActive() || v.messageUpdateInProgress() {
+		return false
+	}
+	if !v.pendingSendLoaded || v.pendingSend != nil || v.pendingSendErr != nil {
 		return false
 	}
 	return v.mailCaps().Supports(sendActionOf(composerModeOf(offer.Input().Kind)))
@@ -433,8 +451,7 @@ func (v *View) restoreRecovery() {
 	v.restoreRecoveredFiles(cs, input.Files)
 }
 
-// discardRecovery removes the kept message. The offer says nothing was sent or
-// saved, and that is still so.
+// discardRecovery removes the kept message. It touches the cache only.
 func (v *View) discardRecovery() {
 	r := &v.recovery
 	if r.offer == nil || v.workflow == nil {
@@ -472,9 +489,16 @@ func recoveredText(raw string, formatting bool) (richtext.Text, bool) {
 // thread, and adds the files that are regular files now and fit the limits. The
 // composer cannot send while it waits, so a message never goes out without files
 // that are about to come back. The paths are never trusted: sending reads each
-// file again.
+// file again. A reason that adding the files gave stays, and "some files" is
+// said only when a file is missing without one.
 func (v *View) restoreRecoveredFiles(cs *composerState, paths []string) {
-	if len(paths) == 0 {
+	distinct := make([]string, 0, len(paths))
+	for _, path := range paths {
+		if !slices.Contains(distinct, path) {
+			distinct = append(distinct, path)
+		}
+	}
+	if len(distinct) == 0 {
 		return
 	}
 	files := v.opts.AttachmentFiles
@@ -485,8 +509,8 @@ func (v *View) restoreRecoveredFiles(cs *composerState, paths []string) {
 	cs.attachPicking = true
 	ctx := v.rootCtx
 	go func() {
-		found := make([]SelectedLocalFile, 0, len(paths))
-		for _, path := range paths {
+		found := make([]SelectedLocalFile, 0, len(distinct))
+		for _, path := range distinct {
 			if file, err := files.InspectAttachment(ctx, path); err == nil {
 				found = append(found, file)
 			}
@@ -497,15 +521,26 @@ func (v *View) restoreRecoveredFiles(cs *composerState, paths []string) {
 			}
 			cs.attachPicking = false
 			cs.addPickedAttachments(found)
-			if len(cs.attachments) < len(paths) {
+			if cs.attachErr == "" && len(cs.attachments) < len(distinct) {
 				cs.attachErr = recoveryFilesLost
 			}
 		})
 	}()
 }
 
+const nothingWrittenCaption = "Nothing was sent or saved to the server."
+
+// writesAreClean is true when no send or draft save of this account is left
+// uncertain, and the markers were read. Only then can the offer say that the
+// message never reached the server. A message kept through an uncertain write
+// may have, and the banners of the markers say so.
+func (v *View) writesAreClean() bool {
+	return v.pendingSendLoaded && v.pendingSendErr == nil && v.pendingSend == nil && v.pendingDraft == nil
+}
+
 // buildRecoveryOffer is the question at the start: restore the message that was
-// being written, or let it go. The question names nothing of the message.
+// being written, or let it go. The question names nothing of the message. It
+// adds that nothing reached the server only while no write is uncertain.
 func (v *View) buildRecoveryOffer(id string) {
 	p := theme.Of()
 	const message = "A message you were writing was kept. Restore it?"
@@ -516,7 +551,9 @@ func (v *View) buildRecoveryOffer(id string) {
 			Style(s.Padding(theme.SpaceM), s.Gap(theme.SpaceS), s.Background(p.Muted), s.BorderWidth(1), s.BorderColor(p.Divider), s.Radius(theme.RadiusCard)).
 			Children(func() {
 				ui.Text(message)
-				ui.Text("Nothing was sent or saved to the server.").Style(mutedCaption)
+				v.show(v.writesAreClean, func() {
+					ui.Text(nothingWrittenCaption).Style(mutedCaption)
+				})
 				ui.Row().Style(s.Gap(theme.SpaceS), s.Wrap(true)).Children(func() {
 					ui.Button("Restore").Key(id + "-restore").
 						Disabled(live(v, func() bool { return !v.canRestoreRecovery() })).

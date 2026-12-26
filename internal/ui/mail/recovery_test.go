@@ -2,6 +2,7 @@ package mail
 
 import (
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -85,7 +86,16 @@ type recoveryRig struct {
 // under the test's control. seed is the kept message of an earlier session.
 func newRecoveryRig(t *testing.T, seed *domainmail.ComposerRecovery, aliases ...string) *recoveryRig {
 	t.Helper()
+	return newRecoveryRigWith(t, seed, nil, aliases...)
+}
+
+// newRecoveryRigWith lets a test prepare the cache before the first sync reads it.
+func newRecoveryRigWith(t *testing.T, seed *domainmail.ComposerRecovery, prepare func(*mailTestHarness), aliases ...string) *recoveryRig {
+	t.Helper()
 	h := newMailTestHarness(t, recoveryCapabilities(), aliases...)
+	if prepare != nil {
+		prepare(h)
+	}
 	if seed != nil {
 		h.cache.SeedComposerRecovery(*seed)
 	}
@@ -411,11 +421,10 @@ func TestRecoveryClearOrdersAfterAWriteStillInFlight(t *testing.T) {
 	t.Cleanup(release)
 
 	r.clock.rest()
-	waitMailUntil(t, r.tt, func() bool { return slices.Contains(r.cache.Calls(), "SaveComposerRecovery") || r.view.recovery.stored }, "the write to start")
+	waitMailUntil(t, r.tt, func() bool { return slices.Contains(r.cache.Calls(), "SaveComposerRecoveryHeld") }, "the write to be in flight")
 	r.view.commit(r.view.closeComposer)
 	release()
-	r.settle(t, false, "the clear to end after the write")
-	r.tt.Frame()
+	waitMailUntil(t, r.tt, func() bool { return slices.Contains(r.cache.Calls(), "ClearComposerRecovery") }, "the clear to run after the write")
 	if _, found := r.cache.ComposerRecovery(); found {
 		t.Fatal("the write in flight outlived the clear")
 	}
@@ -457,8 +466,9 @@ func TestRecoveryOffersTheEarlierMessageAndRestoresIt(t *testing.T) {
 	if len(cs.attachments) != 1 || cs.attachments[0].Path != files[0] {
 		t.Fatalf("restored files = %d, want only the one that is a file within the limits", len(cs.attachments))
 	}
-	if cs.attachErr != recoveryFilesLost {
-		t.Fatalf("file notice = %q, want %q", cs.attachErr, recoveryFilesLost)
+	// The reason the limit gave is not replaced by the general line.
+	if cs.attachErr != "Attachments must be 25 MiB or smaller." {
+		t.Fatalf("file notice = %q, want the reason of the limit", cs.attachErr)
 	}
 	if r.view.recovery.offer != nil {
 		t.Fatal("the offer stayed after it was taken")
@@ -567,4 +577,363 @@ func TestRecoveryNotesAWriteThatFailed(t *testing.T) {
 	r.clock.rest()
 	r.settle(t, true, "the next write to be kept")
 	waitMailUntil(t, r.tt, func() bool { return !r.view.recovery.failed }, "the note to go")
+}
+
+// KeepsUnsavedComposer is what the window-close question asks. It is true only
+// for a message the cache holds, or will hold when the app quits.
+func TestRecoveryKeepsUnsavedComposerOnlyForWhatItKeeps(t *testing.T) {
+	t.Parallel()
+	typed := func(r *recoveryRig, cs *composerState) {
+		r.view.commit(func() { cs.to.Set("bob@example.test") })
+	}
+	tests := []struct {
+		name string
+		rig  func(t *testing.T) *recoveryRig
+		set  func(t *testing.T, r *recoveryRig) *composerState
+		want bool
+	}{
+		{"an empty message", nil, func(t *testing.T, r *recoveryRig) *composerState { return r.openComposer(t) }, false},
+		{"a new message", nil, func(t *testing.T, r *recoveryRig) *composerState {
+			cs := r.openComposer(t)
+			typed(r, cs)
+			return cs
+		}, true},
+		{"an answer", nil, func(t *testing.T, r *recoveryRig) *composerState {
+			folder := domainmail.NewFolderReference(r.accountID, applicationtest.Must(domainshared.NewFolderID("inbox")))
+			seed := syntheticSnapshot(t, func(i *domainmail.ComposerRecoveryInput) {
+				i.Kind = domainmail.RecoveryForward
+				i.Source = domainshared.Some(domainmail.NewReplySource(folder, applicationtest.MessageID("original")))
+			})
+			r.view.recovery.offer = &seed
+			r.view.commit(r.view.restoreRecovery)
+			cs := r.view.composer
+			if cs == nil || cs.mode != composerForward {
+				t.Fatal("the answer did not open")
+			}
+			typed(r, cs)
+			return cs
+		}, true},
+		{"edits of a saved draft", nil, func(t *testing.T, r *recoveryRig) *composerState {
+			draft := applicationtest.ServerDraft(r.accountID, applicationtest.MessageID("server-draft"), "v1",
+				draftContent(t, []string{"bob@example.test"}, "Plan", "Body"))
+			r.view.commit(func() { r.view.openBoundComposer(loadedDraft{draft: draft}) })
+			cs := r.view.composer
+			r.view.commit(func() { cs.subject.Set("Synthetic edited subject") })
+			return cs
+		}, false},
+		{"a message beside an offer that waits", func(t *testing.T) *recoveryRig {
+			seed := syntheticSnapshot(t, nil)
+			return newRecoveryRig(t, &seed)
+		}, func(t *testing.T, r *recoveryRig) *composerState {
+			cs := r.openComposer(t)
+			typed(r, cs)
+			return cs
+		}, false},
+		{"a message over the bounds before its pause is over", nil, func(t *testing.T, r *recoveryRig) *composerState {
+			cs := r.openComposer(t)
+			r.view.commit(func() { cs.subject.Set(strings.Repeat("a", domainmail.MaxRecoveryFieldBytes+1)) })
+			return cs
+		}, false},
+		{"a message the cache refused", nil, func(t *testing.T, r *recoveryRig) *composerState {
+			r.cache.Fail("SaveComposerRecovery", appshared.ErrCacheUnavailable)
+			cs := r.openComposer(t)
+			typed(r, cs)
+			r.clock.rest()
+			waitMailUntil(t, r.tt, func() bool { return r.view.recovery.failed }, "the failure to be noted")
+			return cs
+		}, false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ui.TakeTurn(t)
+			rig := tc.rig
+			if rig == nil {
+				rig = func(t *testing.T) *recoveryRig { return newRecoveryRig(t, nil) }
+			}
+			r := rig(t)
+			tc.set(t, r)
+			if got := r.view.KeepsUnsavedComposer(); got != tc.want {
+				t.Fatalf("KeepsUnsavedComposer = %v, want %v", got, tc.want)
+			}
+			if tc.want && !r.view.HasUnsavedComposer() {
+				t.Fatal("a kept message must also count as unsaved input")
+			}
+		})
+	}
+}
+
+func TestRecoveryOfferSaysNothingWasSentOnlyWhileNoWriteIsUncertain(t *testing.T) {
+	t.Parallel()
+	pendingSend := func(h *mailTestHarness) {
+		pending, err := domainmail.NewPendingSavedDraft(h.accountID, applicationtest.MessageID("earlier"),
+			domainmail.SendAttempt{OperationID: domainmail.NewSendOperationID(), CreatedAt: h.now},
+			[]domainmail.Recipient{applicationtest.Must(domainmail.ParseRecipient("bob@example.test"))}, domainshared.None[string]())
+		if err != nil {
+			t.Fatalf("pending send: %v", err)
+		}
+		h.cache.SeedPendingSend(pending)
+	}
+	pendingDraft := func(h *mailTestHarness) {
+		h.cache.SeedPendingDraftSave(domainmail.NewPendingDraftSave(
+			h.accountID, domainmail.NewDraftOperationID(), domainshared.Some("Plan"), h.now))
+	}
+	tests := []struct {
+		name       string
+		prepare    func(*mailTestHarness)
+		caption    bool
+		canRestore bool
+	}{
+		{"no marker", nil, true, true},
+		{"an uncertain send", pendingSend, false, false},
+		{"an uncertain draft save", pendingDraft, false, true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ui.TakeTurn(t)
+			seed := syntheticSnapshot(t, nil)
+			r := newRecoveryRigWith(t, &seed, tc.prepare)
+			r.tt.Frame()
+			if !r.tt.HasText("Restore") {
+				t.Fatalf("the offer is not shown; texts=%q", r.tt.Texts())
+			}
+			if got := r.tt.HasText(nothingWrittenCaption); got != tc.caption {
+				t.Fatalf("caption shown = %v, want %v; texts=%q", got, tc.caption, r.tt.Texts())
+			}
+			if got := r.view.canRestoreRecovery(); got != tc.canRestore {
+				t.Fatalf("canRestoreRecovery = %v, want %v", got, tc.canRestore)
+			}
+		})
+	}
+}
+
+func TestRecoveryRestoreWaitsWhileAMessageUpdateRuns(t *testing.T) {
+	t.Parallel()
+	ui.TakeTurn(t)
+	seed := syntheticSnapshot(t, nil)
+	r := newRecoveryRig(t, &seed)
+	if !r.view.canRestoreRecovery() {
+		t.Fatal("restoring must be on with nothing running")
+	}
+	r.view.commit(func() { r.view.messageUpdateActive = true })
+	if r.view.canRestoreRecovery() {
+		t.Fatal("restoring must wait for a message update, as a reply does")
+	}
+}
+
+func TestRecoveryRestoreFilesDoNotReportWhatItDidNotLose(t *testing.T) {
+	t.Parallel()
+	const (
+		a = "/tmp/synthetic-recovery/a.txt"
+		b = "/tmp/synthetic-recovery/b.txt"
+	)
+	file := func(path string, size int64) SelectedLocalFile {
+		return SelectedLocalFile{Path: path, Name: "f.txt", ContentType: "text/plain", Size: size}
+	}
+	tests := []struct {
+		name     string
+		paths    []string
+		found    map[string]SelectedLocalFile
+		attached int
+		wantErr  string
+	}{
+		{"a path twice in the row", []string{a, a}, map[string]SelectedLocalFile{a: file(a, 10)}, 1, ""},
+		{"files over the total", []string{a, b}, map[string]SelectedLocalFile{
+			a: file(a, 15<<20), b: file(b, 15<<20),
+		}, 1, "Total attachment size cannot exceed 25 MiB."},
+		{"an empty file", []string{a}, map[string]SelectedLocalFile{a: file(a, 0)}, 0, "Empty files cannot be attached."},
+		{"a file that is gone", []string{a, b}, map[string]SelectedLocalFile{a: file(a, 10)}, 1, recoveryFilesLost},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ui.TakeTurn(t)
+			seed := syntheticSnapshot(t, func(i *domainmail.ComposerRecoveryInput) { i.Files = tc.paths })
+			r := newRecoveryRig(t, &seed)
+			r.files.mu.Lock()
+			r.files.inspected = tc.found
+			r.files.mu.Unlock()
+			r.view.commit(r.view.restoreRecovery)
+			cs := r.view.composer
+			if cs == nil {
+				t.Fatal("restoring opened no composer")
+			}
+			waitMailUntil(t, r.tt, func() bool { return !cs.attachPicking }, "the files to be looked at again")
+			if len(cs.attachments) != tc.attached || cs.attachErr != tc.wantErr {
+				t.Fatalf("attached %d files with notice %q, want %d with %q", len(cs.attachments), cs.attachErr, tc.attached, tc.wantErr)
+			}
+		})
+	}
+}
+
+func TestRecoveryRestoreIgnoresASenderThatIsNotTheAccounts(t *testing.T) {
+	t.Parallel()
+	ui.TakeTurn(t)
+	seed := syntheticSnapshot(t, func(i *domainmail.ComposerRecoveryInput) { i.From = "stranger@example.test" })
+	r := newRecoveryRig(t, &seed, "alias@example.test")
+	r.view.commit(r.view.restoreRecovery)
+	cs := r.view.composer
+	if cs == nil {
+		t.Fatal("restoring opened no composer")
+	}
+	if got := cs.fromChoice.Peek(); got != cs.verifiedSenders[0].Value() {
+		t.Fatalf("From = %q, want the account's own address, not the kept one", got)
+	}
+}
+
+func TestRecoveredTextStripsALinkTheMessageMayNotCarry(t *testing.T) {
+	t.Parallel()
+	text := richtext.TextOf(richtext.Paragraph{Runs: []richtext.Run{
+		{Text: "local", Attributes: richtext.Attributes{Link: "file:///etc/passwd"}},
+		{Text: " and "},
+		{Text: "web", Attributes: richtext.Attributes{Link: "https://example.test/a"}},
+	}})
+	raw, err := json.Marshal(text)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	var stored richtext.Text
+	if err := json.Unmarshal(raw, &stored); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if links := linksOf(stored); !slices.Contains(links, "file:///etc/passwd") {
+		t.Fatalf("the fixture's link did not survive the JSON, so the test proves nothing: %v", links)
+	}
+	got, ok := recoveredText(string(raw), true)
+	if !ok {
+		t.Fatal("the text was refused")
+	}
+	if links := linksOf(got); !slices.Equal(links, []string{"https://example.test/a"}) {
+		t.Fatalf("restored links = %v, want only the web link", links)
+	}
+}
+
+func linksOf(text richtext.Text) []string {
+	var links []string
+	for _, run := range text.Runs(0, text.Len()) {
+		if run.Attributes.Link != "" {
+			links = append(links, run.Attributes.Link)
+		}
+	}
+	return links
+}
+
+func TestRecoveryDropsADamagedRowAndLetsMailBeUsed(t *testing.T) {
+	t.Parallel()
+	ui.TakeTurn(t)
+	r := newRecoveryRig(t, nil)
+	r.cache.SeedComposerRecovery(syntheticSnapshot(t, nil))
+	r.cache.Fail("LoadComposerRecovery", appshared.ErrCacheInvalidData)
+	r.view.loadRecoveryOffer()
+	r.settle(t, false, "the damaged row to be removed")
+	r.tt.Frame()
+	if r.view.recovery.offer != nil || r.tt.HasText("Restore") {
+		t.Fatal("a damaged row was offered")
+	}
+	cs := r.openComposer(t)
+	r.cache.Fail("LoadComposerRecovery", nil)
+	r.view.commit(func() { cs.to.Set("bob@example.test") })
+	r.clock.rest()
+	r.settle(t, true, "the next message to be kept")
+}
+
+// The write of a decision must be numbered on the thread that decided it. A
+// goroutine that took its number when it ran could be numbered after a clear
+// that was decided later.
+func TestRecoveryTakesItsTicketWhereTheWriteIsDecided(t *testing.T) {
+	t.Parallel()
+	ui.TakeTurn(t)
+	r := newRecoveryRig(t, nil)
+	cs := r.openComposer(t)
+	taken := func(decide func()) uint64 {
+		before := r.workflow.NextComposerRecoveryTicket()
+		r.view.commit(decide)
+		return r.workflow.NextComposerRecoveryTicket() - before
+	}
+	for i := range 50 {
+		if got := taken(func() {
+			cs.subject.Set(fmt.Sprintf("Synthetic plan %d", i))
+			r.view.settleRecovery()
+		}); got != 2 {
+			t.Fatalf("a kept message took %d tickets before the commit returned, want 1 besides the probe", got-1)
+		}
+		if got := taken(func() {
+			cs.subject.Set("")
+			r.view.settleRecovery()
+		}); got != 2 {
+			t.Fatalf("a removed message took %d tickets before the commit returned, want 1 besides the probe", got-1)
+		}
+	}
+}
+
+func TestRecoveryTracksAComposerInItsOwnWindow(t *testing.T) {
+	t.Parallel()
+	ui.TakeTurn(t)
+	r := newRecoveryRig(t, nil)
+	host := &fakePopoutHost{t: t}
+	r.view.opts.PopoutHost = host
+	cs := r.openComposer(t)
+	r.view.commit(r.view.popOutComposer)
+	if r.view.composerWindow == nil {
+		t.Fatal("the composer did not open in a window")
+	}
+	host.only().tester().Frame()
+	// The pause that the opening started is over with nothing to keep, so that
+	// only the input of the window can start the next one.
+	r.clock.rest()
+	r.tt.Frame()
+	if r.clock.waiting() != 0 {
+		t.Fatalf("pauses waiting = %d before any edit, want none", r.clock.waiting())
+	}
+	r.view.commit(func() { cs.to.Set("bob@example.test") })
+	if r.clock.waiting() != 1 {
+		t.Fatalf("pauses waiting = %d, want one for the edit made in the window", r.clock.waiting())
+	}
+	r.clock.rest()
+	r.settle(t, true, "the message to be kept")
+
+	r.view.commit(func() { cs.subject.Set("Synthetic late edit") })
+	r.view.Close()
+	if got := r.kept(t); got.Subject != "Synthetic late edit" {
+		t.Fatalf("a quit kept %q, want the last edit made in the window", got.Subject)
+	}
+}
+
+func TestRecoveryKeepsWhatAHiddenMailPaneHolds(t *testing.T) {
+	t.Parallel()
+	ui.TakeTurn(t)
+	r := newRecoveryRig(t, nil)
+	host := &fakePopoutHost{t: t}
+	r.view.opts.PopoutHost = host
+	cs := r.openComposer(t)
+	r.view.commit(r.view.popOutComposer)
+	host.only().tester().Frame()
+	r.clock.rest()
+	r.tt.Frame()
+	r.view.Hide()
+	if r.clock.waiting() != 0 {
+		t.Fatalf("pauses waiting = %d before any edit, want none", r.clock.waiting())
+	}
+	// The window of a hidden pane carries on, and so does what is written in it.
+	r.view.commit(func() { cs.to.Set("bob@example.test") })
+	if r.clock.waiting() != 1 {
+		t.Fatalf("pauses waiting = %d, want one for the edit made while Mail is hidden", r.clock.waiting())
+	}
+	r.clock.rest()
+	r.settle(t, true, "the message to be kept while Mail is hidden")
+	r.view.commit(func() { cs.subject.Set("Synthetic late edit") })
+	r.view.Close()
+	if got := r.kept(t); got.To != "bob@example.test" || got.Subject != "Synthetic late edit" {
+		t.Fatalf("a quit with Mail hidden kept %q and %q, want the whole message", got.To, got.Subject)
+	}
+
+	// The next start offers it.
+	r.restartView(r.workflow)
+	next := newTester(t, r.renderShell, 1280, 900)
+	t.Cleanup(r.view.Close)
+	waitMailUntil(t, next, func() bool { return r.view.recovery.offer != nil }, "the next start to offer the message")
+	if got := r.view.recovery.offer.Input().To; got != "bob@example.test" {
+		t.Fatalf("the next start offered %q, want the message of the hidden pane", got)
+	}
 }

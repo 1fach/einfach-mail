@@ -13,7 +13,10 @@ import (
 )
 
 // The Mail pane the app builds is what the sign-out confirmation asks.
-var _ UnsavedInputReporter = (*uimail.View)(nil)
+var (
+	_ UnsavedInputReporter = (*uimail.View)(nil)
+	_ KeptInputReporter    = (*uimail.View)(nil)
+)
 
 const (
 	unsavedNoticeText = "The message you are writing is closed and not saved."
@@ -28,7 +31,9 @@ const (
 type composingPane struct {
 	*testFeaturePane
 	unsaved bool
-	rev     components.Revision
+	// keeps is whether the pane's recovery holds the unsaved message.
+	keeps bool
+	rev   components.Revision
 	// forgotten is when the pane was told to remove the message it keeps, and
 	// closedAtForget says whether it was still open then.
 	forgotten      atomic.Int32
@@ -40,8 +45,14 @@ func (p *composingPane) ForgetComposerRecovery() {
 	p.closedAtForget.Store(p.closed.Load())
 }
 
-func (p *composingPane) Follow()                  { p.rev.Follow() }
-func (p *composingPane) HasUnsavedComposer() bool { return p.unsaved }
+func (p *composingPane) Follow()                    { p.rev.Follow() }
+func (p *composingPane) HasUnsavedComposer() bool   { return p.unsaved }
+func (p *composingPane) KeepsUnsavedComposer() bool { return p.keeps }
+
+func (p *composingPane) setKeeps(keeps bool) {
+	p.keeps = keeps
+	p.rev.Bump()
+}
 
 func (p *composingPane) setUnsaved(unsaved bool) {
 	p.unsaved = unsaved
@@ -62,6 +73,7 @@ func newSignOutFixture(t *testing.T) *signOutFixture {
 	w.mailFactory = func(args FeatureViewArgs) FeaturePane {
 		f.pane = &composingPane{
 			testFeaturePane: &testFeaturePane{name: "Mail", args: args},
+			keeps:           true,
 		}
 		return f.pane
 	}

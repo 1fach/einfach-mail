@@ -839,6 +839,26 @@ func (w *Workspace) declineWindowClose() {
 	w.commit(func() { w.windowClosePrompt = false })
 }
 
+// windowCloseNotice tells what closing the window does to the message being
+// written. A quit keeps it for the next start only where the pane says it keeps
+// it, so anything else is closed and not saved. Sign-out forgets the message, so
+// its question never says kept.
+func (w *Workspace) windowCloseNotice() string {
+	panes := []FeaturePane{w.activePane}
+	if w.kept != nil {
+		panes = append(panes, w.kept.pane)
+	}
+	for _, pane := range panes {
+		if !holdsUnsavedInput(pane) {
+			continue
+		}
+		if reporter, ok := pane.(KeptInputReporter); !ok || !reporter.KeepsUnsavedComposer() {
+			return components.UnsavedMessageNotice
+		}
+	}
+	return components.KeptMessageNotice
+}
+
 func holdsUnsavedInput(pane FeaturePane) bool {
 	reporter, ok := pane.(UnsavedInputReporter)
 	return ok && reporter.HasUnsavedComposer()

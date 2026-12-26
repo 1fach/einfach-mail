@@ -1037,6 +1037,7 @@ func (c *MailCache) SaveComposerRecovery(_ context.Context, account domainshared
 	gate := c.recoverySaveGate
 	c.mu.Unlock()
 	if gate != nil {
+		c.Record("SaveComposerRecoveryHeld")
 		<-gate
 	}
 	c.mu.Lock()
@@ -1059,7 +1060,8 @@ func (c *MailCache) ClearComposerRecovery(_ context.Context, account domainshare
 }
 
 // HoldComposerRecoverySaves makes each SaveComposerRecovery wait, from now on,
-// until release is called.
+// until release is called. A save that waits is recorded as
+// SaveComposerRecoveryHeld.
 func (c *MailCache) HoldComposerRecoverySaves() (release func()) {
 	gate := make(chan struct{})
 	c.mu.Lock()

@@ -2,8 +2,10 @@ package store_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 
+	domainmail "einfach-mail/internal/domain/mail"
 	"einfach-mail/internal/persistence/store"
 )
 
@@ -84,5 +86,28 @@ func TestMigrations_ComposerRecoveryTableRejectsBadRows(t *testing.T) {
 		if err == nil {
 			t.Errorf("%s was accepted", name)
 		}
+	}
+}
+
+func TestMigrations_ComposerRecoveryBodyBoundIsTheDomainBound(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	db := openInMemorySQLite(t)
+	if err := store.ApplySchema(ctx, db); err != nil {
+		t.Fatalf("ApplySchema failed: %v", err)
+	}
+	insert := func(account, body string) error {
+		_, err := db.ExecContext(ctx, `
+			INSERT INTO mail_composer_recovery (
+				account_id, kind, to_text, cc_text, bcc_text, subject, body, plain_only, from_address, files_json
+			) VALUES (?1, 'new_message', '', '', '', '', ?2, 0, '', '[]')`, account, body)
+		return err
+	}
+	if err := insert("a1", strings.Repeat("a", domainmail.MaxRecoveryBodyBytes)); err != nil {
+		t.Fatalf("a body at the bound was refused: %v", err)
+	}
+	if err := insert("a2", strings.Repeat("a", domainmail.MaxRecoveryBodyBytes+1)); err == nil {
+		t.Fatal("a body one byte over the bound was accepted")
 	}
 }
