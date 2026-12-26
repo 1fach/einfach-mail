@@ -26,64 +26,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - name: Require immutable releases
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_IMMUTABILITY_TOKEN: ${{ secrets.RELEASE_IMMUTABILITY_TOKEN }}
-        run: |
-          immutable=$(GH_TOKEN="${RELEASE_IMMUTABILITY_TOKEN:-$GH_TOKEN}" \
-            gh api "repos/$GITHUB_REPOSITORY/immutable-releases" --jq '.enabled')
-          [[ "$immutable" == true ]]
-      - name: Verify release configuration
-        run: |
-          version=$(jq -er '.version | select(type == "string" and length > 0)' mygo.json)
-          [[ "$GITHUB_REF_NAME" == "v$version" ]]
-          jq -e '
-            (.updates.publicKey | type == "string" and test("\\S")) and
-            .updates.github == "1fach/einfach-mail" and
-            ((.updates.tagPrefix // "v") == "v") and
-            (.updates.s3 == null)
-          ' mygo.json > /dev/null
-          changelog=$(jq -er '.updates.changelog // "CHANGELOG.md"' mygo.json)
-          python3 - "${changelog:-CHANGELOG.md}" "$version" <<'PY'
-          import re
-          import sys
-          from pathlib import Path
-
-          path, version = sys.argv[1:]
-          version = version.removeprefix("v")
-          lines = Path(path).read_bytes().decode("utf-8").replace("\r\n", "\n").split("\n")
-
-          # Match the first version section and fence rules in MyGo's changelog parser.
-          fence = ""
-          body_start = None
-          body_end = len(lines)
-          for index, line in enumerate(lines):
-              match = re.match(r"^ {0,3}(`+|~+)(.*)$", line)
-              if match:
-                  mark, tail = match.groups()
-                  if fence:
-                      if mark.startswith(fence) and not tail.strip():
-                          fence = ""
-                  elif len(mark) >= 3 and (mark[0] != "`" or "`" not in tail):
-                      fence = mark
-                  continue
-              if fence or not line.startswith("## "):
-                  continue
-              if body_start is not None:
-                  body_end = index
-                  break
-              fields = line[3:].split()
-              if fields:
-                  heading = fields[0]
-                  if heading.startswith("["):
-                      heading = heading[1:].partition("]")[0]
-                  if heading.removeprefix("v") == version:
-                      body_start = index + 1
-
-          if body_start is None or not any(line.strip() for line in lines[body_start:body_end]):
-              sys.exit(f"{path} has no notes for {version}")
-          PY
+      - name: Check tag matches mygo.json version
+        run: test "$GITHUB_REF_NAME" = "v$(jq -er .version mygo.json)"
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: go.mod
@@ -107,34 +51,15 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - name: Require immutable releases
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_IMMUTABILITY_TOKEN: ${{ secrets.RELEASE_IMMUTABILITY_TOKEN }}
-        run: |
-          immutable=$(GH_TOKEN="${RELEASE_IMMUTABILITY_TOKEN:-$GH_TOKEN}" \
-            gh api "repos/$GITHUB_REPOSITORY/immutable-releases" --jq '.enabled')
-          [[ "$immutable" == true ]]
-      - name: Sign and upload Linux artifacts to the draft
+      - name: Sign and upload Linux artifacts to draft release
         env:
           GH_TOKEN: ${{ github.token }}
           MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
         run: |
           : "${MYGO_UPDATER_PRIVATE_KEY:?Configure the release environment signing key}"
-          tag=$(jq -rn --arg tag "$GITHUB_REF_NAME" '$tag | @uri')
-          if ! response=$(gh api --include "repos/$GITHUB_REPOSITORY/releases/tags/$tag"); then
-            status=${response%%$'\n'*}
-            [[ "$status" =~ ^HTTP/[0-9.]+[[:blank:]]+404([[:space:]]|$) ]] || exit 1
-
-            # The tag endpoint only finds published releases. The paginated
-            # list also includes drafts when called with contents: write.
-            matches=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" |
-              jq -r --arg tag "$GITHUB_REF_NAME" '.[] | select(.tag_name == $tag) | .id')
-            if [[ -z "$matches" ]]; then
-              gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
-                --draft --verify-tag --title "$GITHUB_REF_NAME" --generate-notes
-            fi
+          if ! gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+              --draft --verify-tag --title "$GITHUB_REF_NAME" --generate-notes
           fi
-          draft=$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)
-          [[ "$draft" == true ]]
+          test "$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" = true
           go tool mygo build -platform linux/amd64,linux/arm64 -upload

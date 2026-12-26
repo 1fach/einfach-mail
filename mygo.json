@@ -3,11 +3,17 @@
   "slug": "einfach-mail",
   "identifier": "io.github.1fach.einfach-mail",
   "version": "0.1.0",
+  "license": "Apache-2.0",
   "out": "build",
+  "updates": {
+    "publicKey": "13zTg8cIZacOpGcEMztMbnQmFqH5gfGNZ6hVzWRRdhE=",
+    "github": "1fach/einfach-mail"
+  },
   "linux": {
     "comment": "Native Linux desktop mail and calendar client for Microsoft 365 and Exchange Server",
     "categories": ["Network", "Email", "Calendar"],
     "webview": true,
+    "formats": ["deb", "rpm", "pkgbuild", "appimage"],
     "command": "einfach-mail"
   },
   "ios": { "minimumSystemVersion": "17.0" },
