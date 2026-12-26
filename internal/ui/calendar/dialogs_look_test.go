@@ -17,7 +17,7 @@ func TestDeleteQuestionStartsOnCancelAndEscapeKeepsTheEvent(t *testing.T) {
 	h.click(meetingRow)
 	h.click("Edit…")
 	h.waitFor("editor", func() bool { return h.tt.HasText("Save changes") })
-	h.clickButton("Delete…")
+	h.clickEditorButton("Delete…")
 	h.waitFor("question", func() bool { return h.tt.HasText("Delete “Synthetic meeting”?") })
 
 	if !h.tt.Focused("Cancel") {

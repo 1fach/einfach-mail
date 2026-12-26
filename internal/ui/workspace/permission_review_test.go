@@ -260,7 +260,7 @@ func TestAReviewFromTheSettingsCardHandsTheNewAccountToMailOnScreenOrHidden(t *t
 			f.click("Review sign-in permissions")
 			f.continueReview()
 
-			if !hidden && !handed(f.w.paneAccount) || hidden && (f.w.kept == nil || !handed(f.w.kept.account)) {
+			if !hidden && !handed(f.w.paneAccount) || hidden && (len(f.w.kept) == 0 || !handed(f.w.kept[DestinationMail].account)) {
 				t.Errorf("the workspace did not take the account: hidden %v", hidden)
 			}
 			f.w.CloseSettings()
@@ -282,15 +282,15 @@ func TestAReviewFromTheSettingsCardHandsTheNewAccountToMailOnScreenOrHidden(t *t
 func TestAnUpdateOfAnotherAccountReleasesTheSessionAndEveryPaneCleanly(t *testing.T) {
 	f := newHeldFixture(t)
 	hidden := f.pane()
-	if f.w.activePane == nil || f.w.kept == nil || f.w.Session() == nil {
+	if f.w.activePane == nil || len(f.w.kept) == 0 || f.w.Session() == nil {
 		t.Fatal("the fixture does not hold two panes and a session")
 	}
 
 	f.w.onAccountUpdated(otherPreviewAccount(t))
 
-	if !hidden.closed.Load() || f.w.activePane != nil || f.w.kept != nil {
+	if !hidden.closed.Load() || f.w.activePane != nil || len(f.w.kept) > 0 {
 		t.Errorf("a pane outlived the update of another account: hidden closed %v, active %v, kept %v",
-			hidden.closed.Load(), f.w.activePane != nil, f.w.kept != nil)
+			hidden.closed.Load(), f.w.activePane != nil, len(f.w.kept) > 0)
 	}
 	if f.w.Session() != nil {
 		t.Error("the session outlived the update of another account")
@@ -323,10 +323,10 @@ func TestAnUpdateOfTheSameAccountReachesThePaneOnScreenAndTheHiddenOne(t *testin
 	updated := grantedAccount(t)
 	f.w.onAccountUpdated(updated)
 
-	if hidden.handed != 1 || hidden.closed.Load() || f.w.activePane != FeaturePane(active) || f.w.kept == nil {
+	if hidden.handed != 1 || hidden.closed.Load() || f.w.activePane != FeaturePane(active) || len(f.w.kept) == 0 {
 		t.Errorf("handed %d, hidden closed %v", hidden.handed, hidden.closed.Load())
 	}
-	if !handed(f.w.paneAccount) || !handed(f.w.kept.account) {
+	if !handed(f.w.paneAccount) || !handed(f.w.kept[DestinationMail].account) {
 		t.Error("the workspace holds the old account for a pane")
 	}
 	if !sameAccount(hidden.args.Account, updated) || !sameAccount(active.account, updated) {

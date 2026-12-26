@@ -112,6 +112,20 @@ func dialogWidth(base float32) func() float32 {
 	}
 }
 
+// contentWidth is dialogWidth for a panel inside the Calendar content: it
+// leaves room for the navigation beside it and for the scrim's padding, so a
+// narrow window or a wide sidebar never clips the panel. Call it in a view.
+func contentWidth(base float32, mode func() components.NavigationMode) func() float32 {
+	size := ui.Current().Size()
+	return func() float32 {
+		width := theme.Scaled(base)
+		if window := size.Get().Width; window > 0 {
+			return min(width, window-mode().Width()-2*composerBackdropPadding)
+		}
+		return width
+	}
+}
+
 // composerRow is one hairline row of the editor: a label, then what it edits,
 // and under it the message of a draft error that is about it.
 func (v *View) composerRow(comp *composer, which composerFieldRow, key, label string, content func()) {

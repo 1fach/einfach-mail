@@ -132,6 +132,8 @@ func (v *View) openCreateComposerAt(day components.Date, minute int, allDay bool
 			comp.allDay = true
 			comp.end = comp.start
 		}
+		// The slot's times are the defaults this editor opens with.
+		comp.markBaseline()
 	})
 }
 
