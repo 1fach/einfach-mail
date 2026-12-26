@@ -17,6 +17,7 @@ import (
 	uimail "einfach-mail/internal/ui/mail"
 	uisettings "einfach-mail/internal/ui/settings"
 	"einfach-mail/internal/ui/theme"
+	uiupdates "einfach-mail/internal/ui/updates"
 )
 
 var allDestinations = []Destination{
@@ -31,6 +32,7 @@ var allDestinations = []Destination{
 type Workspace struct {
 	accountView        *uiaccount.View
 	settingsView       *uisettings.View
+	updates            *uiupdates.Controller
 	sessionFactory     SessionOpener
 	session            *appaccount.AccountSession
 	sessionOpenErr     error
@@ -678,11 +680,16 @@ func (w *Workspace) hasUnsavedInput() bool {
 	return w.kept != nil && holdsUnsavedInput(w.kept.pane)
 }
 
+// HasUnsavedComposer includes the kept mail pane and its popped-out composer.
+func (w *Workspace) HasUnsavedComposer() bool {
+	return !w.isClosed() && w.hasUnsavedInput()
+}
+
 // ShouldConfirmWindowClose reports whether closing the main window must ask
 // the user first: the workspace is open, close has not been confirmed, and an
 // active or hidden pane holds an unsaved message.
 func (w *Workspace) ShouldConfirmWindowClose() bool {
-	return !w.isClosed() && !w.windowCloseConfirmed && w.hasUnsavedInput()
+	return !w.windowCloseConfirmed && w.HasUnsavedComposer()
 }
 
 // AskWindowClose opens the confirmation before closing the main window. It
@@ -777,8 +784,16 @@ func (w *Workspace) Close() {
 	})
 }
 
+func (w *Workspace) SetUpdates(controller *uiupdates.Controller) {
+	w.updates = controller
+	w.settingsView.SetUpdates(controller)
+}
+
 func (w *Workspace) Build() {
 	w.attach()
+	if w.updates != nil {
+		w.updates.Attach()
+	}
 	// Popup menus, including toolbar overflow and text-editing menus, are drawn in
 	// the window with the app theme.
 	ui.Current().SetMenuPresentation(ui.PopoverMenus)
@@ -1143,6 +1158,9 @@ func (w *Workspace) selectedDestination() Destination {
 }
 
 func (w *Workspace) buildContent(mode func() components.NavigationMode) {
+	if w.updates != nil {
+		ui.Show(func() bool { return !live(w, w.settingsShows)() }, w.updates.BuildRollbackNotice)
+	}
 	w.eachPane(func(pane FeaturePane) { pane.BuildContent(mode) })
 }
 

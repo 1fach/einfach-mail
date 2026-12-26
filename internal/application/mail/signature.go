@@ -12,8 +12,12 @@ func (w *MailWorkflow) LoadSignature(ctx context.Context) (domainmail.Signature,
 }
 
 // SaveSignature stores the signature only in the local encrypted cache, and the
-// empty signature removes it. It is not a provider write, so it needs no
-// reservation or recovery marker.
+// empty signature removes it. Its reservation only excludes an app restart.
 func (w *MailWorkflow) SaveSignature(ctx context.Context, signature domainmail.Signature) error {
+	reservation, err := w.reservations.ReserveLocalWrite()
+	if err != nil {
+		return err
+	}
+	defer reservation.Release()
 	return w.cache.SaveSignature(ctx, w.accountID, signature)
 }

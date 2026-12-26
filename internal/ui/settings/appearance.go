@@ -191,6 +191,7 @@ const (
 	SectionExperimental
 	SectionAccounts
 	SectionNotifications
+	SectionUpdates
 )
 
 func (s Section) Title() string {
@@ -201,6 +202,8 @@ func (s Section) Title() string {
 		return "Experimental"
 	case SectionNotifications:
 		return "Notifications"
+	case SectionUpdates:
+		return "Updates"
 	case SectionAppearance:
 		return "Appearance"
 	default:
@@ -212,6 +215,8 @@ func (s Section) Description() string {
 	switch s {
 	case SectionAccounts:
 		return "Connect and manage your active mail and calendar account."
+	case SectionUpdates:
+		return "Check the installed version and manage app updates."
 	case SectionNotifications:
 		return "Choose what Einfach Mail shows when new mail arrives."
 	case SectionExperimental:

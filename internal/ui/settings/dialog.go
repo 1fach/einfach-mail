@@ -137,7 +137,12 @@ func (v *View) buildDialogPane(panel components.ModalPanel, split *ui.Memo[bool]
 func (v *View) buildSectionPage(sec Section) {
 	ui.Column().Key(sectionPageID(sec)).
 		Style(s.Padding(0, theme.SpaceXL, theme.SpaceXL), s.Gap(theme.SpaceL)).
-		Children(func() { v.buildSection(sec) })
+		Children(func() {
+			if v.updates != nil {
+				v.updates.BuildRollbackNotice()
+			}
+			v.buildSection(sec)
+		})
 }
 
 func buildCloseButton(panel components.ModalPanel) {
@@ -196,7 +201,7 @@ func (v *View) buildSectionTab(sec Section) {
 
 func (v *View) currentSection() Section {
 	sec := v.state.Section()
-	if sec == SectionAccounts && v.accounts.BuildBody == nil {
+	if (sec == SectionAccounts && v.accounts.BuildBody == nil) || (sec == SectionUpdates && v.updates == nil) {
 		return SectionAppearance
 	}
 	return sec
