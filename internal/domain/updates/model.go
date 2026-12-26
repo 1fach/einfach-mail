@@ -71,6 +71,7 @@ const (
 	OperationNone OperationKind = iota
 	OperationCheck
 	OperationInstall
+	OperationRestart
 )
 
 type ErrorCategory int
@@ -125,6 +126,7 @@ type Snapshot struct {
 	Available         domainshared.Option[AvailableUpdate]
 	Progress          DownloadProgress
 	InstalledVersion  domainshared.Option[Version]
+	RestartRequested  bool
 	FailedOperation   OperationKind
 	Failure           ErrorCategory
 }

@@ -16,15 +16,16 @@ import (
 // appshared.ErrOperationInProgress. A connection or discovery is refused
 // while an account is active. It is safe for concurrent use.
 type AccountWorkflow struct {
-	provider AccountProvider
+	provider     AccountProvider
+	reservations *appshared.ReservationRegistry
 
 	mu     sync.Mutex
-	busy   bool
+	busy   *appshared.Reservation
 	active domainshared.Option[domainaccount.Profile]
 }
 
 func NewAccountWorkflow(provider AccountProvider) *AccountWorkflow {
-	return &AccountWorkflow{provider: provider}
+	return &AccountWorkflow{provider: provider, reservations: appshared.NewReservationRegistry()}
 }
 
 func (w *AccountWorkflow) ActiveAccount() (domainaccount.Profile, bool) {
@@ -150,6 +151,11 @@ type AccountCacheRemover interface {
 // credential. A failure leaves the later steps undone, so the user can retry
 // without losing the identity that authorizes the cache removal.
 func (w *AccountWorkflow) RemoveCacheAndSignOut(ctx context.Context, remover AccountCacheRemover) error {
+	reservation, err := w.reservations.ReserveLocalWrite()
+	if err != nil {
+		return err
+	}
+	defer reservation.Release()
 	accountID, found, err := w.SavedCredentialAccountID(ctx)
 	if err != nil {
 		return err
@@ -166,20 +172,22 @@ func (w *AccountWorkflow) RemoveCacheAndSignOut(ctx context.Context, remover Acc
 func (w *AccountWorkflow) begin(connecting bool) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if w.busy {
+	if w.busy != nil {
 		return appshared.ErrOperationInProgress
 	}
 	if connecting && w.active.IsSome() {
 		return ErrAccountAlreadyConnected
 	}
-	w.busy = true
-	return nil
+	reservation, err := w.reservations.ReserveLocalWrite()
+	w.busy = reservation
+	return err
 }
 
 func (w *AccountWorkflow) end() {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	w.busy = false
+	w.busy.Release()
+	w.busy = nil
 }
 
 func (w *AccountWorkflow) setActive(active bool, profile domainaccount.Profile) {

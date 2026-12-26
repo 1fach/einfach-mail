@@ -24,3 +24,16 @@ func CommandButton(primary bool) []s.Attr {
 	}
 	return append(attrs, s.FontWeight(s.Medium), s.BorderColor(p.HairlineStrong))
 }
+
+// QuietPill is the look of a secondary action beside a row, such as Sign out.
+func QuietPill() []s.Attr {
+	p := theme.Of()
+	return []s.Attr{
+		s.Height(theme.Length(theme.ControlHeight)), s.Padding(0, theme.SpaceL), s.Radius(theme.RadiusPill),
+		s.Background(p.Card), s.BorderWidth(1), s.BorderColor(p.HairlineStrong),
+		s.FontWeight(s.Medium), s.TextColor(p.Text),
+		s.Shadow(s.BoxShadow{Y: 1, Blur: 2, Color: p.ShadowAmbient}),
+		s.Hover(s.Background(p.ListHover)),
+		theme.QuickColors,
+	}
+}

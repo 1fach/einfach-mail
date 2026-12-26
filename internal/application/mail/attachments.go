@@ -29,6 +29,12 @@ func (w *MailWorkflow) ListMessageAttachments(
 	return list, nil
 }
 
+// ReserveAttachmentExport keeps the app running from download through the
+// caller's local save. Preview downloads do not need this reservation.
+func (w *MailWorkflow) ReserveAttachmentExport() (*appshared.Reservation, error) {
+	return w.reservations.ReserveLocalWrite()
+}
+
 // DownloadMessageAttachment returns untrusted bytes and does not cache them.
 func (w *MailWorkflow) DownloadMessageAttachment(
 	ctx context.Context,

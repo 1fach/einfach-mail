@@ -25,18 +25,17 @@ type Options struct {
 type Workflow struct {
 	options Options
 
-	prefsMu          sync.Mutex // Serializes saves and their in-memory preference commits.
-	mu               sync.Mutex
-	state            domainupdates.Snapshot
-	pending          PendingRelease
-	deferred         []domainupdates.Version
-	installAttempt   uint64
-	skipping         bool
-	restartRequested bool
-	restartMu        sync.Mutex // Serializes restart dispatch with Close.
-	reservation      RestartReservation
-	restartAttempt   uint64
-	closed           bool
+	prefsMu        sync.Mutex // Serializes saves and their in-memory preference commits.
+	mu             sync.Mutex
+	state          domainupdates.Snapshot
+	pending        PendingRelease
+	deferred       []domainupdates.Version
+	installAttempt uint64
+	skipping       bool
+	restartMu      sync.Mutex // Serializes restart dispatch with Close.
+	reservation    RestartReservation
+	restartAttempt uint64
+	closed         bool
 }
 
 func NewWorkflow(options Options) (*Workflow, error) {
@@ -353,7 +352,7 @@ func (w *Workflow) RequestRestart(confirmDiscardDrafts bool) (domainupdates.Rest
 	defer w.restartMu.Unlock()
 
 	w.mu.Lock()
-	phase, requested, closed := w.state.Phase, w.restartRequested, w.closed
+	phase, requested, closed := w.state.Phase, w.state.RestartRequested, w.closed
 	w.mu.Unlock()
 	guard := w.options.RestartGuard
 	switch {
@@ -375,11 +374,13 @@ func (w *Workflow) RequestRestart(confirmDiscardDrafts bool) (domainupdates.Rest
 		return restartBlockError(blocker)
 	}
 	w.mu.Lock()
-	w.restartRequested = true
+	w.state.RestartRequested = true
 	w.reservation = reservation
 	w.restartAttempt++
 	attempt := w.restartAttempt
-	w.mu.Unlock()
+	w.state.Failure = domainupdates.ErrorNone
+	w.state.FailedOperation = domainupdates.OperationNone
+	w.notifyAndUnlock()
 
 	if err := w.options.Backend.Relaunch(func() { w.cancelRestartAttempt(attempt) }); err != nil {
 		w.cancelRestartAttempt(attempt)
@@ -412,8 +413,10 @@ func (w *Workflow) cancelRestartAttempt(attempt uint64) {
 	w.mu.Unlock()
 	reservation.Release()
 	w.mu.Lock()
-	w.restartRequested = false
-	w.mu.Unlock()
+	w.state.RestartRequested = false
+	w.state.Failure = domainupdates.ErrorRestartBlocked
+	w.state.FailedOperation = domainupdates.OperationRestart
+	w.notifyAndUnlock()
 }
 
 func (w *Workflow) busyLocked() bool {

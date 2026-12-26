@@ -3,11 +3,17 @@
 ## Before enabling releases
 
 - Implement migrated-cache rollback and synchronize the TLA+ models with the cache lifecycle changes.
-- Complete the Elyx update UI design.
-- Wire the update settings, update window, and restart guard into the desktop app.
 - Address MyGo's internal install and rollback diagnostics before enabling the updater. The adapter redacts returned errors, but the pinned library can log local paths or URLs itself.
 - Demonstrate a signed upgrade and rollback between two versions in isolated installations. Verify cache compatibility and rollback notice behavior there.
 - Enable **immutable releases** in the GitHub repository settings before enabling the workflow. The release workflow verifies the setting through the GitHub repository API in preflight and again before upload. Both checks stop the job if immutability is disabled or cannot be verified. Immutability prevents uploads from changing a release if someone publishes it during the build. Wait for the upload to finish before publishing so the release includes both architectures. [GitHub immutable releases](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases)
+
+## In-app update behavior
+
+**Settings → Updates** shows the installed version. Eligible Linux installs check when the app opens if the last successful check was at least a day ago, and continue to check while the app runs. Automatic checks start enabled. The switch, the last successful check time, and skipped versions are saved in `einfach-mail/updates.json` in the XDG config directory. **Check for updates** also works with automatic checks off. Package-managed, development, and unconfigured builds hide the update controls. Offline preview omits the Updates section and uses no updater.
+
+A new release opens the **Einfach Mail Update** window. Release notes are plain text. **Remind me later** defers that release for the current process. **Skip this version** suppresses it and earlier versions during automatic checks across launches. A manual check can still show a deferred or skipped version.
+
+**Install update** shows download progress and offers **Restart now** after installation. Restart reserves the shared account, mail, calendar, and local signature operations before asking MyGo to relaunch. Active operations block it. An unsaved mail composer, including a pop-out or a composer kept behind another pane, requires confirmation. A canceled relaunch releases the reservation. MyGo starts the replacement after its quit hooks, and the replacement waits for the old process to release its single-instance lock. MyGo's rollback notice appears once and can be dismissed.
 
 ## Owner setup
 

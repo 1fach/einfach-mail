@@ -64,19 +64,6 @@ func cardCaption(text string) ui.Element {
 	return ui.Text(text).Style(s.FontSize(theme.Caption), s.TextColor(theme.Of().TextSubtle))
 }
 
-// quietPill is the look of a secondary action beside a row, such as Sign out.
-func quietPill() []s.Attr {
-	p := theme.Of()
-	return []s.Attr{
-		s.Height(theme.Length(theme.ControlHeight)), s.Padding(0, theme.SpaceL), s.Radius(theme.RadiusPill),
-		s.Background(p.Card), s.BorderWidth(1), s.BorderColor(p.HairlineStrong),
-		s.FontWeight(s.Medium), s.TextColor(p.Text),
-		s.Shadow(s.BoxShadow{Y: 1, Blur: 2, Color: p.ShadowAmbient}),
-		s.Hover(s.Background(p.ListHover)),
-		theme.QuickColors,
-	}
-}
-
 // providerBadgeLabel is the short name of a provider, or empty for one with
 // no name to show.
 func providerBadgeLabel(kind appaccount.ProviderKind) string {
@@ -141,7 +128,7 @@ func (v *View) buildAccountRow(acc *appaccount.ConnectedAccount) {
 		func() {
 			ui.Show(live(v, func() bool { return v.signOutLabel() != "" }), func() {
 				ui.Button(live(v, v.signOutLabel)).Key("sign-out").
-					Style(quietPill()...).
+					Style(components.QuietPill()...).
 					Disabled(live(v, func() bool { return v.workspaceOpening || v.busy })).
 					OnClick(v.AskSignOut)
 			})
@@ -196,7 +183,7 @@ func (v *View) buildMicrosoft365Card() {
 		action = func() {
 			ui.Button("Sign in").Key("connect-account").
 				Label("Sign in to Microsoft 365").
-				Style(quietPill()...).
+				Style(components.QuietPill()...).
 				Disabled(live(v, v.connectUnavailable)).
 				OnClick(v.ConnectMicrosoft365)
 		}
@@ -216,7 +203,7 @@ func (v *View) buildExchangeEwsCard() {
 		action: func() {
 			ui.Button("Connect").Key("connect-exchange-ews").
 				Label("Connect Exchange Server…").
-				Style(quietPill()...).
+				Style(components.QuietPill()...).
 				Disabled(live(v, v.connectUnavailable)).
 				OnClick(v.OpenEwsForm)
 		},
@@ -233,7 +220,7 @@ func (v *View) buildPermissionReviewCard() {
 				ui.Button("Review").Key("review-app-permissions").
 					Label("Review sign-in permissions").
 					Tooltip("Review sign-in permissions").
-					Style(quietPill()...).
+					Style(components.QuietPill()...).
 					Disabled(live(v, func() bool { return v.workspaceOpening || v.busy })).
 					OnClick(func() { v.PreparePermissionReview(appaccount.PermissionCurrent) })
 			})
@@ -281,7 +268,7 @@ func (v *View) buildReviewWaitingRow() {
 		ui.Show(live(v, func() bool { return v.status.Kind == StatusReauthorizing }), func() {
 			ui.Button("Cancel").Key("cancel-permission-update").
 				Label("Cancel permission review").
-				Style(quietPill()...).
+				Style(components.QuietPill()...).
 				OnClick(v.CancelReauthorization)
 		})
 	})

@@ -53,6 +53,7 @@ type productionOptions struct {
 	WindowControls  workspace.WindowControls
 	// A nil PopoutHost leaves out Pop out.
 	PopoutHost uimail.PopoutWindowHost
+	Updates    *desktopUpdates
 }
 
 func configureGraphProvider(
@@ -147,8 +148,8 @@ func buildProductionWorkspace(opts productionOptions) (*workspace.Workspace, fun
 		ewsRouterProv,
 		graphAvailable,
 	)
-	workflow := appaccount.NewAccountWorkflow(accountRouter)
 	sessionFactory := appaccount.NewAccountSessionFactory(accountRouter, cacheFactory)
+	workflow := sessionFactory.NewAccountWorkflow(accountRouter)
 	settingsStore := newAppearanceSettingsAdapter(opts.AppearanceSettingsPath)
 
 	ws := workspace.NewWorkspace(workspace.Options{
@@ -166,6 +167,12 @@ func buildProductionWorkspace(opts productionOptions) (*workspace.Workspace, fun
 		PopoutHost:             opts.PopoutHost,
 	})
 
+	if opts.Updates != nil {
+		if err := opts.Updates.connect(ws, sessionFactory); err != nil {
+			_ = coord.Close()
+			return nil, nil, err
+		}
+	}
 	cleanup := func() {
 		_ = coord.Close()
 	}

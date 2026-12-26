@@ -254,7 +254,7 @@ func (v *View) buildConnectingCard(area primaryArea) {
 			if !area.cancelling {
 				ui.Button("Cancel").Key("cancel-sign-in").
 					Label("Cancel sign-in").
-					Style(quietPill()...).
+					Style(components.QuietPill()...).
 					OnClick(v.CancelConnect)
 			}
 		},
