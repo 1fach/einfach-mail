@@ -337,7 +337,7 @@ func TestStoppedSaveAfterARemovalKeepsOnlyTheUnlandedFileToUpload(t *testing.T) 
 	h.view.commit(func() { h.view.openBoundComposer(loadedDraft{draft: load()}) })
 	tt.Frame()
 	cs := h.view.composer
-	cs.setBodyText("Synthetic body, edited")
+	h.view.commit(func() { cs.setBodyText("Synthetic body, edited") })
 	pickLocalFile(t, h, tt, files, "new.txt", string(make([]byte, 1000)))
 	pickLocalFile(t, h, tt, files, "z.txt", string(make([]byte, 50)))
 	h.view.commit(func() { cs.removeDraftFile(cs.keptFiles()[0].ID()) })

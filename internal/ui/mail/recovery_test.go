@@ -2,6 +2,7 @@ package mail
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -678,6 +679,9 @@ func TestRecoveryOfferSaysNothingWasSentOnlyWhileNoWriteIsUncertain(t *testing.T
 		h.cache.SeedPendingDraftSave(domainmail.NewPendingDraftSave(
 			h.accountID, domainmail.NewDraftOperationID(), domainshared.Some("Plan"), h.now))
 	}
+	failRead := func(operation string) func(*mailTestHarness) {
+		return func(h *mailTestHarness) { h.cache.Fail(operation, errors.New("synthetic")) }
+	}
 	tests := []struct {
 		name       string
 		prepare    func(*mailTestHarness)
@@ -687,6 +691,8 @@ func TestRecoveryOfferSaysNothingWasSentOnlyWhileNoWriteIsUncertain(t *testing.T
 		{"no marker", nil, true, true},
 		{"an uncertain send", pendingSend, false, false},
 		{"an uncertain draft save", pendingDraft, false, true},
+		{"a failed send marker read", failRead("LoadPendingSend"), false, false},
+		{"a failed draft marker read", failRead("LoadPendingDraftSave"), false, true},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -705,6 +711,31 @@ func TestRecoveryOfferSaysNothingWasSentOnlyWhileNoWriteIsUncertain(t *testing.T
 				t.Fatalf("canRestoreRecovery = %v, want %v", got, tc.canRestore)
 			}
 		})
+	}
+}
+
+func TestRecoveryOfferWaitsForWriteMarkers(t *testing.T) {
+	t.Parallel()
+	ui.TakeTurn(t)
+	h := newMailTestHarness(t, recoveryCapabilities())
+	h.cache.SeedComposerRecovery(syntheticSnapshot(t, nil))
+	h.cache.Fail("ListFolders", errors.New("synthetic"))
+	tt := newTester(t, h.renderShell, 1280, 900)
+	t.Cleanup(h.view.Close)
+	h.view.loadRecoveryOffer()
+	h.view.commit(h.view.loadCacheAndSync)
+	waitMailUntil(t, tt, func() bool {
+		return h.view.recovery.ready && h.view.recovery.offer != nil && h.view.listState == listFailed
+	}, "the recovery offer with a failed folder read")
+	tt.Frame()
+	if h.view.pendingSendLoaded {
+		t.Fatal("write markers loaded despite the failed folder read")
+	}
+	if !tt.HasText("Restore") || tt.HasText(nothingWrittenCaption) {
+		t.Fatalf("want the recovery offer without the caption; texts=%q", tt.Texts())
+	}
+	if h.view.canRestoreRecovery() {
+		t.Fatal("restoring must wait for the send marker to load")
 	}
 }
 
