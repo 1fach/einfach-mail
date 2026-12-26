@@ -1,0 +1,240 @@
+package calendar
+
+import (
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+
+	"einfach-mail/internal/application/applicationtest"
+	appshared "einfach-mail/internal/application/shared"
+	domainaccount "einfach-mail/internal/domain/account"
+	domaincalendar "einfach-mail/internal/domain/calendar"
+)
+
+// openNewEvent opens the editor of a new event with what is typed in it.
+func (h *harness) openNewEvent(typed string) {
+	h.t.Helper()
+	h.waitSynced()
+	h.click("New event")
+	h.waitFor("editor", func() bool { return h.cal.composer != nil && h.tt.HasText("Create event") })
+	if typed != "" {
+		h.tt.Type(typed)
+		h.tt.Frame()
+	}
+}
+
+func inside(inner, outer ui.Rect) bool {
+	return inner.X >= outer.X && inner.Y >= outer.Y && inner.X+inner.W <= outer.X+outer.W && inner.Y+inner.H <= outer.Y+outer.H
+}
+
+func TestTheEventEditorFloatsInTheCalendarAndLeavesTheSidebarClickable(t *testing.T) {
+	h := newHarness(t, domainaccount.FullCalendarCapabilities(), nil)
+	h.openNewEvent("Synthetic planning")
+
+	panel := h.editorBounds()
+	sidebar := h.mustHave(ui.RoleRegion, calendarNavigationLabel).Bounds
+	if panel.X < sidebar.X+sidebar.W {
+		t.Errorf("the editor at x=%v covers the sidebar, which ends at x=%v", panel.X, sidebar.X+sidebar.W)
+	}
+	if want := composerWidth; panel.W > want+2 {
+		t.Errorf("the editor is %v px wide, want at most %v", panel.W, want)
+	}
+	for _, info := range h.tt.AccessAll() {
+		if info.Role == ui.RoleButton && info.Name == "" {
+			t.Errorf("an unnamed button at %v: the scrim announces itself as a control", info.Bounds)
+		}
+	}
+
+	before := h.cal.miniMonth
+	h.click("Next month")
+	if h.cal.miniMonth == before {
+		t.Error("the sidebar's month step does not answer beside an open editor")
+	}
+	if h.cal.composer == nil || h.cal.composer.subject != "Synthetic planning" {
+		t.Errorf("the editor lost what was typed: %+v", h.cal.composer)
+	}
+}
+
+func TestAPressOnTheScrimKeepsTheEventAndSkipsTheCalendarBehindIt(t *testing.T) {
+	// A wide window leaves the Monday and Tuesday columns beside the editor.
+	account := domainaccount.NewCapabilities(domainaccount.FullMailCapabilities(), domainaccount.FullCalendarCapabilities())
+	h := newHarnessSized(t, regionDE, account, 2000, 900, ui.TesterOptions{}, func(h *harness) { h.seedInvitationAndMeeting(t) })
+	h.waitSynced()
+	h.waitFor("events", func() bool { return h.tt.HasText("Synthetic meeting") })
+	card := h.mustHave(ui.RoleButton, meetingRow).Bounds
+	h.click("New event")
+	h.waitFor("editor", func() bool { return h.cal.composer != nil && h.tt.HasText("Create event") })
+	h.tt.Type("Synthetic planning")
+	h.tt.Frame()
+
+	middle := ui.Point{X: card.X + card.W/2, Y: card.Y + card.H/2}
+	if inside(ui.Rect{X: middle.X, Y: middle.Y, W: 1, H: 1}, h.editorBounds()) {
+		t.Fatalf("the event card at %v lies under the editor, so the press would not reach the scrim", middle)
+	}
+	if err := h.tt.Click(meetingRow); err == nil {
+		t.Error("the event behind the scrim still takes a click")
+	}
+	h.tt.ClickAt(middle)
+	h.tt.Frame()
+
+	if h.cal.composer == nil || h.cal.composer.subject != "Synthetic planning" {
+		t.Fatalf("a press on the scrim dropped the event: %+v", h.cal.composer)
+	}
+	if h.cal.selected.IsSome() || h.tt.HasText("Event details") {
+		t.Error("a press on the scrim selected the event behind it")
+	}
+}
+
+func TestEscapeLeavesTheEditorOpenWhileTheFocusIsInTheSidebar(t *testing.T) {
+	h := newHarness(t, domainaccount.FullCalendarCapabilities(), nil)
+	h.openNewEvent("Synthetic planning")
+
+	if err := h.tt.Focus("Next month"); err != nil {
+		t.Fatalf("focus the sidebar: %v", err)
+	}
+	h.tt.Key(0, ui.KeyEscape)
+	h.tt.Frame()
+	if h.cal.composer == nil {
+		t.Fatal("Escape closed the editor while the focus was in the sidebar")
+	}
+}
+
+func TestEscapeClosesTheEditorFromTheControlsInsideIt(t *testing.T) {
+	for _, control := range []string{"Title", "Cancel"} {
+		t.Run(control, func(t *testing.T) {
+			h := newHarness(t, domainaccount.FullCalendarCapabilities(), nil)
+			h.openNewEvent("")
+			if err := h.tt.Focus(control); err != nil {
+				t.Fatalf("focus %s: %v", control, err)
+			}
+			h.tt.Key(0, ui.KeyEscape)
+			h.tt.Frame()
+			if h.cal.composer != nil || h.tt.HasText("Create event") {
+				t.Fatalf("Escape did not close the editor from %s", control)
+			}
+		})
+	}
+}
+
+func TestEscapeClosesAPopoverOfTheEditorBeforeTheEditor(t *testing.T) {
+	h := newHarness(t, domainaccount.FullCalendarCapabilities(), nil)
+	h.openNewEvent("Synthetic planning")
+	h.openPicker("Starts date")
+	h.mustHave(ui.RoleButton, "Next month")
+
+	h.tt.Key(0, ui.KeyEscape)
+	h.tt.Frame()
+	if h.cal.composer == nil {
+		t.Fatal("Escape closed the editor along with its date picker")
+	}
+	h.tt.Key(0, ui.KeyEscape)
+	h.tt.Frame()
+	if h.cal.composer != nil {
+		t.Fatal("a second Escape did not close the editor")
+	}
+}
+
+func TestTheEditorTakesTheFocusInThePhaseThatAsksWhichPart(t *testing.T) {
+	h := newHarness(t, domainaccount.FullCalendarCapabilities(), func(h *harness) { h.seedSeriesEvent(domaincalendar.OccurrenceSeriesInstance) })
+	h.openSeriesDialog()
+
+	if !h.mustHave(ui.RoleDialog, h.cal.composerLabel(h.cal.composer)).Focused {
+		t.Error("the focus is not in the editor that asks which part to change")
+	}
+	h.tt.Key(0, ui.KeyEscape)
+	h.tt.Frame()
+	if h.cal.composer != nil {
+		t.Fatal("Escape did not close the question of which part to change")
+	}
+}
+
+func TestTheSidebarLeavesThePeriodAloneWhileTheEditorIsOpen(t *testing.T) {
+	h := newHarness(t, domainaccount.FullCalendarCapabilities(), nil)
+	h.openNewEvent("Synthetic planning")
+	period, request := h.cal.period, h.cal.requestID
+
+	h.cal.ShowDate(period.Start().AddDays(21))
+	h.cal.SetPeriod(PeriodMonth)
+	h.cal.ChangePeriod(1)
+	h.tt.Frame()
+	if h.cal.period != period || h.cal.requestID != request || h.cal.writeReadiness != appshared.CalendarWriteReady {
+		t.Errorf("the sidebar swapped the period under the editor: %v, request %d, readiness %v", h.cal.period.Start(), h.cal.requestID, h.cal.writeReadiness)
+	}
+
+	// Coming back from another destination syncs the same period.
+	h.cal.Hide()
+	h.cal.Show("")
+	h.waitSynced()
+	if h.cal.period != period || h.cal.composer == nil || h.cal.composer.subject != "Synthetic planning" {
+		t.Errorf("Show moved the period or dropped the editor: %v, %+v", h.cal.period.Start(), h.cal.composer)
+	}
+
+	h.cal.CloseComposer()
+	h.cal.ShowDate(period.Start().AddDays(21))
+	if h.cal.period == period {
+		t.Error("the sidebar cannot change the period once the editor is closed")
+	}
+}
+
+func TestTheEditorStaysInsideACalendarThatIsNarrowOrShort(t *testing.T) {
+	account := domainaccount.NewCapabilities(domainaccount.FullMailCapabilities(), domainaccount.FullCalendarCapabilities())
+	for _, tc := range []struct {
+		name          string
+		width, height int
+	}{
+		{"wide with the sidebar", 1400, 900},
+		{"just wide enough for the sidebar", 1152, 700},
+		{"rail only", 900, 700},
+		{"narrow", 600, 700},
+		{"short", 1400, 360},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarnessSized(t, regionDE, account, tc.width, tc.height, ui.TesterOptions{}, nil)
+			h.waitSynced()
+			// A window without the sidebar has no New event button in sight.
+			h.cal.OpenCreateComposer()
+			h.waitFor("editor", func() bool { return h.tt.HasText("Create event") })
+
+			window := ui.Rect{W: float32(tc.width), H: float32(tc.height)}
+			panel := h.editorBounds()
+			if !inside(panel, window) {
+				t.Errorf("the editor %v leaves the %dx%d window", panel, tc.width, tc.height)
+			}
+			// The harness has no rail, and shows the sidebar only where it fits. The
+			// workspace tests cover the rail and the drawer.
+			if sidebar, ok := h.tt.AccessByRole(ui.RoleRegion, calendarNavigationLabel); ok && sidebar.Bounds.W > 0 && panel.X < sidebar.Bounds.X+sidebar.Bounds.W {
+				t.Errorf("the editor starts at x=%v, over the sidebar %v", panel.X, sidebar.Bounds)
+			}
+			if save := h.mustHave(ui.RoleButton, "Create event").Bounds; !inside(save, panel) {
+				t.Errorf("Create event %v is clipped by the editor %v", save, panel)
+			}
+		})
+	}
+}
+
+func TestTheCalendarListWaitsWhileTheEditorWrites(t *testing.T) {
+	gate := make(chan struct{})
+	h := newMultiCalendarHarness(t, nil, func(h *harness) {
+		h.provider.CreateFn = func(creation domaincalendar.EventCreation) (domaincalendar.Occurrence, error) {
+			<-gate
+			return applicationtest.CreatedOccurrence(creation, "created"), nil
+		}
+	})
+	h.waitSynced()
+	h.click("New event")
+	h.waitFor("editor", func() bool { return h.cal.composer != nil && h.tt.HasText("Create event") })
+	h.tt.Type("Synthetic planning")
+	h.click("Create event")
+	h.waitFor("creating", func() bool { return h.tt.HasText("Creating event…") })
+
+	if box := h.mustHave(ui.RoleCheckBox, "Show Team Releases"); !box.Disabled {
+		t.Error("a calendar can be hidden while the editor writes")
+	}
+	h.cal.SetCalendarVisible(mustCalendarID(t, teamCalendarID), false)
+	h.tt.Frame()
+	if !h.cal.calendarVisible[mustCalendarID(t, teamCalendarID)] || h.cal.status.active() {
+		t.Error("a calendar changed while the editor writes")
+	}
+	close(gate)
+	h.waitFor("created", func() bool { return h.tt.HasText("Event created and saved to the calendar.") })
+}

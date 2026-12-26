@@ -49,21 +49,69 @@ func (v *View) submitFromDialog() {
 	}
 }
 
-// buildComposer's dialog cannot be dismissed while a write is in flight, as its
-// outcome must be shown.
-func (v *View) buildComposer() {
-	// Made before the dialog, so that a refused dismissal puts the dialog back
-	// before it is taken away.
-	ui.Watch(v.composerShown.Get, func(shown, _ *composer) {
-		if shown == nil && v.composer != nil && !v.composer.questionOnly() {
-			v.CloseComposer()
+// composerBackdropPadding is the room the scrim leaves around the editor in the
+// Calendar content.
+const composerBackdropPadding float32 = 24
+
+// buildComposerPanel shows the event editor as a floating panel in the
+// Calendar content, over a scrim that dims only the Calendar. The navigation
+// rail, the title bar and the sidebar stay clickable, so a person leaves for
+// another destination with the event kept. A press on the scrim is absorbed:
+// it neither reaches the Calendar nor discards the event. Escape closes the
+// editor while the focus is in it, and never while a write is in flight. Call
+// it inside the Calendar content.
+func (v *View) buildComposerPanel(mode func() components.NavigationMode) {
+	ui.DynamicOn(v.composerShown.Get, func(comp *composer) {
+		if comp == nil {
+			return
 		}
+		ui.Box().Key("event-composer-backdrop").
+			Style(
+				s.Position(s.Absolute), s.Insets(0), s.Align(s.Center), s.Justify(s.Center),
+				s.Padding(composerBackdropPadding), s.Background(theme.Of().Overlay),
+			).
+			OnHover(func(bool) {}).
+			Children(func() {
+				v.buildComposerFrame(comp, mode)
+			})
 	})
-	ui.DialogFor(v.composerShown, func(comp *composer, panel ui.Element) {
-		panel.Key("event-composer")
-		styleDialogPanel(panel)
-		v.buildComposerBody(comp)
-	})
+}
+
+// buildComposerFrame is the panel itself. It takes the focus as it opens, so
+// Escape works in every phase, and a field inside takes it in the phases that
+// have one.
+func (v *View) buildComposerFrame(comp *composer, mode func() components.NavigationMode) {
+	p := theme.Of()
+	panel := ui.Column().Key("event-composer").
+		Role(ui.RoleDialog).
+		Label(live(v, func() string { return v.composerLabel(comp) })).
+		Style(
+			s.Background(p.Content), s.BorderWidth(1), s.BorderColor(p.HairlineStrong), s.Radius(theme.RadiusM),
+			s.Shadow(
+				s.BoxShadow{Y: 12, Blur: 32, Color: p.ShadowKey},
+				s.BoxShadow{Y: 2, Blur: 8, Color: p.ShadowAmbient},
+			),
+			s.MaxHeight(s.Percent(100)),
+		).
+		TabStop(false).
+		AutoFocus().
+		// An element takes the pointer only with a handler, so a press on a bare
+		// part of the panel would reach the scrim.
+		OnHover(func(bool) {}).
+		OnShortcut(0, ui.KeyEscape, v.CloseComposer)
+	styleDialogPanel(panel)
+	panel.Children(func() { v.buildComposerBody(comp, mode) })
+}
+
+// composerLabel names the panel by what it shows.
+func (v *View) composerLabel(comp *composer) string {
+	if comp.phase == phaseChooseScope {
+		return comp.scopeDialogTitle()
+	}
+	return comp.title
+}
+
+func (v *View) buildQuestions() {
 	v.buildDeleteQuestion()
 	v.buildInviteQuestion()
 }
@@ -149,8 +197,8 @@ func (v *View) buildConfirm(open *ui.Signal[bool], spec func() confirmSpec) {
 	})
 }
 
-func (v *View) buildComposerBody(comp *composer) {
-	maxHeight, editWidth, askWidth := composerMaxHeight(), dialogWidth(composerWidth), dialogWidth(choiceWidth)
+func (v *View) buildComposerBody(comp *composer, mode func() components.NavigationMode) {
+	editWidth, askWidth := contentWidth(composerWidth, mode), contentWidth(choiceWidth, mode)
 	asking := v.when(func() bool { return comp.phase == phaseChooseScope })
 	width := func() float32 {
 		if asking.Get() {
@@ -158,7 +206,7 @@ func (v *View) buildComposerBody(comp *composer) {
 		}
 		return editWidth()
 	}
-	ui.Column().Key("composer-body").Style(s.Width(width), s.MaxHeight(maxHeight)).Children(func() {
+	ui.Column().Key("composer-body").Style(s.Width(width), s.Shrink(1), s.MinHeight(0)).Children(func() {
 		v.buildComposerHeader(comp)
 		v.buildScopeNote(comp)
 		follow := &endFollow{scroll: ui.NewScrollState()}

@@ -459,7 +459,16 @@ func (v *View) followRegion(region i18n.Region) {
 	}
 }
 
+// periodHeld reports that the event editor is open, which holds the period it
+// was opened over. The sidebar stays clickable beside the editor, and a period it
+// swapped in would drop the shown events and mark writes as waiting for a sync
+// while the editor still holds a draft or a write.
+func (v *View) periodHeld() bool { return v.composer != nil }
+
 func (v *View) showDate(date components.Date) {
+	if v.periodHeld() {
+		return
+	}
 	period, ok := v.period.Containing(date, v.period.FirstWeekday())
 	if !ok {
 		return
@@ -470,6 +479,9 @@ func (v *View) showDate(date components.Date) {
 
 func (v *View) SetPeriod(kind PeriodKind) {
 	v.commit(func() {
+		if v.periodHeld() {
+			return
+		}
 		if period, ok := v.period.OfKind(kind, v.anchor); ok {
 			v.showPeriod(period)
 		}

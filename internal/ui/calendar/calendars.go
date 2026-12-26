@@ -116,16 +116,22 @@ func (v *View) noteCalendarFailure(id uint64, err error) {
 	}
 }
 
-// SetCalendarVisible drops a change while the view loads. It reads the cached
+// SetCalendarVisible drops a change while the calendar list is busy. It reads the cached
 // events only after storing the choice, so the checkbox keeps its new state
 // while the sync runs, and a warning from another calendar stays.
 func (v *View) SetCalendarVisible(id domaincalendar.CalendarID, visible bool) {
 	v.commit(func() { v.setCalendarVisible(id, visible) })
 }
 
+// calendarListBusy holds the calendar list still while the view loads or the
+// event editor writes, as the sidebar stays clickable beside the editor.
+func (v *View) calendarListBusy() bool {
+	return v.status.active() || v.composer != nil && v.composer.writeInFlight()
+}
+
 func (v *View) setCalendarVisible(id domaincalendar.CalendarID, visible bool) {
 	_, listed := v.calendarVisible[id]
-	if v.status.active() || v.closed || v.workflow == nil {
+	if v.calendarListBusy() || v.closed || v.workflow == nil {
 		if listed {
 			v.calendarVisible[id] = !visible
 		}
@@ -189,7 +195,7 @@ func (v *View) buildCalendarRow(item *ui.Store[domaincalendar.Calendar], p theme
 	colors := func() theme.CalendarColors { return p.CalendarColors(item.Get().EffectiveColor().ThemeIndex()) }
 	ui.CheckboxBase(box).Key("calendar-vis-"+id.Value()).
 		Label(func() string { return calendarVisibilityLabel(item.Get()) }).
-		Disabled(live(v, func() bool { return v.status.active() })).
+		Disabled(live(v, v.calendarListBusy)).
 		Style(s.Gap(10), s.Align(s.Center), s.MinHeight(theme.Length(calendarRowHeight)), s.Padding(0, theme.SpaceS), s.Radius(theme.RadiusXS), s.Hover(s.Background(p.ListHover)), theme.QuickColors).
 		OnChange(func() { v.SetCalendarVisible(id, box.Peek()) }).
 		Children(func() {
