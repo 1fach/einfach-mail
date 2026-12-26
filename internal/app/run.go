@@ -108,6 +108,9 @@ func openMail(win *mygo.Window, ws *workspace.Workspace) {
 
 // Run blocks until the desktop event loop exits.
 func Run() error {
+	// Before MyGo starts, so its updater diagnostics are redacted too.
+	installDiagnosticLog(os.LookupEnv)
+
 	previewCfg, err := parsePreviewConfig(os.LookupEnv)
 	if err != nil {
 		return err
