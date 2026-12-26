@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.3.0](https://github.com/1fach/einfach-mail/compare/v0.2.0...v0.3.0) (2026-12-26)
+
+
+### Features
+
+* **updates:** render release notes as Markdown ([06b5c35](https://github.com/1fach/einfach-mail/commit/06b5c354fb8dd7650b436ceb4e2e7118a9cd186f))
+* **updates:** render release notes as Markdown ([20c48b8](https://github.com/1fach/einfach-mail/commit/20c48b8d15c1c3f31fd615635bad4659e808bffe))
+
+
+### Bug Fixes
+
+* **updates:** cap paragraph size and decide the notes path once per text ([8f7170c](https://github.com/1fach/einfach-mail/commit/8f7170c1f16a83d8c5d0ec2f5abf00140e1b5d86))
+* **updates:** fall back to plain text for notes nested past four levels ([c95c125](https://github.com/1fach/einfach-mail/commit/c95c125eb1e4fc9aa4c680bda8fb01ff7ecb502d))
+* **updates:** show notes that would freeze Markdown layout as plain text ([fd1bb87](https://github.com/1fach/einfach-mail/commit/fd1bb8744d9a5a9ffb966f2e15881461470fa9b0))
+
 ## [0.2.0](https://github.com/1fach/einfach-mail/compare/v0.1.0...v0.2.0) (2026-12-26)
 
 
