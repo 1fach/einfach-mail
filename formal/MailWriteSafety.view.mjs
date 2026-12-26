@@ -13,7 +13,7 @@ const phases = (v) => Object.values(v.pc);
 export function group(v) {
   if (phases(v).some((p) => p.startsWith("s_"))) return "syncing";
   if (phases(v).some((p) => p.endsWith("_dispatched") || p === "fw_marked")) return "writing";
-  if (v.pendingSend !== "none" || v.pendingDraft) return "pending";
+  if (v.pendingSend !== "none" || v.pendingDraft !== "none") return "pending";
   if (!v.mailSyncReady || Object.values(v.folderMarker).some(Boolean)) return "blocked";
   return "ready";
 }
@@ -25,7 +25,7 @@ export function state(v) {
     .map(([folder]) => folder);
   const markers = marked.length ? `folder marker on ${marked.join(", ")}` : "no folder marker";
   const send = v.pendingSend === "none" ? "" : `, send marker (${v.pendingSend})`;
-  const draft = v.pendingDraft ? ", draft creation marker" : "";
+  const draft = v.pendingDraft === "none" ? "" : `, draft save marker (${v.pendingDraft})`;
   return `${sync}, ${markers}${send}${draft}`;
 }
 
@@ -66,12 +66,13 @@ const labels = {
   ResolveReserve: "user resolves the pending send",
   ResolveClear: "clear the pending send marker",
   DraftReserve: "reserve the account to save a new draft",
-  DraftCheckPending: "check for an unresolved draft creation",
-  DraftStage: "commit the draft creation marker",
-  DraftDispatch: "create the draft on the server",
-  DraftFinish: "interpret the draft creation",
-  RecoverDraftReserve: "user recovers the draft creation",
-  RecoverDraftResolve: "look up the tagged draft",
+  DraftCheckPending: "check for an unresolved draft save",
+  DraftAdopt: "continue a stopped save of the same draft",
+  DraftStage: "commit the draft save marker",
+  DraftDispatch: "write the draft and its files",
+  DraftFinish: "interpret the draft save",
+  RecoverDraftReserve: "user checks or accepts the draft",
+  RecoverDraftResolve: "read the draft, or release the marker",
   Restart: "the app crashes and restarts",
 };
 

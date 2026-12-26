@@ -28,7 +28,7 @@ type mailSnapshot struct {
 	folderWriteSyncReq bool
 	pendingSend        *domainmail.PendingSend
 	pendingSendErr     error
-	pendingDraft       *domainmail.PendingDraftCreation
+	pendingDraft       *domainmail.PendingDraftSave
 	pendingDraftErr    error
 	// categories is valid only when categoriesLoaded.
 	categories       []domainmail.MasterCategory

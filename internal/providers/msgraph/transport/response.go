@@ -240,6 +240,29 @@ func classifyServerDraftDelete(resp *http.Response, _ int64, now time.Time) erro
 	}
 }
 
+// classifyDraftAttachmentDelete accepts only the documented 204. A 404 means the draft or
+// the file is gone, so this request removed nothing.
+func classifyDraftAttachmentDelete(resp *http.Response, now time.Time) error {
+	switch {
+	case resp.StatusCode == http.StatusNoContent:
+		return nil
+	case resp.StatusCode == http.StatusUnauthorized:
+		return ErrAccessTokenRejected
+	case resp.StatusCode == http.StatusForbidden:
+		return ErrAccessDenied
+	case resp.StatusCode == http.StatusTooManyRequests:
+		return RateLimitErrorFromHeaders(resp.Header, now)
+	case resp.StatusCode == http.StatusNotFound:
+		return ErrDraftChanged
+	case isUncertainDraftWriteStatus(resp.StatusCode):
+		return ErrDraftSaveOutcomeUnknown
+	case isClientErrorStatus(resp.StatusCode):
+		return ErrDraftSaveRejected
+	default:
+		return ErrDraftSaveOutcomeUnknown
+	}
+}
+
 func isUncertainDraftWriteStatus(code int) bool {
 	return code == http.StatusRequestTimeout || code == http.StatusConflict ||
 		isServerErrorStatus(code) || isRedirectionStatus(code)

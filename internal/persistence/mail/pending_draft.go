@@ -12,27 +12,27 @@ import (
 	"einfach-mail/internal/persistence/store"
 )
 
-// LoadPendingDraftCreation returns the account's unresolved, body-free draft
-// creation marker.
-func (c *Cache) LoadPendingDraftCreation(
+// LoadPendingDraftSave returns the account's unresolved, body-free draft save
+// marker.
+func (c *Cache) LoadPendingDraftSave(
 	ctx context.Context,
 	accountID domainshared.AccountID,
-) (domainmail.PendingDraftCreation, bool, error) {
+) (domainmail.PendingDraftSave, bool, error) {
 	if err := c.checkAccount(accountID); err != nil {
-		return domainmail.PendingDraftCreation{}, false, err
+		return domainmail.PendingDraftSave{}, false, err
 	}
 	db, err := c.db()
 	if err != nil {
-		return domainmail.PendingDraftCreation{}, false, err
+		return domainmail.PendingDraftSave{}, false, err
 	}
-	return readPendingDraftCreation(ctx, db, accountID.Value())
+	return readPendingDraftSave(ctx, db, accountID.Value())
 }
 
-// StagePendingDraftCreation durably stores a draft creation marker before dispatch.
+// StagePendingDraftSave durably stores a draft save marker before the first write.
 //
-// It returns appmail.ErrDraftCreationAlreadyPending when the account already
+// It returns appmail.ErrDraftSaveAlreadyPending when the account already
 // has a marker, and never replaces it.
-func (c *Cache) StagePendingDraftCreation(ctx context.Context, pending domainmail.PendingDraftCreation) error {
+func (c *Cache) StagePendingDraftSave(ctx context.Context, pending domainmail.PendingDraftSave) error {
 	if err := c.checkAccount(pending.AccountID()); err != nil {
 		return err
 	}
@@ -47,29 +47,72 @@ func (c *Cache) StagePendingDraftCreation(ctx context.Context, pending domainmai
 	createdSec, createdNano := store.TimeToParts(pending.CreatedAt())
 	res, err := db.ExecContext(
 		ctx,
-		`INSERT OR IGNORE INTO mail_pending_draft_creation (
-			account_id, operation_id, subject, created_seconds, created_nanoseconds
-		) VALUES (?1, ?2, ?3, ?4, ?5)`,
+		`INSERT OR IGNORE INTO mail_pending_draft_save (
+			account_id, operation_id, subject, created_seconds, created_nanoseconds,
+			phase, draft_id, has_files
+		) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)`,
 		pending.AccountID().Value(),
 		pending.OperationID().UUID().String(),
 		nullStringFromOption(pending.Subject()),
 		createdSec,
 		createdNano,
+		pending.Phase().String(),
+		nullStringFromMessageID(pending.DraftID()),
+		boolToInt(pending.HasFiles()),
 	)
 	if err != nil {
-		return mapStorageError("stage pending draft creation", err)
+		return mapStorageError("stage pending draft save", err)
 	}
 	affected, err := res.RowsAffected()
 	if err != nil {
-		return mapStorageError("inspect staged pending draft creation rows", err)
+		return mapStorageError("inspect staged pending draft save rows", err)
 	}
 	if affected == 0 {
-		return appmail.ErrDraftCreationAlreadyPending
+		return appmail.ErrDraftSaveAlreadyPending
 	}
 	return nil
 }
 
-func (c *Cache) ClearPendingDraftCreation(
+// AdvancePendingDraftSave replaces the phase, draft and file flag of the stored
+// marker with the same operation ID. The subject and the creation time stay.
+func (c *Cache) AdvancePendingDraftSave(ctx context.Context, pending domainmail.PendingDraftSave) error {
+	if err := c.checkAccount(pending.AccountID()); err != nil {
+		return err
+	}
+	target := pending.OperationID().UUID().String()
+	return c.withTx(ctx, func(tx *sql.Tx) error {
+		var existing string
+		err := tx.QueryRowContext(
+			ctx,
+			`SELECT operation_id FROM mail_pending_draft_save WHERE account_id = ?1`,
+			pending.AccountID().Value(),
+		).Scan(&existing)
+		if errors.Is(err, sql.ErrNoRows) {
+			return appmail.ErrPendingDraftSaveNotFound
+		}
+		if err != nil {
+			return mapStorageError("read pending draft save operation id", err)
+		}
+		if existing != target {
+			return appmail.ErrPendingDraftSaveMismatch
+		}
+		if _, err := tx.ExecContext(
+			ctx,
+			`UPDATE mail_pending_draft_save SET phase = ?3, draft_id = ?4, has_files = ?5
+			 WHERE account_id = ?1 AND operation_id = ?2`,
+			pending.AccountID().Value(),
+			target,
+			pending.Phase().String(),
+			nullStringFromMessageID(pending.DraftID()),
+			boolToInt(pending.HasFiles()),
+		); err != nil {
+			return mapStorageError("advance pending draft save", err)
+		}
+		return nil
+	})
+}
+
+func (c *Cache) ClearPendingDraftSave(
 	ctx context.Context,
 	accountID domainshared.AccountID,
 	operationID domainmail.DraftOperationID,
@@ -82,68 +125,116 @@ func (c *Cache) ClearPendingDraftCreation(
 		var existing string
 		err := tx.QueryRowContext(
 			ctx,
-			`SELECT operation_id FROM mail_pending_draft_creation WHERE account_id = ?1`,
+			`SELECT operation_id FROM mail_pending_draft_save WHERE account_id = ?1`,
 			accountID.Value(),
 		).Scan(&existing)
 		if errors.Is(err, sql.ErrNoRows) {
-			return appmail.ErrPendingDraftCreationNotFound
+			return appmail.ErrPendingDraftSaveNotFound
 		}
 		if err != nil {
-			return mapStorageError("read pending draft creation operation id", err)
+			return mapStorageError("read pending draft save operation id", err)
 		}
 		if existing != target {
-			return appmail.ErrPendingDraftCreationMismatch
+			return appmail.ErrPendingDraftSaveMismatch
 		}
 		if _, err := tx.ExecContext(
 			ctx,
-			`DELETE FROM mail_pending_draft_creation WHERE account_id = ?1 AND operation_id = ?2`,
+			`DELETE FROM mail_pending_draft_save WHERE account_id = ?1 AND operation_id = ?2`,
 			accountID.Value(),
 			target,
 		); err != nil {
-			return mapStorageError("delete pending draft creation", err)
+			return mapStorageError("delete pending draft save", err)
 		}
 		return nil
 	})
 }
 
-func readPendingDraftCreation(
+func readPendingDraftSave(
 	ctx context.Context,
 	exec sqlExecutor,
 	accountID string,
-) (domainmail.PendingDraftCreation, bool, error) {
+) (domainmail.PendingDraftSave, bool, error) {
 	var (
-		account, operation string
-		subject            sql.NullString
-		seconds, nanos     int64
+		account, operation, phase string
+		subject, draft            sql.NullString
+		hasFiles                  int
+		seconds, nanos            int64
 	)
 	err := exec.QueryRowContext(
 		ctx,
-		`SELECT account_id, operation_id, subject, created_seconds, created_nanoseconds
-		 FROM mail_pending_draft_creation WHERE account_id = ?1`,
+		`SELECT account_id, operation_id, subject, created_seconds, created_nanoseconds,
+			phase, draft_id, has_files
+		 FROM mail_pending_draft_save WHERE account_id = ?1`,
 		accountID,
-	).Scan(&account, &operation, &subject, &seconds, &nanos)
+	).Scan(&account, &operation, &subject, &seconds, &nanos, &phase, &draft, &hasFiles)
 	if errors.Is(err, sql.ErrNoRows) {
-		return domainmail.PendingDraftCreation{}, false, nil
+		return domainmail.PendingDraftSave{}, false, nil
 	}
 	if err != nil {
-		return domainmail.PendingDraftCreation{}, false, mapStorageError("read pending draft creation", err)
+		return domainmail.PendingDraftSave{}, false, mapStorageError("read pending draft save", err)
 	}
 	id, err := domainshared.NewAccountID(account)
 	if err != nil {
-		return domainmail.PendingDraftCreation{}, false, appshared.ErrCacheInvalidData
+		return domainmail.PendingDraftSave{}, false, appshared.ErrCacheInvalidData
 	}
 	operationUUID, err := domainshared.ParseUUID(operation)
 	if err != nil {
-		return domainmail.PendingDraftCreation{}, false, appshared.ErrCacheInvalidData
+		return domainmail.PendingDraftSave{}, false, appshared.ErrCacheInvalidData
 	}
 	createdAt, err := store.TimeFromParts(seconds, nanos)
 	if err != nil {
-		return domainmail.PendingDraftCreation{}, false, mapStorageError("decode pending draft creation timestamp", err)
+		return domainmail.PendingDraftSave{}, false, mapStorageError("decode pending draft save timestamp", err)
 	}
-	return domainmail.NewPendingDraftCreation(
+	draftID := domainshared.None[domainshared.MessageID]()
+	if draft.Valid {
+		messageID, err := domainshared.NewMessageID(draft.String)
+		if err != nil {
+			return domainmail.PendingDraftSave{}, false, appshared.ErrCacheInvalidData
+		}
+		draftID = domainshared.Some(messageID)
+	}
+	savePhase, ok := draftSavePhaseOf(phase)
+	if !ok || (hasFiles != 0 && hasFiles != 1) {
+		return domainmail.PendingDraftSave{}, false, appshared.ErrCacheInvalidData
+	}
+	pending, err := domainmail.RestorePendingDraftSave(
 		id,
 		domainmail.DraftOperationIDFromUUID(operationUUID),
 		optionFromNullString(subject),
 		createdAt,
-	), true, nil
+		savePhase,
+		draftID,
+		hasFiles == 1,
+	)
+	if err != nil {
+		return domainmail.PendingDraftSave{}, false, appshared.ErrCacheInvalidData
+	}
+	return pending, true, nil
+}
+
+func draftSavePhaseOf(stored string) (domainmail.DraftSavePhase, bool) {
+	for _, phase := range []domainmail.DraftSavePhase{
+		domainmail.DraftSaveCreateUncertain,
+		domainmail.DraftSaveStepUncertain,
+		domainmail.DraftSaveIncomplete,
+	} {
+		if phase.String() == stored {
+			return phase, true
+		}
+	}
+	return 0, false
+}
+
+func nullStringFromMessageID(id domainshared.Option[domainshared.MessageID]) sql.NullString {
+	if value, ok := id.Get(); ok {
+		return sql.NullString{String: value.Value(), Valid: true}
+	}
+	return sql.NullString{}
+}
+
+func boolToInt(value bool) int {
+	if value {
+		return 1
+	}
+	return 0
 }

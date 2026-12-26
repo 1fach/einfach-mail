@@ -45,7 +45,7 @@ func TestRouter_ServerDraftsNeedTheirCapabilitiesBeforeDispatch(t *testing.T) {
 			return err
 		},
 		"CreateServerDraft": func(r *router.AccountProviderRouter, withFrom bool) error {
-			_, err := r.CreateServerDraft(ctx, accountID, domainmail.NewDraftOperationID(), newContent(withFrom))
+			_, err := r.CreateServerDraft(ctx, accountID, domainmail.NewDraftOperationID(), newContent(withFrom), nil)
 			return err
 		},
 		"RecoverServerDraftCreation": func(r *router.AccountProviderRouter, _ bool) error {
@@ -166,7 +166,7 @@ func TestRouter_HTMLDraftsNeedSendHTMLBeforeDispatch(t *testing.T) {
 	held := applicationtest.ServerDraft(accountID, applicationtest.MessageID("draft-1"), "v1", plain)
 	calls := map[string]func(r *router.AccountProviderRouter) error{
 		"CreateServerDraft": func(r *router.AccountProviderRouter) error {
-			_, err := r.CreateServerDraft(ctx, accountID, domainmail.NewDraftOperationID(), html)
+			_, err := r.CreateServerDraft(ctx, accountID, domainmail.NewDraftOperationID(), html, nil)
 			return err
 		},
 		"UpdateServerDraft": func(r *router.AccountProviderRouter) error {
@@ -201,4 +201,89 @@ func TestRouter_HTMLDraftsNeedSendHTMLBeforeDispatch(t *testing.T) {
 			})
 		}
 	}
+}
+
+func TestRouter_DraftFilesNeedSendAttachmentsAndValidFilesBeforeDispatch(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	accountID := applicationtest.AccountID("draft-acct")
+	to := applicationtest.Must(domainmail.ParseRecipient("bob@example.test"))
+	content := applicationtest.Must(domainmail.NewDraftContent([]domainmail.Recipient{to}, nil, nil, "Subject", domainmail.NewPlainOutgoingBody("body"), domainshared.None[domainmail.Recipient]()))
+	file := applicationtest.Must(domainmail.NewOutgoingAttachment("a.txt", "text/plain", []byte("12345")))
+	attachmentID := applicationtest.Must(domainmail.NewAttachmentID("f1"))
+	held := applicationtest.Must(applicationtest.ServerDraft(accountID, applicationtest.MessageID("draft-1"), "v1", content).WithAttachments([]domainmail.Attachment{
+		applicationtest.Must(domainmail.NewAttachment(attachmentID, "old.txt", "text/plain", domainshared.Some(int64(3)), domainmail.AttachmentKindFile, false)),
+	}))
+	save, attach := domainaccount.MailActionSaveDraft, domainaccount.MailActionSendAttachments
+
+	connect := func(t *testing.T, actions ...domainaccount.MailAction) (*router.AccountProviderRouter, *fakeBackend) {
+		t.Helper()
+		backend := newFakeBackend(appaccount.ProviderMicrosoftGraph, accountID,
+			domainaccount.NewCapabilities(domainaccount.NewMailCapabilities(actions...), domainaccount.ViewOnlyCalendarCapabilities()))
+		r := router.NewAccountProviderRouter(backend, nil, true)
+		if _, err := r.ConnectAccount(ctx, appaccount.Microsoft365ConnectionRequest(), nil); err != nil {
+			t.Fatalf("ConnectAccount: %v", err)
+		}
+		return r, backend
+	}
+	create := func(r *router.AccountProviderRouter, files []domainmail.OutgoingAttachment) error {
+		_, err := r.CreateServerDraft(ctx, accountID, domainmail.NewDraftOperationID(), content, files)
+		return err
+	}
+	filesUpdate := func(additions []domainmail.OutgoingAttachment, removals []domainmail.AttachmentID) domainmail.DraftUpdate {
+		return applicationtest.Must(domainmail.NewDraftFilesUpdate(held, content, additions, removals))
+	}
+
+	t.Run("a create with files needs the attachment capability", func(t *testing.T) {
+		t.Parallel()
+		r, backend := connect(t, save)
+		if err := create(r, []domainmail.OutgoingAttachment{file}); !errors.Is(err, appshared.ErrUnsupportedOperation) {
+			t.Fatalf("error = %v, want ErrUnsupportedOperation", err)
+		}
+		if backend.MailProvider.Count("CreateServerDraft") != 0 {
+			t.Fatal("the create reached the backend")
+		}
+	})
+	t.Run("a create with files reaches the backend with the capability", func(t *testing.T) {
+		t.Parallel()
+		r, backend := connect(t, save, attach)
+		if err := create(r, []domainmail.OutgoingAttachment{file}); err != nil {
+			t.Fatalf("error = %v", err)
+		}
+		if backend.MailProvider.Count("CreateServerDraft") != 1 {
+			t.Fatal("the create did not reach the backend")
+		}
+	})
+	t.Run("a create with no files needs no attachment capability", func(t *testing.T) {
+		t.Parallel()
+		r, _ := connect(t, save)
+		if err := create(r, nil); err != nil {
+			t.Fatalf("error = %v", err)
+		}
+	})
+	t.Run("an update that changes files needs the attachment capability", func(t *testing.T) {
+		t.Parallel()
+		r, backend := connect(t, save)
+		for name, update := range map[string]domainmail.DraftUpdate{
+			"an addition": filesUpdate([]domainmail.OutgoingAttachment{file}, nil),
+			"a removal":   filesUpdate(nil, []domainmail.AttachmentID{attachmentID}),
+		} {
+			if _, err := r.UpdateServerDraft(ctx, accountID, update); !errors.Is(err, appshared.ErrUnsupportedOperation) {
+				t.Errorf("%s: error = %v, want ErrUnsupportedOperation", name, err)
+			}
+		}
+		if backend.MailProvider.Count("UpdateServerDraft") != 0 {
+			t.Fatal("an update reached the backend")
+		}
+	})
+	t.Run("an update with the capability reaches the backend", func(t *testing.T) {
+		t.Parallel()
+		r, backend := connect(t, save, attach)
+		if _, err := r.UpdateServerDraft(ctx, accountID, filesUpdate(nil, []domainmail.AttachmentID{attachmentID})); err != nil {
+			t.Fatalf("error = %v", err)
+		}
+		if backend.MailProvider.Count("UpdateServerDraft") != 1 {
+			t.Fatal("the update did not reach the backend")
+		}
+	})
 }

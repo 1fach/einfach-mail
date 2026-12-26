@@ -271,9 +271,9 @@ func TestDismissingAnUncertainDraftCreateDropsTheMarkerOnly(t *testing.T) {
 	}
 }
 
-func TestPendingDraftCreationBannerShowsAfterLoad(t *testing.T) {
+func TestPendingDraftSaveBannerShowsAfterLoad(t *testing.T) {
 	h := newMailTestHarness(t, draftCapabilities())
-	h.cache.SeedPendingDraftCreation(domainmail.NewPendingDraftCreation(
+	h.cache.SeedPendingDraftSave(domainmail.NewPendingDraftSave(
 		h.accountID, domainmail.NewDraftOperationID(), domainshared.Some("Plan"), h.now))
 	tt := startDraftTester(t, h)
 	waitMailUntil(t, tt, func() bool { return tt.HasText("Check Drafts") }, "banner after load")
@@ -344,7 +344,7 @@ func TestEditDraftLoadsFromServerAndRefusesNonEditable(t *testing.T) {
 	if h.view.composer != nil {
 		t.Fatal("no composer may open for a non-editable draft")
 	}
-	if !tt.HasText("This draft can't be edited here because it has attachments or formatting the app would lose. Open it in another mail app.") {
+	if !tt.HasText("This draft can't be edited here because it has inline images, attached messages or formatting the app would lose. Open it in another mail app.") {
 		t.Fatalf("missing refusal copy; texts=%q", tt.Texts())
 	}
 	if len(h.provider.DraftUpdates()) != 0 {
@@ -596,7 +596,7 @@ func TestDraftControlsAbsentWithoutSaveDraftCapability(t *testing.T) {
 func TestDraftErrorMessagesNameNoPrivateValues(t *testing.T) {
 	for _, err := range []error{
 		appmail.ErrDraftNotEditable, appmail.ErrDraftSaveRejected, appmail.ErrDraftDiscardRejected,
-		appmail.ErrDraftCreationAlreadyPending, errors.New("boom bob@example.test"),
+		appmail.ErrDraftSaveAlreadyPending, errors.New("boom bob@example.test"),
 		&appmail.PendingDraftResolutionRequiredError{},
 		&appmail.RejectedDraftNeedsResolutionError{},
 	} {
@@ -649,7 +649,7 @@ func TestUnresolvedCreationHoldsNewSavesButNotEditsOfASavedDraft(t *testing.T) {
 	h.provider.LoadDraftFn = func(id domainshared.MessageID) (domainmail.VersionedServerDraft, error) {
 		return applicationtest.ServerDraft(h.accountID, id, "v1", draftContent(t, []string{"bob@example.test"}, "Plan", "Body")), nil
 	}
-	h.cache.SeedPendingDraftCreation(domainmail.NewPendingDraftCreation(
+	h.cache.SeedPendingDraftSave(domainmail.NewPendingDraftSave(
 		h.accountID, domainmail.NewDraftOperationID(), domainshared.None[string](), h.now))
 	tt := startDraftTester(t, h)
 	waitMailUntil(t, tt, func() bool { return h.view.pendingDraft != nil }, "marker loaded")
@@ -801,7 +801,7 @@ func TestCanNavigateAwayIsFalseWhileDraftReadOrRecoveryInFlight(t *testing.T) {
 
 	t.Run("recoverPendingDraft", func(t *testing.T) {
 		h := newMailTestHarness(t, draftCapabilities())
-		h.cache.SeedPendingDraftCreation(domainmail.NewPendingDraftCreation(
+		h.cache.SeedPendingDraftSave(domainmail.NewPendingDraftSave(
 			h.accountID, domainmail.NewDraftOperationID(), domainshared.None[string](), h.now))
 		started := make(chan struct{})
 		release := make(chan struct{})

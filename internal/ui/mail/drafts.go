@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -124,7 +125,7 @@ func (v *View) openEditDraft(pane *readerPane) {
 
 func draftLoadMessage(err error) string {
 	if errors.Is(err, appmail.ErrDraftNotEditable) {
-		return "This draft can't be edited here because it has attachments or formatting the app would lose. Open it in another mail app."
+		return "This draft can't be edited here because it has inline images, attached messages or formatting the app would lose. Open it in another mail app."
 	}
 	return draftErrorMessage(err, "The draft could not be opened. Check your connection and try again.")
 }
@@ -277,11 +278,11 @@ func parseOptionalRecipients(raw string) ([]domainmail.Recipient, error) {
 	return parseRecipientList(raw)
 }
 
-// canSaveDraft is false with attachments, and while a draft that may exist has
-// an unresolved creation marker.
+// canSaveDraft is false while a draft that may exist has an unresolved creation
+// marker.
 func (v *View) canSaveDraft() bool {
 	cs := v.composer
-	if cs == nil || cs.mode != composerNewMessage || len(cs.attachments) > 0 ||
+	if cs == nil || cs.mode != composerNewMessage ||
 		!v.draftWritesSupported() || !v.canComposerSend() {
 		return false
 	}
@@ -300,11 +301,50 @@ type draftWrite struct {
 	// attempt is the marker an unknown create left. The workflow allows one
 	// marker at a time, so it is this save's own.
 	attempt domainshared.Option[domainmail.DraftOperationID]
+	// files is what a failed save tried to change in the draft's files.
+	files *draftFileAttempt
+	// found is the draft read back after a save that stopped early.
+	found *foundDraft
 }
 
-// saveDraft sends one request and never repeats it: an uncertain create leaves
-// a marker for Check Drafts, and an uncertain update leaves the folder marked
-// for the next sync.
+// foundDraft is a server draft read after a save that stopped, with the marker
+// error of that read.
+type foundDraft struct {
+	loaded    loadedDraft
+	markerErr error
+}
+
+// draftFileAttempt is what a save had in flight for the draft's files, so that
+// a later read of the draft can show which of the picked files already landed.
+type draftFileAttempt struct {
+	before    []domainmail.Attachment
+	additions []domainmail.OutgoingAttachment
+	paths     []string
+}
+
+// readDraftAdditions reads the picked files off the UI thread. A message is not
+// empty when the files cannot be read, and nothing is written then.
+func readDraftAdditions(ctx context.Context, files AttachmentFiles, picked []SelectedLocalFile) ([]domainmail.OutgoingAttachment, string) {
+	if len(picked) == 0 {
+		return nil, ""
+	}
+	if files == nil {
+		return nil, "Attachment file access is unavailable. Nothing was saved."
+	}
+	additions := make([]domainmail.OutgoingAttachment, 0, len(picked))
+	for _, f := range picked {
+		att, err := files.ReadAttachment(ctx, f.Path, domainmail.MaxOutgoingAttachmentBytes)
+		if err != nil {
+			return nil, localAttachmentReadMessage(err)
+		}
+		additions = append(additions, att)
+	}
+	return additions, ""
+}
+
+// saveDraft sends one request chain and never repeats a step: an uncertain
+// create or a stopped save leaves a marker that is settled by reading the
+// draft, and an uncertain update leaves the folder marked for the next sync.
 func (v *View) saveDraft() {
 	if !v.canSaveDraft() {
 		return
@@ -315,38 +355,135 @@ func (v *View) saveDraft() {
 		cs.status, cs.validationErr = composerInvalidDraft, msg
 		return
 	}
-	var update domainmail.DraftUpdate
-	if cs.bound {
-		u, err := domainmail.NewDraftUpdate(cs.draft, content)
+	bound, source := cs.bound, cs.draft
+	picked, removals := slices.Clone(cs.attachments), slices.Clone(cs.removed)
+	var update *domainmail.DraftUpdate
+	if bound && len(picked) == 0 && len(removals) == 0 {
+		u, err := domainmail.NewDraftUpdate(source, content)
 		if errors.Is(err, domainmail.ErrDraftUnchanged) {
-			cs.status = composerDraftUnchanged
+			v.finishUnchangedDraft(cs)
 			return
 		}
 		if err != nil {
 			cs.status, cs.statusErr = composerDraftFailed, err
 			return
 		}
-		update = u
+		update = &u
 	}
-	bound := cs.bound
+	cs.inFlight, cs.status, cs.validationErr = true, composerDraftSaving, ""
+	workflow, ctx, files := v.workflow, v.rootCtx, v.opts.AttachmentFiles
+	go func() {
+		additions, invalid := readDraftAdditions(ctx, files, picked)
+		if invalid != "" {
+			v.postUI(func() { v.refuseDraftSave(cs, invalid) })
+			return
+		}
+		attempt := newDraftFileAttempt(source, picked, additions)
+		var res draftWrite
+		switch {
+		case bound:
+			if update == nil {
+				u, err := domainmail.NewDraftFilesUpdate(source, content, additions, removals)
+				if err != nil {
+					v.postUI(func() { v.refuseDraftSave(cs, draftFilesMessage(err)) })
+					return
+				}
+				update = &u
+			}
+			out, err := workflow.UpdateServerDraft(ctx, *update)
+			res = draftWrite{draft: out.Draft, ok: err == nil, cacheErr: out.CacheErr, err: err}
+		default:
+			out, err := workflow.SaveNewDraft(ctx, content, additions, time.Now())
+			res = draftWrite{draft: out.Draft, ok: err == nil, cacheErr: out.MarkerErr, err: err}
+		}
+		if !res.ok {
+			res.files = attempt
+		}
+		v.settleDraftWrite(ctx, workflow, cs, bound, res)
+	}()
+}
+
+func newDraftFileAttempt(source domainmail.VersionedServerDraft, picked []SelectedLocalFile, additions []domainmail.OutgoingAttachment) *draftFileAttempt {
+	paths := make([]string, len(picked))
+	for i, f := range picked {
+		paths[i] = f.Path
+	}
+	return &draftFileAttempt{before: source.Attachments(), additions: additions, paths: paths}
+}
+
+// refuseDraftSave stops a save before anything was written.
+func (v *View) refuseDraftSave(cs *composerState, msg string) {
+	cs.inFlight = false
+	if v.composer == cs {
+		cs.status, cs.validationErr = composerInvalidDraft, msg
+	}
+}
+
+// draftFilesMessage words why a set of file changes is not a valid save.
+func draftFilesMessage(err error) string {
+	switch {
+	case errors.Is(err, domainmail.ErrDraftAttachmentUnknown):
+		return "A file you removed is no longer on the draft. Reload the draft to continue."
+	default:
+		return localAttachmentReadMessage(err)
+	}
+}
+
+// settleDraftWrite runs on the write's goroutine. A save that stopped early
+// leaves a marker that names the draft, and the draft is read once so that the
+// composer shows what the server holds. The read writes nothing.
+func (v *View) settleDraftWrite(ctx context.Context, workflow *appmail.MailWorkflow, cs *composerState, bound bool, res draftWrite) {
+	pending, pendingErr := loadPendingDraft(ctx, workflow)
+	if res.err != nil && pending != nil && stoppedEarly(res.err) {
+		if !bound {
+			res.attempt = domainshared.Some(pending.OperationID())
+		}
+		if _, named := pending.DraftID().Get(); named {
+			recovery, err := workflow.RecoverPendingDraftSave(ctx, pending.OperationID())
+			if err == nil && recovery.Kind == appmail.DraftRecoveryFound {
+				res.found = &foundDraft{loaded: newLoadedDraft(recovery.Draft), markerErr: recovery.MarkerErr}
+			}
+			pending, pendingErr = loadPendingDraft(ctx, workflow)
+		}
+	}
+	v.postUI(func() {
+		v.applyPendingDraft(pending, pendingErr)
+		v.finishDraftWrite(cs, res)
+	})
+}
+
+// stoppedEarly is true for a save that may have written part of what it set out
+// to write.
+func stoppedEarly(err error) bool {
+	return errors.Is(err, appmail.ErrDraftSaveIncomplete) || errors.Is(err, appmail.ErrDraftSaveOutcomeUnknown)
+}
+
+// pendingNames reports whether the unresolved save marker is of this draft.
+func (v *View) pendingNames(draft domainmail.VersionedServerDraft) bool {
+	if v.pendingDraft == nil {
+		return false
+	}
+	id, ok := v.pendingDraft.DraftID().Get()
+	return ok && id == draft.MessageID()
+}
+
+// finishUnchangedDraft is for a form that holds what the server holds. With a
+// stopped save's marker on the draft, the server's draft is what the user
+// accepts, so the marker is released once a read confirms it.
+func (v *View) finishUnchangedDraft(cs *composerState) {
+	if !v.pendingNames(cs.draft) {
+		cs.status = composerDraftUnchanged
+		return
+	}
+	held := cs.draft
 	cs.inFlight, cs.status, cs.validationErr = true, composerDraftSaving, ""
 	workflow, ctx := v.workflow, v.rootCtx
 	go func() {
-		var res draftWrite
-		if bound {
-			out, err := workflow.UpdateServerDraft(ctx, update)
-			res = draftWrite{draft: out.Draft, ok: err == nil, cacheErr: out.CacheErr, err: err}
-		} else {
-			out, err := workflow.SaveNewDraft(ctx, content, time.Now())
-			res = draftWrite{draft: out.Draft, ok: err == nil, cacheErr: out.MarkerErr, err: err}
-		}
+		err := workflow.FinishDraftSave(ctx, held)
 		pending, pendingErr := loadPendingDraft(ctx, workflow)
-		if !bound && errors.Is(res.err, appmail.ErrDraftSaveOutcomeUnknown) && pending != nil {
-			res.attempt = domainshared.Some(pending.OperationID())
-		}
 		v.postUI(func() {
 			v.applyPendingDraft(pending, pendingErr)
-			v.finishDraftWrite(cs, res)
+			v.finishDraftWrite(cs, draftWrite{draft: held, ok: err == nil, err: err})
 		})
 	}()
 }
@@ -355,20 +492,50 @@ func (v *View) finishDraftWrite(cs *composerState, res draftWrite) {
 	cs.inFlight = false
 	cs.statusErr, cs.statusCacheErr = nil, nil
 	if res.ok {
-		cs.bindDraft(res.draft)
+		cs.rebindDraft(res.draft)
+		cs.attachments, cs.removed = nil, nil
 		cs.serverDirty = true
 		cs.status, cs.statusCacheErr = composerDraftSaved, res.cacheErr
 		return
 	}
-	cs.status, cs.statusErr = draftFailureStatus(res.err), res.err
+	cs.statusErr = res.err
+	cs.fileAttempt = res.files
+	if found := res.found; found != nil {
+		cs.rebindDraft(found.loaded.draft)
+		cs.createAttempt = domainshared.None[domainmail.DraftOperationID]()
+		cs.serverDirty = true
+		cs.status, cs.statusCacheErr = composerDraftIncomplete, found.markerErr
+		return
+	}
+	cs.status = draftFailureStatus(res.err)
 	cs.createAttempt = res.attempt
+}
+
+// rebindDraft makes draft what the composer saves against. The files of a save
+// that stopped, which draft now holds, leave the picked files, and a removal of
+// a file the draft no longer holds is done.
+func (cs *composerState) rebindDraft(draft domainmail.VersionedServerDraft) {
+	files := draft.Attachments()
+	if attempt := cs.fileAttempt; attempt != nil {
+		landed := domainmail.LandedAdditions(attempt.before, files, attempt.additions)
+		cs.attachments = slices.DeleteFunc(slices.Clone(cs.attachments), func(f SelectedLocalFile) bool {
+			i := slices.Index(attempt.paths, f.Path)
+			return i >= 0 && landed[i]
+		})
+	}
+	cs.fileAttempt = nil
+	cs.removed = slices.DeleteFunc(slices.Clone(cs.removed), func(id domainmail.AttachmentID) bool {
+		return !slices.ContainsFunc(files, func(a domainmail.Attachment) bool { return a.ID() == id })
+	})
+	cs.bindDraft(draft)
 }
 
 func draftFailureStatus(err error) composerStatus {
 	switch {
 	case errors.Is(err, appmail.ErrDraftChanged):
 		return composerDraftConflict
-	case errors.Is(err, appmail.ErrDraftSaveOutcomeUnknown), errors.Is(err, appmail.ErrDraftDiscardOutcomeUnknown):
+	case errors.Is(err, appmail.ErrDraftSaveOutcomeUnknown), errors.Is(err, appmail.ErrDraftSaveIncomplete),
+		errors.Is(err, appmail.ErrDraftDiscardOutcomeUnknown):
 		return composerDraftOutcomeUnknown
 	default:
 		return composerDraftFailed
@@ -391,38 +558,59 @@ func (v *View) sendBoundDraft() {
 		cs.status, cs.validationErr = composerInvalidDraft, msg
 		return
 	}
+	source := cs.draft
+	picked, removals := slices.Clone(cs.attachments), slices.Clone(cs.removed)
 	var update *domainmail.DraftUpdate
-	switch u, err := domainmail.NewDraftUpdate(cs.draft, content); {
-	case err == nil:
-		update = &u
-	case !errors.Is(err, domainmail.ErrDraftUnchanged):
-		cs.status, cs.statusErr = composerDraftFailed, err
-		return
+	if len(picked) == 0 && len(removals) == 0 {
+		switch u, err := domainmail.NewDraftUpdate(source, content); {
+		case err == nil:
+			update = &u
+		case !errors.Is(err, domainmail.ErrDraftUnchanged):
+			cs.status, cs.statusErr = composerDraftFailed, err
+			return
+		}
 	}
-
-	draft := cs.draft
+	finishFirst := v.pendingNames(source)
 	cs.inFlight, cs.status, cs.validationErr = true, composerSending, ""
-	workflow, ctx := v.workflow, v.rootCtx
+	workflow, ctx, files := v.workflow, v.rootCtx, v.opts.AttachmentFiles
 	go func() {
-		var saved draftWrite
-		if update != nil {
+		draft := source
+		saved := draftWrite{draft: source, ok: true}
+		additions, invalid := readDraftAdditions(ctx, files, picked)
+		if invalid != "" {
+			v.postUI(func() { v.refuseDraftSave(cs, invalid) })
+			return
+		}
+		if len(picked) > 0 || len(removals) > 0 {
+			u, err := domainmail.NewDraftFilesUpdate(source, content, additions, removals)
+			if err != nil {
+				v.postUI(func() { v.refuseDraftSave(cs, draftFilesMessage(err)) })
+				return
+			}
+			update = &u
+		}
+		switch {
+		case update != nil:
 			out, err := workflow.UpdateServerDraft(ctx, *update)
 			saved = draftWrite{draft: out.Draft, ok: err == nil, cacheErr: out.CacheErr, err: err}
 			if err != nil {
-				pending, pendingErr := loadPendingDraft(ctx, workflow)
-				v.postUI(func() {
-					v.applyPendingDraft(pending, pendingErr)
-					v.finishDraftWrite(cs, saved)
-				})
+				saved.files = newDraftFileAttempt(source, picked, additions)
+				v.settleDraftWrite(ctx, workflow, cs, true, saved)
 				return
 			}
 			draft = out.Draft
+		case finishFirst:
+			if err := workflow.FinishDraftSave(ctx, source); err != nil {
+				v.settleDraftWrite(ctx, workflow, cs, true, draftWrite{draft: source, err: err})
+				return
+			}
 		}
 		outcome, sendErr := workflow.SendSavedDraft(ctx, draft, time.Now())
 		pending, found, pendingErr := workflow.LoadPendingSend(ctx)
 		v.postUI(func() {
 			if saved.ok && v.composer == cs {
-				cs.bindDraft(saved.draft)
+				cs.rebindDraft(saved.draft)
+				cs.attachments, cs.removed = nil, nil
 			}
 			cs.serverDirty = true
 			v.finishComposerSend(cs, outcome, sendErr, pending, found, pendingErr)
@@ -465,7 +653,9 @@ func (v *View) discardDraft(cs *composerState) {
 	workflow, ctx := v.workflow, v.rootCtx
 	go func() {
 		out, err := workflow.DiscardServerDraft(ctx, id, version)
+		pending, pendingErr := loadPendingDraft(ctx, workflow)
 		v.postUI(func() {
+			v.applyPendingDraft(pending, pendingErr)
 			cs.inFlight = false
 			cs.statusErr, cs.statusCacheErr = nil, nil
 			if err != nil {
@@ -499,6 +689,7 @@ func (v *View) reloadDraft() {
 				return
 			}
 			cs.fillFromDraft(loaded)
+			cs.attachments, cs.removed, cs.fileAttempt = nil, nil, nil
 			cs.bindDraft(loaded.draft)
 			cs.chooseSenderOf(loaded.draft.Content())
 			cs.status = composerDraftReloaded
@@ -519,8 +710,8 @@ func (v *View) closeComposer() {
 	}
 }
 
-func loadPendingDraft(ctx context.Context, workflow *appmail.MailWorkflow) (*domainmail.PendingDraftCreation, error) {
-	pending, found, err := workflow.LoadPendingDraftCreation(ctx)
+func loadPendingDraft(ctx context.Context, workflow *appmail.MailWorkflow) (*domainmail.PendingDraftSave, error) {
+	pending, found, err := workflow.LoadPendingDraftSave(ctx)
 	if err != nil || !found {
 		return nil, err
 	}
@@ -529,14 +720,23 @@ func loadPendingDraft(ctx context.Context, workflow *appmail.MailWorkflow) (*dom
 
 // applyPendingDraft lets a failed marker read decide nothing: the save itself
 // refuses while the cache cannot say no marker is pending.
-func (v *View) applyPendingDraft(pending *domainmail.PendingDraftCreation, err error) {
+func (v *View) applyPendingDraft(pending *domainmail.PendingDraftSave, err error) {
 	if err == nil {
 		v.pendingDraft = pending
 	}
 }
 
+// pendingDraftBannerText words the marker for what it knows: a create that may
+// have made a draft, or a draft that a save may have left without all its files.
+func pendingDraftBannerText(pending *domainmail.PendingDraftSave) string {
+	if pending != nil && pending.DraftID().IsSome() {
+		return "A draft may be missing files or changes. Check the draft before sending it."
+	}
+	return "This draft may already be saved. Check Drafts before saving it again."
+}
+
 func (v *View) buildPendingDraftBanner(id string) {
-	const msg = "This draft may already be saved. Check Drafts before saving it again."
+	msg := live(v, func() string { return pendingDraftBannerText(v.pendingDraft) })
 	p := theme.Of()
 	busy := func() bool { return v.draftBusy || (v.composer != nil && v.composer.inFlight) }
 	started := func() string {
@@ -554,15 +754,29 @@ func (v *View) buildPendingDraftBanner(id string) {
 				ui.Text(msg)
 				ui.Text(live(v, started)).Style(mutedCaption)
 				ui.Row().Style(s.Gap(theme.SpaceS), s.Wrap(true)).Children(func() {
-					ui.Button("Check Drafts").Key(id + "-check").
+					ui.Button(live(v, func() string { return pendingCheckLabel(v.pendingDraft) })).Key(id + "-check").
 						Disabled(live(v, func() bool { return busy() || !v.draftWritesSupported() })).
 						OnClick(v.act(v.recoverPendingDraft))
-					ui.Button("Dismiss notice").Key(id + "-dismiss").
+					ui.Button(live(v, func() string { return pendingDismissLabel(v.pendingDraft) })).Key(id + "-dismiss").
 						Disabled(live(v, busy)).
 						OnClick(v.act(v.dismissPendingDraft))
 				})
 			})
 	})
+}
+
+func pendingCheckLabel(pending *domainmail.PendingDraftSave) string {
+	if pending != nil && pending.DraftID().IsSome() {
+		return "Check draft"
+	}
+	return "Check Drafts"
+}
+
+func pendingDismissLabel(pending *domainmail.PendingDraftSave) string {
+	if pending != nil && pending.DraftID().IsSome() {
+		return "Keep as is"
+	}
+	return "Dismiss notice"
 }
 
 // recoverPendingDraft writes nothing to the server.
@@ -575,7 +789,7 @@ func (v *View) recoverPendingDraft() {
 	v.draftNotice = draftNotice{}
 	workflow, ctx := v.workflow, v.rootCtx
 	go func() {
-		recovery, err := workflow.RecoverPendingDraftCreation(ctx, operationID)
+		recovery, err := workflow.RecoverPendingDraftSave(ctx, operationID)
 		loaded := newLoadedDraft(recovery.Draft)
 		pending, pendingErr := loadPendingDraft(ctx, workflow)
 		v.postUI(func() {
@@ -592,7 +806,11 @@ func (v *View) recoverPendingDraft() {
 // message open, the found draft opens.
 func (v *View) finishRecovery(operationID domainmail.DraftOperationID, recovery appmail.DraftRecovery, loaded loadedDraft, err error) {
 	cs := v.composer
-	made := cs != nil && cs.madeCreate(operationID)
+	made := cs != nil && (cs.madeCreate(operationID) || (cs.bound && cs.draft.MessageID() == recovery.Draft.MessageID()))
+	foundStatus := composerDraftSaved
+	if recovery.StillPending {
+		foundStatus = composerDraftIncomplete
+	}
 	retryNote := ""
 	if err == nil && recovery.MarkerErr != nil {
 		retryNote = " It will be checked again."
@@ -608,12 +826,13 @@ func (v *View) finishRecovery(operationID domainmail.DraftOperationID, recovery 
 	case recovery.Kind == appmail.DraftRecoveryFound && cs == nil:
 		v.openBoundComposer(loaded)
 		v.composer.serverDirty = true
-		v.composer.status, v.composer.statusCacheErr = composerDraftSaved, recovery.MarkerErr
+		v.composer.status, v.composer.statusCacheErr = foundStatus, recovery.MarkerErr
 		v.showComposerWhereSeen(v.mainReader)
 	case recovery.Kind == appmail.DraftRecoveryFound && made:
-		cs.bindDraft(loaded.draft)
+		cs.rebindDraft(loaded.draft)
+		cs.createAttempt = domainshared.None[domainmail.DraftOperationID]()
 		cs.serverDirty = true
-		cs.status, cs.statusCacheErr = composerDraftSaved, recovery.MarkerErr
+		cs.status, cs.statusCacheErr = foundStatus, recovery.MarkerErr
 	case recovery.Kind == appmail.DraftRecoveryFound:
 		v.draftNotice = draftNotice{msg: "The draft was found in Drafts. Sync mail to list it." + retryNote, tone: theme.ToneSuccess}
 	default:
@@ -640,7 +859,7 @@ func (v *View) dismissPendingDraft() {
 	v.draftBusy = true
 	workflow, ctx := v.workflow, v.rootCtx
 	go func() {
-		err := workflow.DismissPendingDraftCreation(ctx, operationID)
+		err := workflow.DismissPendingDraftSave(ctx, operationID)
 		pending, pendingErr := loadPendingDraft(ctx, workflow)
 		v.postUI(func() {
 			v.draftBusy = false
@@ -654,8 +873,13 @@ func (v *View) dismissPendingDraft() {
 				}
 				return
 			}
-			if v.composer != nil && !v.composer.bound && v.composer.status == composerDraftOutcomeUnknown {
-				v.composer.status = composerDraftNotCreated
+			if cs := v.composer; cs != nil && cs.status == composerDraftOutcomeUnknown {
+				// The server's draft is taken as it is. A bound composer
+				// reloads it, since it may not match what the form shows.
+				cs.status = composerDraftNotCreated
+				if cs.bound {
+					cs.status = composerDraftConflict
+				}
 			}
 		})
 	}()
@@ -684,6 +908,11 @@ func (v *View) draftStatusDetails(cs *composerState) (msg string, tone theme.Ton
 			theme.ToneWarning, true, "reload", true
 	case composerDraftOutcomeUnknown:
 		return draftUnknownMessage(cs), theme.ToneWarning, true, "", true
+	case composerDraftIncomplete:
+		if cs.statusCacheErr != nil {
+			return "The draft is saved without all your changes. Sync mail, then save again to finish.", theme.ToneWarning, true, "", true
+		}
+		return "The draft is saved without all your changes. Sync mail, then save again to finish.", theme.ToneWarning, true, "", true
 	case composerDraftDiscarding:
 		return "Working on the draft…", theme.ToneInfo, false, "", true
 	case composerDraftDiscarded:
@@ -699,6 +928,8 @@ func draftUnknownMessage(cs *composerState) string {
 	switch {
 	case errors.Is(cs.statusErr, appmail.ErrDraftDiscardOutcomeUnknown):
 		return "This draft may have been discarded. Sync mail, then check Drafts."
+	case errors.Is(cs.statusErr, appmail.ErrDraftSaveIncomplete):
+		return "Some of your changes may not have been saved. Use Check draft to see what the draft holds."
 	case cs.bound:
 		return "Your changes may have been saved. Sync mail, then open the draft to check."
 	default:
@@ -714,7 +945,7 @@ func draftErrorMessage(err error, fallback string) string {
 	switch {
 	case errors.As(err, &rejected):
 		return "The draft was not saved. Use Check Drafts before trying again."
-	case errors.As(err, &pendingDraft), errors.Is(err, appmail.ErrDraftCreationAlreadyPending):
+	case errors.As(err, &pendingDraft), errors.Is(err, appmail.ErrDraftSaveAlreadyPending):
 		return "An earlier draft save needs review. Use Check Drafts before saving again."
 	case errors.Is(err, appmail.ErrDraftNotEditable):
 		return "This draft can't be edited here because it has parts the app would lose. Open it in another mail app."

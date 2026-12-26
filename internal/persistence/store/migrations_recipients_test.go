@@ -90,13 +90,12 @@ func TestMigrations_RecipientsClearOnlyBodiesAndKeepEverythingElse(t *testing.T)
 		t.Fatalf("cached bodies before = %d, want 3", got)
 	}
 	untouched := map[string]string{
-		"messages":      messageRowsWithoutBodySQL,
-		"folders":       `SELECT * FROM mail_folders ORDER BY folder_id`,
-		"sync scope":    `SELECT * FROM mail_account_sync_scope ORDER BY account_id`,
-		"sync state":    `SELECT * FROM mail_sync_state ORDER BY folder_id`,
-		"pending send":  `SELECT * FROM mail_pending_send ORDER BY account_id`,
-		"pending draft": `SELECT * FROM mail_pending_draft_creation ORDER BY account_id`,
-		"write marker":  `SELECT * FROM mail_folder_write_sync_requirement ORDER BY folder_id`,
+		"messages":     messageRowsWithoutBodySQL,
+		"folders":      `SELECT * FROM mail_folders ORDER BY folder_id`,
+		"sync scope":   `SELECT * FROM mail_account_sync_scope ORDER BY account_id`,
+		"sync state":   `SELECT * FROM mail_sync_state ORDER BY folder_id`,
+		"pending send": `SELECT * FROM mail_pending_send ORDER BY account_id`,
+		"write marker": `SELECT * FROM mail_folder_write_sync_requirement ORDER BY folder_id`,
 	}
 	before := map[string][]string{}
 	for name, query := range untouched {

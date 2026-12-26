@@ -73,7 +73,7 @@ func TestSaveNewDraftStagesTheMarkerBeforeTheSingleRequestThenClearsIt(t *testin
 	t.Parallel()
 	f := newDraftFixture(t)
 	content := f.content(t, "ada@example.test", "Synthetic subject", "Synthetic body")
-	var markerAtDispatch domainmail.PendingDraftCreation
+	var markerAtDispatch domainmail.PendingDraftSave
 	var markerFound bool
 	f.provider.OnWrite = func(method string) {
 		if method == "CreateServerDraft" {
@@ -81,7 +81,7 @@ func TestSaveNewDraftStagesTheMarkerBeforeTheSingleRequestThenClearsIt(t *testin
 		}
 	}
 
-	outcome, err := f.workflow.SaveNewDraft(context.Background(), content, draftTime)
+	outcome, err := f.workflow.SaveNewDraft(context.Background(), content, nil, draftTime)
 	if err != nil || outcome.MarkerErr != nil {
 		t.Fatalf("SaveNewDraft() = %+v, %v", outcome, err)
 	}
@@ -111,9 +111,9 @@ func TestSaveNewDraftStagesTheMarkerBeforeTheSingleRequestThenClearsIt(t *testin
 func TestSaveNewDraftKeepsNoSubjectInTheMarkerWhenTheDraftHasNone(t *testing.T) {
 	t.Parallel()
 	f := newDraftFixture(t)
-	var marker domainmail.PendingDraftCreation
+	var marker domainmail.PendingDraftSave
 	f.provider.OnWrite = func(string) { marker, _ = f.cache.PendingDraft() }
-	if _, err := f.workflow.SaveNewDraft(context.Background(), f.content(t, "", "", ""), draftTime); err != nil {
+	if _, err := f.workflow.SaveNewDraft(context.Background(), f.content(t, "", "", ""), nil, draftTime); err != nil {
 		t.Fatalf("SaveNewDraft() error = %v: an empty draft must be saveable", err)
 	}
 	if marker.Subject().IsSome() {
@@ -130,21 +130,21 @@ func TestSaveNewDraftRefusesBeforeAnyMarkerOrRequest(t *testing.T) {
 	}{
 		"capability missing": {appshared.ErrUnsupportedOperation, func(f *draftFixture) error {
 			f.provider.Capabilities = domainaccount.NewMailCapabilities(domainaccount.MailActionSend, domainaccount.MailActionMove)
-			_, err := f.workflow.SaveNewDraft(ctx, f.content(t, "ada@example.test", "s", "b"), draftTime)
+			_, err := f.workflow.SaveNewDraft(ctx, f.content(t, "ada@example.test", "s", "b"), nil, draftTime)
 			return err
 		}},
 		"alias capability missing": {appshared.ErrUnsupportedOperation, func(f *draftFixture) error {
 			f.provider.Capabilities = domainaccount.NewMailCapabilities(domainaccount.MailActionSaveDraft, domainaccount.MailActionSend)
-			_, err := f.workflow.SaveNewDraft(ctx, f.withFrom(t, f.content(t, "", "s", "b"), "billing@example.test"), draftTime)
+			_, err := f.workflow.SaveNewDraft(ctx, f.withFrom(t, f.content(t, "", "s", "b"), "billing@example.test"), nil, draftTime)
 			return err
 		}},
 		"sender not verified": {appmail.ErrSenderNotAllowed, func(f *draftFixture) error {
-			_, err := f.workflow.SaveNewDraft(ctx, f.withFrom(t, f.content(t, "", "s", "b"), "stranger@example.test"), draftTime)
+			_, err := f.workflow.SaveNewDraft(ctx, f.withFrom(t, f.content(t, "", "s", "b"), "stranger@example.test"), nil, draftTime)
 			return err
 		}},
-		"an unresolved creation": {appmail.ErrDraftCreationAlreadyPending, func(f *draftFixture) error {
-			f.cache.SeedPendingDraftCreation(domainmail.NewPendingDraftCreation(f.account, domainmail.NewDraftOperationID(), domainshared.None[string](), draftTime))
-			_, err := f.workflow.SaveNewDraft(ctx, f.content(t, "", "s", "b"), draftTime)
+		"an unresolved creation": {appmail.ErrDraftSaveAlreadyPending, func(f *draftFixture) error {
+			f.cache.SeedPendingDraftSave(domainmail.NewPendingDraftSave(f.account, domainmail.NewDraftOperationID(), domainshared.None[string](), draftTime))
+			_, err := f.workflow.SaveNewDraft(ctx, f.content(t, "", "s", "b"), nil, draftTime)
 			return err
 		}},
 		"the account is busy": {appshared.ErrOperationInProgress, func(f *draftFixture) error {
@@ -153,7 +153,7 @@ func TestSaveNewDraftRefusesBeforeAnyMarkerOrRequest(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer reservation.Release()
-			_, err = f.workflow.SaveNewDraft(ctx, f.content(t, "", "s", "b"), draftTime)
+			_, err = f.workflow.SaveNewDraft(ctx, f.content(t, "", "s", "b"), nil, draftTime)
 			return err
 		}},
 	} {
@@ -177,9 +177,9 @@ func TestSaveNewDraftRefusesBeforeAnyMarkerOrRequest(t *testing.T) {
 func TestSaveNewDraftTellsWhichCreationIsPending(t *testing.T) {
 	t.Parallel()
 	f := newDraftFixture(t)
-	pending := domainmail.NewPendingDraftCreation(f.account, domainmail.NewDraftOperationID(), domainshared.None[string](), draftTime)
-	f.cache.SeedPendingDraftCreation(pending)
-	_, err := f.workflow.SaveNewDraft(context.Background(), f.content(t, "", "s", "b"), draftTime)
+	pending := domainmail.NewPendingDraftSave(f.account, domainmail.NewDraftOperationID(), domainshared.None[string](), draftTime)
+	f.cache.SeedPendingDraftSave(pending)
+	_, err := f.workflow.SaveNewDraft(context.Background(), f.content(t, "", "s", "b"), nil, draftTime)
 	var required *appmail.PendingDraftResolutionRequiredError
 	if !errors.As(err, &required) || required.Pending.OperationID() != pending.OperationID() {
 		t.Fatalf("error = %v, want a *PendingDraftResolutionRequiredError for the stored marker", err)
@@ -207,7 +207,7 @@ func TestSaveNewDraftOutcomes(t *testing.T) {
 			f.provider.CreateServerDraftFn = func(domainmail.DraftOperationID, domainmail.DraftContent) (domainmail.VersionedServerDraft, error) {
 				return domainmail.VersionedServerDraft{}, tc.providerErr
 			}
-			_, err := f.workflow.SaveNewDraft(ctx, f.content(t, "ada@example.test", "s", "b"), draftTime)
+			_, err := f.workflow.SaveNewDraft(ctx, f.content(t, "ada@example.test", "s", "b"), nil, draftTime)
 			if !errors.Is(err, tc.wantErr) {
 				t.Fatalf("error = %v, want %v", err, tc.wantErr)
 			}
@@ -218,8 +218,8 @@ func TestSaveNewDraftOutcomes(t *testing.T) {
 				t.Errorf("create requests = %d, want 1: an uncertain create is never retried", f.count("CreateServerDraft"))
 			}
 			if tc.keepsMarker {
-				_, again := f.workflow.SaveNewDraft(ctx, f.content(t, "ada@example.test", "s", "b"), draftTime)
-				if !errors.Is(again, appmail.ErrDraftCreationAlreadyPending) || f.count("CreateServerDraft") != 1 {
+				_, again := f.workflow.SaveNewDraft(ctx, f.content(t, "ada@example.test", "s", "b"), nil, draftTime)
+				if !errors.Is(again, appmail.ErrDraftSaveAlreadyPending) || f.count("CreateServerDraft") != 1 {
 					t.Errorf("second save = %v after %d creates, want it refused without a request", again, f.count("CreateServerDraft"))
 				}
 			}
@@ -241,7 +241,7 @@ func TestSaveNewDraftTreatsAForeignOrEmptyConfirmationAsUnknown(t *testing.T) {
 			f.provider.CreateServerDraftFn = func(domainmail.DraftOperationID, domainmail.DraftContent) (domainmail.VersionedServerDraft, error) {
 				return draft(f), nil
 			}
-			_, err := f.workflow.SaveNewDraft(context.Background(), f.content(t, "", "s", "b"), draftTime)
+			_, err := f.workflow.SaveNewDraft(context.Background(), f.content(t, "", "s", "b"), nil, draftTime)
 			if !errors.Is(err, appmail.ErrDraftSaveOutcomeUnknown) {
 				t.Fatalf("error = %v, want ErrDraftSaveOutcomeUnknown", err)
 			}
@@ -258,8 +258,8 @@ func TestSaveNewDraftReportsMarkersItCannotClear(t *testing.T) {
 	t.Run("confirmed", func(t *testing.T) {
 		t.Parallel()
 		f := newDraftFixture(t)
-		f.cache.Fail("ClearPendingDraftCreation", errors.New("cache failed"))
-		outcome, err := f.workflow.SaveNewDraft(ctx, f.content(t, "", "s", "b"), draftTime)
+		f.cache.Fail("ClearPendingDraftSave", errors.New("cache failed"))
+		outcome, err := f.workflow.SaveNewDraft(ctx, f.content(t, "", "s", "b"), nil, draftTime)
 		if err != nil || outcome.MarkerErr == nil || outcome.Draft.MessageID().Value() == "" {
 			t.Fatalf("SaveNewDraft() = %+v, %v, want the draft with a marker error", outcome, err)
 		}
@@ -267,11 +267,11 @@ func TestSaveNewDraftReportsMarkersItCannotClear(t *testing.T) {
 	t.Run("rejected", func(t *testing.T) {
 		t.Parallel()
 		f := newDraftFixture(t)
-		f.cache.Fail("ClearPendingDraftCreation", errors.New("cache failed"))
+		f.cache.Fail("ClearPendingDraftSave", errors.New("cache failed"))
 		f.provider.CreateServerDraftFn = func(domainmail.DraftOperationID, domainmail.DraftContent) (domainmail.VersionedServerDraft, error) {
 			return domainmail.VersionedServerDraft{}, appmail.ErrDraftSaveRejected
 		}
-		_, err := f.workflow.SaveNewDraft(ctx, f.content(t, "", "s", "b"), draftTime)
+		_, err := f.workflow.SaveNewDraft(ctx, f.content(t, "", "s", "b"), nil, draftTime)
 		var stuck *appmail.RejectedDraftNeedsResolutionError
 		if !errors.As(err, &stuck) || !errors.Is(err, appmail.ErrDraftSaveRejected) {
 			t.Fatalf("error = %v, want a *RejectedDraftNeedsResolutionError wrapping the rejection", err)
@@ -280,8 +280,8 @@ func TestSaveNewDraftReportsMarkersItCannotClear(t *testing.T) {
 	t.Run("the marker cannot be staged", func(t *testing.T) {
 		t.Parallel()
 		f := newDraftFixture(t)
-		f.cache.Fail("StagePendingDraftCreation", errors.New("cache failed"))
-		if _, err := f.workflow.SaveNewDraft(ctx, f.content(t, "", "s", "b"), draftTime); err == nil {
+		f.cache.Fail("StagePendingDraftSave", errors.New("cache failed"))
+		if _, err := f.workflow.SaveNewDraft(ctx, f.content(t, "", "s", "b"), nil, draftTime); err == nil {
 			t.Fatal("SaveNewDraft() succeeded without a durable marker")
 		}
 		if f.count("CreateServerDraft") != 0 {
@@ -290,12 +290,12 @@ func TestSaveNewDraftReportsMarkersItCannotClear(t *testing.T) {
 	})
 }
 
-func TestRecoverPendingDraftCreation(t *testing.T) {
+func TestRecoverPendingDraftSave(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	stage := func(f *draftFixture) domainmail.PendingDraftCreation {
-		pending := domainmail.NewPendingDraftCreation(f.account, domainmail.NewDraftOperationID(), domainshared.None[string](), draftTime)
-		f.cache.SeedPendingDraftCreation(pending)
+	stage := func(f *draftFixture) domainmail.PendingDraftSave {
+		pending := domainmail.NewPendingDraftSave(f.account, domainmail.NewDraftOperationID(), domainshared.None[string](), draftTime)
+		f.cache.SeedPendingDraftSave(pending)
 		return pending
 	}
 	t.Run("one match clears the marker and binds the draft", func(t *testing.T) {
@@ -308,9 +308,9 @@ func TestRecoverPendingDraftCreation(t *testing.T) {
 			asked = op
 			return found, nil
 		}
-		recovery, err := f.workflow.RecoverPendingDraftCreation(ctx, pending.OperationID())
+		recovery, err := f.workflow.RecoverPendingDraftSave(ctx, pending.OperationID())
 		if err != nil || recovery.Kind != appmail.DraftRecoveryFound || recovery.MarkerErr != nil || recovery.Draft.MessageID() != found.MessageID() {
-			t.Fatalf("RecoverPendingDraftCreation() = %+v, %v", recovery, err)
+			t.Fatalf("RecoverPendingDraftSave() = %+v, %v", recovery, err)
 		}
 		if asked != pending.OperationID() {
 			t.Error("the lookup did not use the marker's operation ID")
@@ -334,14 +334,14 @@ func TestRecoverPendingDraftCreation(t *testing.T) {
 		t.Parallel()
 		f := newDraftFixture(t)
 		pending := stage(f)
-		recovery, err := f.workflow.RecoverPendingDraftCreation(ctx, pending.OperationID())
+		recovery, err := f.workflow.RecoverPendingDraftSave(ctx, pending.OperationID())
 		if err != nil || recovery.Kind != appmail.DraftRecoveryNotCreated || recovery.MarkerErr != nil {
-			t.Fatalf("RecoverPendingDraftCreation() = %+v, %v", recovery, err)
+			t.Fatalf("RecoverPendingDraftSave() = %+v, %v", recovery, err)
 		}
 		if _, still := f.cache.PendingDraft(); still {
 			t.Error("a complete empty lookup left the marker behind")
 		}
-		if _, err := f.workflow.SaveNewDraft(ctx, f.content(t, "", "s", "b"), draftTime); err != nil {
+		if _, err := f.workflow.SaveNewDraft(ctx, f.content(t, "", "s", "b"), nil, draftTime); err != nil {
 			t.Fatalf("saving after a not-created recovery failed: %v", err)
 		}
 	})
@@ -357,7 +357,7 @@ func TestRecoverPendingDraftCreation(t *testing.T) {
 			f.provider.RecoverDraftFn = func(domainmail.DraftOperationID) (domainmail.VersionedServerDraft, error) {
 				return domainmail.VersionedServerDraft{}, providerErr
 			}
-			_, err := f.workflow.RecoverPendingDraftCreation(ctx, pending.OperationID())
+			_, err := f.workflow.RecoverPendingDraftSave(ctx, pending.OperationID())
 			if !errors.Is(err, appmail.ErrDraftSaveOutcomeUnknown) {
 				t.Errorf("%s: error = %v, want ErrDraftSaveOutcomeUnknown", name, err)
 			}
@@ -369,16 +369,16 @@ func TestRecoverPendingDraftCreation(t *testing.T) {
 	t.Run("refusals", func(t *testing.T) {
 		t.Parallel()
 		f := newDraftFixture(t)
-		if _, err := f.workflow.RecoverPendingDraftCreation(ctx, domainmail.NewDraftOperationID()); !errors.Is(err, appmail.ErrPendingDraftCreationNotFound) {
-			t.Errorf("no marker: error = %v, want ErrPendingDraftCreationNotFound", err)
+		if _, err := f.workflow.RecoverPendingDraftSave(ctx, domainmail.NewDraftOperationID()); !errors.Is(err, appmail.ErrPendingDraftSaveNotFound) {
+			t.Errorf("no marker: error = %v, want ErrPendingDraftSaveNotFound", err)
 		}
 		stage(f)
 		var required *appmail.PendingDraftResolutionRequiredError
-		if _, err := f.workflow.RecoverPendingDraftCreation(ctx, domainmail.NewDraftOperationID()); !errors.As(err, &required) {
+		if _, err := f.workflow.RecoverPendingDraftSave(ctx, domainmail.NewDraftOperationID()); !errors.As(err, &required) {
 			t.Errorf("another operation: error = %v, want a *PendingDraftResolutionRequiredError", err)
 		}
 		f.provider.Capabilities = domainaccount.NewMailCapabilities(domainaccount.MailActionSend)
-		if _, err := f.workflow.RecoverPendingDraftCreation(ctx, domainmail.NewDraftOperationID()); !errors.Is(err, appshared.ErrUnsupportedOperation) {
+		if _, err := f.workflow.RecoverPendingDraftSave(ctx, domainmail.NewDraftOperationID()); !errors.Is(err, appshared.ErrUnsupportedOperation) {
 			t.Errorf("capability missing: error = %v", err)
 		}
 		if f.count("RecoverServerDraftCreation") != 0 {
@@ -389,32 +389,32 @@ func TestRecoverPendingDraftCreation(t *testing.T) {
 		t.Parallel()
 		f := newDraftFixture(t)
 		pending := stage(f)
-		f.cache.Fail("ClearPendingDraftCreation", errors.New("cache failed"))
-		recovery, err := f.workflow.RecoverPendingDraftCreation(ctx, pending.OperationID())
+		f.cache.Fail("ClearPendingDraftSave", errors.New("cache failed"))
+		recovery, err := f.workflow.RecoverPendingDraftSave(ctx, pending.OperationID())
 		if err != nil || recovery.MarkerErr == nil || recovery.Kind != appmail.DraftRecoveryNotCreated {
-			t.Fatalf("RecoverPendingDraftCreation() = %+v, %v, want a marker error", recovery, err)
+			t.Fatalf("RecoverPendingDraftSave() = %+v, %v, want a marker error", recovery, err)
 		}
 	})
 }
 
-func TestDismissPendingDraftCreation(t *testing.T) {
+func TestDismissPendingDraftSave(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	f := newDraftFixture(t)
-	if err := f.workflow.DismissPendingDraftCreation(ctx, domainmail.NewDraftOperationID()); err != nil {
+	if err := f.workflow.DismissPendingDraftSave(ctx, domainmail.NewDraftOperationID()); err != nil {
 		t.Fatalf("dismissing an absent marker = %v, want nil", err)
 	}
-	pending := domainmail.NewPendingDraftCreation(f.account, domainmail.NewDraftOperationID(), domainshared.None[string](), draftTime)
-	f.cache.SeedPendingDraftCreation(pending)
+	pending := domainmail.NewPendingDraftSave(f.account, domainmail.NewDraftOperationID(), domainshared.None[string](), draftTime)
+	f.cache.SeedPendingDraftSave(pending)
 	var required *appmail.PendingDraftResolutionRequiredError
-	if err := f.workflow.DismissPendingDraftCreation(ctx, domainmail.NewDraftOperationID()); !errors.As(err, &required) {
+	if err := f.workflow.DismissPendingDraftSave(ctx, domainmail.NewDraftOperationID()); !errors.As(err, &required) {
 		t.Fatalf("dismissing another marker = %v, want a *PendingDraftResolutionRequiredError", err)
 	}
 	if _, still := f.cache.PendingDraft(); !still {
 		t.Fatal("a mismatched dismiss removed the marker")
 	}
-	if err := f.workflow.DismissPendingDraftCreation(ctx, pending.OperationID()); err != nil {
-		t.Fatalf("DismissPendingDraftCreation() error = %v", err)
+	if err := f.workflow.DismissPendingDraftSave(ctx, pending.OperationID()); err != nil {
+		t.Fatalf("DismissPendingDraftSave() error = %v", err)
 	}
 	if _, still := f.cache.PendingDraft(); still {
 		t.Error("the marker survived a dismiss")
@@ -756,8 +756,8 @@ func TestSendSavedDraftRefusesBeforeAnyMarkerOrRequest(t *testing.T) {
 			_, err = f.workflow.SendSavedDraft(ctx, f.saved(t, f.content(t, "ada@example.test", "s", "b")), draftTime)
 			return err
 		}},
-		"an unresolved draft creation": {appmail.ErrDraftCreationAlreadyPending, func(f *draftFixture) error {
-			f.cache.SeedPendingDraftCreation(domainmail.NewPendingDraftCreation(f.account, domainmail.NewDraftOperationID(), domainshared.None[string](), draftTime))
+		"an unresolved draft creation": {appmail.ErrDraftSaveAlreadyPending, func(f *draftFixture) error {
+			f.cache.SeedPendingDraftSave(domainmail.NewPendingDraftSave(f.account, domainmail.NewDraftOperationID(), domainshared.None[string](), draftTime))
 			_, err := f.workflow.SendSavedDraft(ctx, f.saved(t, f.content(t, "ada@example.test", "s", "b")), draftTime)
 			return err
 		}},

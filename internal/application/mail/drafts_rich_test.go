@@ -126,7 +126,7 @@ func TestDraftsWithHTMLNeedTheSendHTMLCapability(t *testing.T) {
 		f := newDraftFixture(t)
 		withoutHTML(f)
 		content := f.withBody(f.content(t, "", "Plan", ""), formatted)
-		if _, err := f.workflow.SaveNewDraft(ctx, content, draftTime); !errors.Is(err, appshared.ErrUnsupportedOperation) {
+		if _, err := f.workflow.SaveNewDraft(ctx, content, nil, draftTime); !errors.Is(err, appshared.ErrUnsupportedOperation) {
 			t.Fatalf("SaveNewDraft error = %v, want ErrUnsupportedOperation", err)
 		}
 		update := applicationtest.Must(domainmail.NewDraftUpdate(f.saved(t, f.content(t, "", "Plan", "")), content))
@@ -148,7 +148,7 @@ func TestSaveNewDraftWithHTMLKeepsTheMarkerFlow(t *testing.T) {
 		t.Parallel()
 		f := newDraftFixture(t)
 		content := f.withBody(f.content(t, "bob@example.test", "Plan", ""), formatted)
-		var markerAtDispatch domainmail.PendingDraftCreation
+		var markerAtDispatch domainmail.PendingDraftSave
 		f.provider.CreateServerDraftFn = func(_ domainmail.DraftOperationID, sent domainmail.DraftContent) (domainmail.VersionedServerDraft, error) {
 			markerAtDispatch, _ = f.cache.PendingDraft()
 			if sent.Body() != formatted {
@@ -156,7 +156,7 @@ func TestSaveNewDraftWithHTMLKeepsTheMarkerFlow(t *testing.T) {
 			}
 			return applicationtest.ServerDraft(f.account, applicationtest.MessageID("created"), "v1", sent.WithBody(graphForm(sent.Body()))), nil
 		}
-		outcome, err := f.workflow.SaveNewDraft(ctx, content, draftTime)
+		outcome, err := f.workflow.SaveNewDraft(ctx, content, nil, draftTime)
 		if err != nil || outcome.MarkerErr != nil {
 			t.Fatalf("SaveNewDraft() = %v, %v", outcome, err)
 		}
@@ -183,7 +183,7 @@ func TestSaveNewDraftWithHTMLKeepsTheMarkerFlow(t *testing.T) {
 			f.provider.CreateServerDraftFn = func(_ domainmail.DraftOperationID, sent domainmail.DraftContent) (domainmail.VersionedServerDraft, error) {
 				return applicationtest.ServerDraft(f.account, applicationtest.MessageID("created"), "v1", sent.WithBody(echoed)), nil
 			}
-			_, err := f.workflow.SaveNewDraft(ctx, content, draftTime)
+			_, err := f.workflow.SaveNewDraft(ctx, content, nil, draftTime)
 			if !errors.Is(err, appmail.ErrDraftSaveOutcomeUnknown) {
 				t.Fatalf("error = %v, want ErrDraftSaveOutcomeUnknown", err)
 			}
@@ -206,7 +206,7 @@ func TestSaveNewDraftWithHTMLKeepsTheMarkerFlow(t *testing.T) {
 			f.provider.CreateServerDraftFn = func(_ domainmail.DraftOperationID, sent domainmail.DraftContent) (domainmail.VersionedServerDraft, error) {
 				return applicationtest.ServerDraft(f.account, applicationtest.MessageID("created"), "v1", sent.WithBody(emptyGraphWrapper)), nil
 			}
-			_, err := f.workflow.SaveNewDraft(ctx, f.withBody(f.content(t, "", "Plan", ""), tc.sent), draftTime)
+			_, err := f.workflow.SaveNewDraft(ctx, f.withBody(f.content(t, "", "Plan", ""), tc.sent), nil, draftTime)
 			if !errors.Is(err, tc.want) || (tc.want == nil && err != nil) {
 				t.Fatalf("error = %v, want %v", err, tc.want)
 			}
@@ -219,7 +219,7 @@ func TestSaveNewDraftWithHTMLKeepsTheMarkerFlow(t *testing.T) {
 		t.Parallel()
 		f := newDraftFixture(t)
 		raw := applicationtest.Must(domainmail.NewHTMLOutgoingBody(`<p style="color:red">x</p>`, "x"))
-		if _, err := f.workflow.SaveNewDraft(ctx, f.withBody(f.content(t, "", "", ""), raw), draftTime); !errors.Is(err, appmail.ErrDraftNotEditable) {
+		if _, err := f.workflow.SaveNewDraft(ctx, f.withBody(f.content(t, "", "", ""), raw), nil, draftTime); !errors.Is(err, appmail.ErrDraftNotEditable) {
 			t.Fatalf("error = %v, want ErrDraftNotEditable", err)
 		}
 		if _, found := f.cache.PendingDraft(); found || f.count("CreateServerDraft") != 0 {
@@ -230,7 +230,7 @@ func TestSaveNewDraftWithHTMLKeepsTheMarkerFlow(t *testing.T) {
 		t.Parallel()
 		f := newDraftFixture(t)
 		loose := applicationtest.Must(domainmail.NewHTMLOutgoingBody("<p><strong>a</strong>  b</p>", ""))
-		if _, err := f.workflow.SaveNewDraft(ctx, f.withBody(f.content(t, "", "", ""), loose), draftTime); err != nil {
+		if _, err := f.workflow.SaveNewDraft(ctx, f.withBody(f.content(t, "", "", ""), loose), nil, draftTime); err != nil {
 			t.Fatal(err)
 		}
 		created := f.provider.CreatedDrafts()
@@ -277,7 +277,7 @@ func TestUpdateServerDraftWithHTML(t *testing.T) {
 	})
 }
 
-func TestRecoverPendingDraftCreationReadsHTML(t *testing.T) {
+func TestRecoverPendingDraftSaveReadsHTML(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	formatted := richBody(t, formattedParagraphs)
@@ -291,12 +291,12 @@ func TestRecoverPendingDraftCreationReadsHTML(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			f := newDraftFixture(t)
-			pending := domainmail.NewPendingDraftCreation(f.account, domainmail.NewDraftOperationID(), domainshared.None[string](), draftTime)
-			f.cache.SeedPendingDraftCreation(pending)
+			pending := domainmail.NewPendingDraftSave(f.account, domainmail.NewDraftOperationID(), domainshared.None[string](), draftTime)
+			f.cache.SeedPendingDraftSave(pending)
 			f.provider.RecoverDraftFn = func(domainmail.DraftOperationID) (domainmail.VersionedServerDraft, error) {
 				return f.saved(t, f.withBody(f.content(t, "", "", ""), tc.found)), nil
 			}
-			recovery, err := f.workflow.RecoverPendingDraftCreation(ctx, pending.OperationID())
+			recovery, err := f.workflow.RecoverPendingDraftSave(ctx, pending.OperationID())
 			if !errors.Is(err, tc.err) {
 				t.Fatalf("error = %v, want %v", err, tc.err)
 			}
@@ -335,7 +335,7 @@ func TestPlainDraftEchoMustHoldTheSentText(t *testing.T) {
 			f.provider.CreateServerDraftFn = func(_ domainmail.DraftOperationID, sent domainmail.DraftContent) (domainmail.VersionedServerDraft, error) {
 				return applicationtest.ServerDraft(f.account, applicationtest.MessageID("created"), "v1", sent.WithBody(echo)), nil
 			}
-			_, err := f.workflow.SaveNewDraft(ctx, f.content(t, "", "Plan", "first line\nsecond line"), draftTime)
+			_, err := f.workflow.SaveNewDraft(ctx, f.content(t, "", "Plan", "first line\nsecond line"), nil, draftTime)
 			if !errors.Is(err, tc.want) || (tc.want == nil && err != nil) {
 				t.Fatalf("error = %v, want %v", err, tc.want)
 			}

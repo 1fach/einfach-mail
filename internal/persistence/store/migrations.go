@@ -9,7 +9,7 @@ import (
 const (
 	// MessageQueryVersion versions the mail delta query and projection.
 	MessageQueryVersion = 8
-	LatestSchemaVersion = 33
+	LatestSchemaVersion = 34
 )
 
 type schemaMigration struct {
@@ -1987,6 +1987,41 @@ UPDATE mail_messages SET body_type = NULL, body_content = NULL;
 
 ALTER TABLE mail_messages ADD COLUMN recipients_json TEXT
     CHECK ((recipients_json IS NULL) = (body_content IS NULL));
+`,
+	}, {
+		version: 34,
+		sql: `
+-- A draft save can be more than one write: the draft, then its files. The
+-- marker of a draft save now says where an unfinished save stands, so a draft
+-- that holds only part of a save is never taken for complete. The row still
+-- holds no body, address or file name. phase create_uncertain has no draft
+-- yet, and every other phase names the draft. Every existing row is a
+-- create_uncertain row without files and is copied unchanged.
+ALTER TABLE mail_pending_draft_creation RENAME TO mail_pending_draft_creation_v33;
+
+CREATE TABLE mail_pending_draft_save (
+    account_id TEXT PRIMARY KEY NOT NULL,
+    operation_id TEXT NOT NULL UNIQUE,
+    subject TEXT,
+    created_seconds INTEGER NOT NULL,
+    created_nanoseconds INTEGER NOT NULL
+        CHECK (created_nanoseconds BETWEEN 0 AND 999999999),
+    phase TEXT NOT NULL
+        CHECK (phase IN ('create_uncertain', 'step_uncertain', 'incomplete')),
+    draft_id TEXT CHECK (draft_id IS NULL OR draft_id <> ''),
+    has_files INTEGER NOT NULL CHECK (has_files IN (0, 1)),
+    CHECK ((phase = 'create_uncertain') = (draft_id IS NULL))
+);
+
+INSERT INTO mail_pending_draft_save (
+    account_id, operation_id, subject, created_seconds, created_nanoseconds,
+    phase, draft_id, has_files
+)
+SELECT account_id, operation_id, subject, created_seconds, created_nanoseconds,
+    'create_uncertain', NULL, 0
+FROM mail_pending_draft_creation_v33;
+
+DROP TABLE mail_pending_draft_creation_v33;
 `,
 	},
 }

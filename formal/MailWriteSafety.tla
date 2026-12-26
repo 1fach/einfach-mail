@@ -5,7 +5,7 @@
 \*   - internal/application/shared/reservations.go  (ReservationRegistry)
 \*   - internal/application/shared/recovery.go      (AccountRecovery.mailSyncReady)
 \*   - internal/application/mail/send.go            (reserveSend, stageSendMarker, finish*)
-\*   - internal/application/mail/drafts.go          (SaveNewDraft, RecoverPendingDraftCreation,
+\*   - internal/application/mail/drafts.go          (SaveNewDraft, RecoverPendingDraftSave,
 \*                                                   SendSavedDraft, prepareDraftWrite)
 \*   - internal/application/mail/empty_folder.go    (EmptyDeletedItems, settleEmptyFolder,
 \*                                                   EmptyFolder, stageEmptyFolder,
@@ -15,7 +15,7 @@
 \*                                                   DeleteFolder)
 \*   - internal/application/mail/sync.go            (SynchronizeAccount, synchronizeReserved)
 \*   - internal/persistence/mail/pending_send.go    (mail_pending_send)
-\*   - internal/persistence/mail/pending_draft.go   (mail_pending_draft_creation)
+\*   - internal/persistence/mail/pending_draft.go   (mail_pending_draft_save)
 \*   - internal/persistence/mail/sync.go            (updateSyncProgress clears the folder marker)
 \* plus the folder-marker helpers reserveFolderForWrite, ensureFoldersWritable,
 \* stageMessageWrite, clearFolderMarkerAfter (internal/application/mail/actions.go)
@@ -38,6 +38,10 @@ Outcomes == {"ok", "rejected", "unknown"}
 \* EmptyFolder also learns that nothing moved ("noop": EmptyFolderNothing or a
 \* report that changed nothing), which leaves the server as it was.
 EdOutcomes == Outcomes \cup {"noop"}
+\* A draft save that has files is more than one write. "stopped" means the draft
+\* exists and a later step did not complete: the save is partial.
+DraftOutcomes == EdOutcomes \cup {"stopped"}
+DraftMarkers == {"none", "create", "step", "incomplete"}
 \* "ok" and "unknown" may have changed the server; "rejected" did not.
 MayHaveChanged(o) == o \in {"ok", "unknown"}
 
@@ -62,13 +66,13 @@ VARIABLES
     \* Durable cache rows (survive restart).
     folderMarker,   \* [Folders -> BOOLEAN] mail_folder_write_sync_requirement
     pendingSend,    \* {"none","single","create","ready","sending"} mail_pending_send phase
-    pendingDraft,   \* BOOLEAN mail_pending_draft_creation
+    pendingDraft,   \* {"none","create","step","incomplete"} mail_pending_draft_save phase
 
     \* Ghost state: what the server may hold that the app has not reconciled.
     folderStale,    \* [Folders -> BOOLEAN] a folder write may have changed the server unseen
     hierarchyStale, \* BOOLEAN a folder create/rename/move may have changed the tree unseen
     sendInDoubt,    \* BOOLEAN a send-like request may have been delivered unseen
-    draftInDoubt,   \* BOOLEAN a draft creation may have happened unseen
+    draftInDoubt,   \* BOOLEAN a draft create or file save may have happened, or stopped, unseen
 
     restarts        \* 0..MaxRestarts
 
@@ -98,15 +102,15 @@ Phases == {
     "rs_reserved",
     \* SaveNewDraft
     "dc_reserved", "dc_checked", "dc_staged", "dc_dispatched",
-    \* RecoverPendingDraftCreation / DismissPendingDraftCreation
+    \* RecoverPendingDraftSave / DismissPendingDraftSave
     "rd_reserved"
 }
 
 TypeOK ==
     /\ pc \in [Procs -> Phases]
     /\ opFolder \in [Procs -> Folders \cup {None}]
-    /\ opKind \in [Procs -> {"none", "single", "saved", "draft"}]
-    /\ opOut \in [Procs -> EdOutcomes \cup {None}]
+    /\ opKind \in [Procs -> {"none", "single", "saved", "draft", "adopt"}]
+    /\ opOut \in [Procs -> DraftOutcomes \cup {None}]
     /\ afterFolderWrite \in [Procs -> BOOLEAN]
     /\ syncIdx \in [Procs -> 0..(Len(SyncOrder) + 1)]
     /\ resAccount \in Procs \cup {None}
@@ -114,7 +118,7 @@ TypeOK ==
     /\ mailSyncReady \in BOOLEAN
     /\ folderMarker \in [Folders -> BOOLEAN]
     /\ pendingSend \in {"none", "single", "create", "ready", "sending"}
-    /\ pendingDraft \in BOOLEAN
+    /\ pendingDraft \in DraftMarkers
     /\ folderStale \in [Folders -> BOOLEAN]
     /\ hierarchyStale \in BOOLEAN
     /\ sendInDoubt \in BOOLEAN
@@ -134,7 +138,7 @@ Init ==
     /\ mailSyncReady = FALSE
     /\ folderMarker = [f \in Folders |-> FALSE]
     /\ pendingSend = "none"
-    /\ pendingDraft = FALSE
+    /\ pendingDraft = "none"
     /\ folderStale = [f \in Folders |-> FALSE]
     /\ hierarchyStale = FALSE
     /\ sendInDoubt = FALSE
@@ -463,10 +467,10 @@ SendReserve(p, kind) ==
                    durableVars, ghostVars, restarts>>
 
 \* reserveSend -> LoadPendingSend refuses an unresolved marker; SendSavedDraft
-\* also runs ensureNoPendingDraftCreation.
+\* also runs ensureNoPendingDraftSave.
 SendLoadPending(p) ==
     /\ pc[p] = "sd_reserved"
-    /\ IF pendingSend /= "none" \/ (opKind[p] = "saved" /\ pendingDraft)
+    /\ IF pendingSend /= "none" \/ (opKind[p] = "saved" /\ pendingDraft /= "none")
        THEN ReleaseAndIdle(p)
        ELSE /\ Goto(p, "sd_checked")
             /\ UNCHANGED <<localVars, resAccount, resFolder>>
@@ -615,7 +619,13 @@ ResolveClear(p) ==
                    draftInDoubt, restarts>>
 
 -----------------------------------------------------------------------------
-\* SaveNewDraft and mail_pending_draft_creation (drafts.go, pending_draft.go).
+\* SaveNewDraft, UpdateServerDraft with files, and mail_pending_draft_save
+\* (drafts.go, pending_draft.go). The marker has three phases. "create" is a
+\* create whose draft is not known (create_uncertain). "step" names a draft with
+\* a write that may have reached the server (step_uncertain). "incomplete" names
+\* a draft whose save stopped, with every write confirmed or refused after a
+\* read (incomplete). Only a complete save, FinishDraftSave, a discard or the
+\* user's word releases it. SendSavedDraft refuses any marker.
 
 DraftReserve(p) ==
     /\ pc[p] = "idle"
@@ -623,20 +633,37 @@ DraftReserve(p) ==
     /\ Goto(p, "dc_reserved")
     /\ UNCHANGED <<localVars, resFolder, mailSyncReady, durableVars, ghostVars, restarts>>
 
-\* ensureNoPendingDraftCreation.
+\* ensureNoPendingDraftSave for a new save, and beginDraftEdit for an update:
+\* any marker refuses it, except that an update adopts the incomplete marker of
+\* its own draft.
 DraftCheckPending(p) ==
     /\ pc[p] = "dc_reserved"
-    /\ IF pendingDraft
+    /\ IF pendingDraft /= "none"
        THEN ReleaseAndIdle(p)
        ELSE /\ Goto(p, "dc_checked")
             /\ UNCHANGED <<localVars, resAccount, resFolder>>
     /\ UNCHANGED <<mailSyncReady, durableVars, ghostVars, restarts>>
 
-\* stageDraftCreationMarker -> StagePendingDraftCreation (INSERT OR IGNORE).
+\* beginDraftEdit adopts an incomplete marker: AdvancePendingDraftSave moves it to
+\* step before the update is dispatched.
+DraftAdopt(p) ==
+    /\ pc[p] = "dc_reserved"
+    /\ pendingDraft = "incomplete"
+    /\ \/ /\ pendingDraft' = "step"
+          /\ opKind' = [opKind EXCEPT ![p] = "adopt"]
+          /\ Goto(p, "dc_staged")
+          /\ UNCHANGED <<opFolder, opOut, afterFolderWrite, syncIdx, resAccount, resFolder>>
+       \/ /\ ReleaseAndIdle(p)   \* the advance failed: refused before dispatch
+          /\ UNCHANGED <<pendingDraft, opKind>>
+    /\ UNCHANGED <<mailSyncReady, folderMarker, pendingSend, ghostVars, restarts>>
+
+\* stageDraftSaveMarker -> StagePendingDraftSave (INSERT OR IGNORE). A create has
+\* no draft yet. An update that changes files names its draft, so its marker is
+\* already a step.
 DraftStage(p) ==
     /\ pc[p] = "dc_checked"
-    /\ IF ~pendingDraft
-       THEN \/ /\ pendingDraft' = TRUE
+    /\ IF pendingDraft = "none"
+       THEN \/ /\ pendingDraft' \in {"create", "step"}
                /\ Goto(p, "dc_staged")
                /\ UNCHANGED <<localVars, resAccount, resFolder>>
             \/ /\ ReleaseAndIdle(p)
@@ -645,48 +672,63 @@ DraftStage(p) ==
             /\ UNCHANGED pendingDraft
     /\ UNCHANGED <<mailSyncReady, folderMarker, pendingSend, ghostVars, restarts>>
 
-\* CreateServerDraft, tagged with the marker's operation ID. Never retried.
+\* CreateServerDraft or UpdateServerDraft, with the files as later writes of the
+\* same call. Never retried, and no step is repeated.
 DraftDispatch(p) ==
     /\ pc[p] = "dc_staged"
-    /\ \E o \in Outcomes :
+    /\ \E o \in DraftOutcomes :
           /\ opOut' = [opOut EXCEPT ![p] = o]
-          /\ draftInDoubt' = (draftInDoubt \/ MayHaveChanged(o))
+          /\ draftInDoubt' = (draftInDoubt \/ MayHaveChanged(o) \/ o = "stopped")
     /\ Goto(p, "dc_dispatched")
     /\ UNCHANGED <<opFolder, opKind, afterFolderWrite, syncIdx, resAccount, resFolder,
                    mailSyncReady, durableVars, folderStale, hierarchyStale, sendInDoubt, restarts>>
 
-\* Confirmed or rejected clears the marker (clearDraftCreationMarker may fail);
-\* an uncertain outcome keeps it.
+\* A confirmed save reads the draft and clears the marker (clearDraftSaveMarker may
+\* fail). A refusal of the first write clears a staged marker, and returns an
+\* adopted one to incomplete. An uncertain first write keeps the marker. A save
+\* that stopped after a write advances the marker to step or incomplete
+\* (draftSaveStopped), and the draft stays in doubt.
 DraftFinish(p) ==
     /\ pc[p] = "dc_dispatched"
     /\ CASE opOut[p] = "ok" ->
-              /\ \/ pendingDraft' = FALSE
+              /\ \/ pendingDraft' = "none"
                  \/ UNCHANGED pendingDraft
               /\ draftInDoubt' = FALSE
          [] opOut[p] = "rejected" ->
-              /\ \/ pendingDraft' = FALSE
-                 \/ UNCHANGED pendingDraft
+              /\ IF opKind[p] = "adopt"
+                    THEN pendingDraft' = "incomplete"
+                    ELSE \/ pendingDraft' = "none"
+                         \/ UNCHANGED pendingDraft
+              /\ UNCHANGED draftInDoubt
+         [] opOut[p] = "stopped" ->
+              /\ pendingDraft' \in {"step", "incomplete"}
               /\ UNCHANGED draftInDoubt
          [] OTHER -> UNCHANGED <<pendingDraft, draftInDoubt>>
+    /\ opKind' = [opKind EXCEPT ![p] = "none"]
     /\ ReleaseAndIdle(p)
     /\ UNCHANGED <<mailSyncReady, folderMarker, pendingSend, folderStale, hierarchyStale,
                    sendInDoubt, restarts>>
 
-\* RecoverPendingDraftCreation (tag lookup, no write) or DismissPendingDraftCreation
-\* (the user checked Drafts by hand): ReserveAccount, then matchingDraftCreation.
+\* RecoverPendingDraftSave, FinishDraftSave or DismissPendingDraftSave:
+\* ReserveAccount, then matchingDraftSave.
 RecoverDraftReserve(p) ==
     /\ pc[p] = "idle"
-    /\ pendingDraft
+    /\ pendingDraft /= "none"
     /\ ReserveAccount(p)
     /\ Goto(p, "rd_reserved")
     /\ UNCHANGED <<localVars, resFolder, mailSyncReady, durableVars, ghostVars, restarts>>
 
-\* A conclusive lookup (one tagged draft, or a complete lookup with none) or a
-\* dismissal clears the marker; a failed lookup keeps it.
+\* A conclusive tag lookup with no match, a draft that is gone, FinishDraftSave
+\* over a draft equal to the server's, or the user's dismissal clears the marker.
+\* A read of a draft that exists moves a create or a step to incomplete and
+\* writes nothing. A failed read keeps the marker.
 RecoverDraftResolve(p) ==
     /\ pc[p] = "rd_reserved"
-    /\ \/ /\ pendingDraft' = FALSE
+    /\ \/ /\ pendingDraft' = "none"
           /\ draftInDoubt' = FALSE
+       \/ /\ pendingDraft \in {"create", "step"}
+          /\ pendingDraft' = "incomplete"
+          /\ UNCHANGED draftInDoubt
        \/ UNCHANGED <<pendingDraft, draftInDoubt>>
     /\ ReleaseAndIdle(p)
     /\ UNCHANGED <<mailSyncReady, folderMarker, pendingSend, folderStale, hierarchyStale,
@@ -751,6 +793,7 @@ Next ==
         \/ ResolveClear(p)
         \/ DraftReserve(p)
         \/ DraftCheckPending(p)
+        \/ DraftAdopt(p)
         \/ DraftStage(p)
         \/ DraftDispatch(p)
         \/ DraftFinish(p)
@@ -821,9 +864,18 @@ UncertainSendKeepsMarker == sendInDoubt => pendingSend /= "none"
 
 \* A draft creation is never dispatched while an earlier creation may exist unseen.
 NoDuplicateDraftCreation ==
-    \A p \in Procs : pc[p] = "dc_staged" => ~draftInDoubt
+    \A p \in Procs : pc[p] = "dc_staged" /\ opKind[p] /= "adopt" => ~draftInDoubt
 
-\* An uncertain draft creation always keeps its durable marker.
-UncertainDraftKeepsMarker == draftInDoubt => pendingDraft
+\* A draft write is never dispatched without its durable marker.
+DraftWriteHasMarker ==
+    \A p \in Procs : pc[p] \in {"dc_staged", "dc_dispatched"} => pendingDraft /= "none"
+
+\* An uncertain or partial draft save always keeps its durable marker.
+UncertainDraftKeepsMarker == draftInDoubt => pendingDraft /= "none"
+
+\* A draft whose save may be partial is never sent, because the send refuses any
+\* marker. This holds after a restart too: the marker is durable.
+PartialDraftIsNeverSent ==
+    \A p \in Procs : opKind[p] = "saved" /\ pc[p] \in {"sd_staged", "sd_dispatched"} => ~draftInDoubt
 
 ====

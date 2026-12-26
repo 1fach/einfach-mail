@@ -520,8 +520,8 @@ func TestClosingTheComposerWindowIsVetoedWhileDraftBusy(t *testing.T) {
 		<-gate
 		return domainmail.VersionedServerDraft{}, appmail.ErrDraftCreationNotFound
 	}
-	pending := domainmail.NewPendingDraftCreation(h.accountID, domainmail.NewDraftOperationID(), domainshared.Some("Plan"), h.now)
-	h.cache.SeedPendingDraftCreation(pending)
+	pending := domainmail.NewPendingDraftSave(h.accountID, domainmail.NewDraftOperationID(), domainshared.Some("Plan"), h.now)
+	h.cache.SeedPendingDraftSave(pending)
 	h.view.commit(func() { h.view.pendingDraft = &pending })
 	openInline(t, h)
 	click(t, h.tt, "Pop out")

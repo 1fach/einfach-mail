@@ -795,7 +795,7 @@ Every edit, discard and send of an existing server draft names the `DraftVersion
 Saving a draft from the composer must never strip anything the user cannot see in it. `LoadServerDraft` returns `ErrDraftNotEditable` when:
 
 - `isDraft` is not known to be true,
-- `hasAttachments` is not known to be false,
+- the draft holds a file the composer cannot show, keep and remove ([Draft attachments](#draft-attachments)), or the server does not say what files it holds,
 - the body type is neither text nor HTML, or an EWS body is truncated,
 - the body is HTML that the editor cannot show in full ([Formatted drafts](#formatted-drafts)), or that the account cannot save because it lacks `MailActionSendHTML`, or
 - any To, Cc or Bcc address does not parse strictly, including an unresolved EWS `EX` address.
@@ -806,21 +806,57 @@ The reader still shows such a draft. Only "Edit draft" is withheld, and the noti
 
 All draft writes are sent once and never retried. A transport that cannot be sure whether a write reached the server returns an unknown-outcome error, and the workflow keeps its marker.
 
-**Create.** `SaveNewDraft` generates an operation ID and commits a body-free `mail_pending_draft_creation` marker (account, operation ID, optional subject, time) before it sends one `CreateServerDraft`, which tags the draft with the ID. The workflow holds an account reservation and refuses a second create while a marker exists (`ErrDraftCreationAlreadyPending`).
+**Create.** `SaveNewDraft` generates an operation ID and commits a body-free `mail_pending_draft_save` marker (account, operation ID, optional subject, time, phase, draft ID and a files flag) before it sends one `CreateServerDraft`, which tags the draft with the ID. The workflow holds an account reservation and refuses a second create while a marker exists (`ErrDraftSaveAlreadyPending`).
 
 - Confirmed (the server echoes a draft with `isDraft` true and a change key; a tag that is echoed must match, and a mismatched one is an unknown outcome, while a missing one is accepted): the marker clears and the composer binds to the server draft.
 - Definitely rejected (a 4xx, authentication, permission, sender refusal): the marker clears, and nothing was created.
 - Uncertain (timeout, lost connection, `5xx`, an unexpected reply): the marker stays and the composer shows the recovery banner.
 
-`RecoverPendingDraftCreation` is a read. It lists Drafts for exactly that operation ID, at most two results. Exactly one match clears the marker and binds the composer to that draft, so the next save updates it in place and no duplicate appears. A complete result with no match clears the marker and lets the user save again. More than one match, or any error, keeps the marker and returns `ErrDraftSaveOutcomeUnknown`. A Graph operation ID is validated as a UUID before it enters the `$filter`, so the filter cannot be injected. `DismissPendingDraftCreation` is the manual escape hatch: it drops the marker when the user decides to check Drafts by hand. It sends nothing.
+`RecoverPendingDraftSave` is a read. It lists Drafts for exactly that operation ID, at most two results. Exactly one match clears the marker and binds the composer to that draft, so the next save updates it in place and no duplicate appears. A complete result with no match clears the marker and lets the user save again. More than one match, or any error, keeps the marker and returns `ErrDraftSaveOutcomeUnknown`. A Graph operation ID is validated as a UUID before it enters the `$filter`, so the filter cannot be injected. `DismissPendingDraftSave` is the manual escape hatch: it drops the marker when the user decides to check Drafts by hand. It sends nothing.
 
 **Update and discard.** The workflow commits `RequireFolderWriteSync` on the cached Drafts folder before dispatch, as every other message write does. A confirmed write and a definite rejection clear it. A confirmed discard removes the cached row and the marker in one transaction (`RemoveCachedMessage`), and clears the marker only when the row was not cached. An uncertain write keeps the marker, and the folder stays blocked until the next complete sync reconciles it.
 
 **Send.** If the composer holds unsaved edits, `UpdateServerDraft` runs first and the send stops on any failure or conflict. Then `SendSavedDraft` stages `mail_pending_send` with `target_kind = 'saved_draft'`, `phase = 'send_may_have_dispatched'` and `draft_id` before the single send request. A definite rejection (`ErrDraftChanged`, a 4xx, a permission or sender refusal) clears the marker. An uncertain outcome keeps it, and it blocks later sends until the user has checked Sent Items. An accepted send clears it and removes the cached draft row on a best-effort basis only when Drafts has no unresolved `FolderWriteSyncRequired` marker, so post-send cleanup never clears an unrelated Drafts write-sync marker.
 
+### Draft attachments
+
+**Decision (issue #746).** A saved draft keeps its files. The composer saves rich text and files together, reopens a draft with its files shown as removable chips, adds and removes files, and sends a complete saved draft. **Live Microsoft 365 and Exchange Server behavior is unverified.** Every claim below rests on Microsoft documentation, read-only reference inspection and synthetic fixtures.
+
+**Inventory.** `VersionedServerDraft` carries the files the server holds (`Attachments()`), set with `WithAttachments`. `CheckDraftAttachments` accepts only regular files that are not inline, have a known length from 1 byte to 25 MiB, have distinct IDs, number at most 20 and total at most 25 MiB. A draft that holds anything else, an inline file, an attached item or message, a link, a contact photo, a file of unknown length, or a listing the server did not give in full, is `ErrDraftNotEditable` before an editable composer exists, so a save can never lose it. A `DraftUpdate` names the changes explicitly: `NewDraftFilesUpdate(source, content, additions, removals)` takes `OutgoingAttachment` additions and the `AttachmentID` removals, which must name files the source holds (`ErrDraftAttachmentUnknown`). The files that remain plus the additions must fit the outgoing limits together (`ValidateDraftFiles`). An update with equal content and no file change is `ErrDraftUnchanged`. `ConfirmsFiles` checks a read-back by name and length as multisets, because a server may issue new IDs.
+
+**Protocol steps.** The fewest writes the protocol allows, each sent once:
+
+| | Graph v1.0 | EWS (`>= Exchange2007_SP1`) |
+| --- | --- | --- |
+| Create with files | `POST /me/messages`, then one `POST /me/messages/{id}/attachments` per file under 3,000,000 bytes, or an upload session for a larger one, then one `GET` | one `CreateItem SaveOnly` whose MIME is `multipart/mixed` with the files, then one `GetItem` |
+| Update fields only | `PATCH` as before, and the draft keeps the files of its source | `UpdateItem` as before |
+| Remove files | one `DELETE /me/messages/{id}/attachments/{aid}` per file | one `DeleteAttachment` for all |
+| Add files | the same POST or upload session per file | one `CreateAttachment` for all, under the change key the last write returned (`RootItemChangeKey`) |
+| Read files | `GET` with `$expand=attachments($select=id,name,contentType,size,isInline)`, never the bytes | `GetItem` with `item:Attachments` |
+
+Graph reads fail closed: a missing `hasAttachments`, an `attachments` list that is absent, one that has a next page, or an empty list under `hasAttachments: true` is not editable. An EWS read fails closed the same way for a missing flag or an empty list under a true flag.
+
+**Typed save state.** The marker of `mail_pending_draft_save` is a phase:
+
+| Phase | Meaning |
+| --- | --- |
+| `create_uncertain` | A create may have reached the server and no draft ID is known. The marker is the one of the previous section, with a files flag. |
+| `step_uncertain` | The draft is known and a write of this save may have reached the server. Nothing writes to the draft again. |
+| `incomplete` | The draft is known, every write of the save is confirmed or refused, and a read showed what the draft holds. The save is not complete. |
+
+A save is complete when its last read shows the content and the files it asked for, and only then is the marker cleared. A save that changes files stages the marker before its first write (`beginDraftEdit`), naming the draft. A provider that fails after a write returns `*PartialDraftSaveError{DraftID, Uncertain, Cause}`, which also matches `ErrDraftSaveOutcomeUnknown` when uncertain, and the workflow advances the marker (`draftSaveStopped`). The first write failing is a plain error and `endDraftEdit` clears a marker staged for it. Providers never repeat a step. `RecoverPendingDraftSave` of a marker that names its draft reads the draft by ID and moves the marker to `incomplete` (a draft that is gone clears it). The next save of that draft adopts an `incomplete` marker and continues from what the draft holds. `FinishDraftSave` accepts the server's draft as it is: it reads the draft, requires the same version, content and files as the composer holds, and only then clears the marker. A discard clears the marker of the discarded draft. While any marker exists `SendSavedDraft` refuses (`ensureNoPendingDraftSave`), so a partial draft is never sent, including after a restart, because the marker is durable. A save that changed the server also leaves the Drafts folder marked for the next sync, as any uncertain write does.
+
+**Router.** A create with files and an update that adds or removes files need `MailActionSendAttachments` and valid outgoing files before they reach a provider. The workflow checks the same before it stages anything.
+
+**UI.** The composer shows the server's files and the picked files as chips and checks the combined limits with the same messages as a new message. Removing a server file is an explicit removal that the next save sends. A save reads the picked files off the UI thread, and a failed read writes nothing. After a save that stopped, the composer reads the draft by ID, rebinds to it, drops the picked files that landed (`LandedAdditions`), keeps the rest and any removal that is still due, and says "The draft is saved without all your changes. Sync mail, then save again to finish." A banner that survives a restart reads "A draft may be missing files or changes. Check the draft before sending it." with "Check draft" and "Keep as is". Send saves first, or accepts a draft that equals the server's, and it never sends a draft with a marker. Unsaved input counts picked files and removals.
+
+**Migration 34.** `store.LatestSchemaVersion` becomes 34. Migration 34 replaces `mail_pending_draft_creation` with `mail_pending_draft_save`. It creates the new table with `phase` (`create_uncertain`, `step_uncertain` or `incomplete`), a nullable `draft_id` that is null exactly for `create_uncertain`, and `has_files`, copies each old row as `create_uncertain` with no draft and no files, and drops the old table. Older data keeps its meaning. The cache-removal gate is unchanged.
+
+**Not verified live.** Graph: `$expand=attachments` on a draft read, `DELETE` of an attachment of a draft without `If-Match`, an upload session on a saved draft, and the change key after attachment writes. EWS: `CreateAttachment` and `DeleteAttachment` batch semantics, `RootItemChangeKey` after each, attachment ID stability across a write, and the SOAP size of a 25 MiB total, which is about 44 MB with the MIME base64 inside the SOAP base64. The request has no size cap in this client, and a server limit would refuse the create before it writes.
+
 ### Cache
 
-Migration 31 adds the nullable `mail_messages.is_draft INTEGER CHECK (is_draft IS NULL OR is_draft IN (0, 1))`, where `NULL` is unknown. It sets `store.MessageQueryVersion` to 8 and `store.LatestSchemaVersion` to 31, and restarts every folder as the replacement scan that migrations 21, 22, 25 and 26 start, so cached Drafts fill in `is_draft` without user action and nothing is pruned until a complete round commits. It creates `mail_pending_draft_creation` (one row per account, a unique operation ID, an optional subject and the creation time). It rebuilds `mail_pending_send` to admit `target_kind = 'saved_draft'`, which needs recipients, a draft ID and the send phase, and copies every row. It deletes no message and no marker. A cache cannot be downgraded. The lifecycle files `store/lifecycle.go`, `store.go`, `flock.go`, `paths.go` and `crypto/key.go` are unchanged, so the cache lifecycle model check reports no drift.
+Migration 31 adds the nullable `mail_messages.is_draft INTEGER CHECK (is_draft IS NULL OR is_draft IN (0, 1))`, where `NULL` is unknown. It sets `store.MessageQueryVersion` to 8 and `store.LatestSchemaVersion` to 31, and restarts every folder as the replacement scan that migrations 21, 22, 25 and 26 start, so cached Drafts fill in `is_draft` without user action and nothing is pruned until a complete round commits. It creates `mail_pending_draft_creation` (one row per account, a unique operation ID, an optional subject and the creation time), which migration 34 replaces ([Draft attachments](#draft-attachments)). It rebuilds `mail_pending_send` to admit `target_kind = 'saved_draft'`, which needs recipients, a draft ID and the send phase, and copies every row. It deletes no message and no marker. A cache cannot be downgraded. The lifecycle files `store/lifecycle.go`, `store.go`, `flock.go`, `paths.go` and `crypto/key.go` are unchanged, so the cache lifecycle model check reports no drift.
 
 ### UI
 
@@ -828,11 +864,11 @@ The list row and the reader header show a "Draft" badge when `IsDraft()` is true
 
 **Known limitations.**
 
-- The cache-removal gate in `store.go`, which is frozen by the cache lifecycle model, checks `mail_pending_send` and the calendar creation marker only. A pending `mail_pending_draft_creation` marker therefore does not block sign-out or cache removal; removing the cache drops the marker, and the user can find a possible draft in Drafts.
+- The cache-removal gate in `store.go`, which is frozen by the cache lifecycle model, checks `mail_pending_send` and the calendar creation marker only. A pending `mail_pending_draft_save` marker therefore does not block sign-out or cache removal; removing the cache drops the marker, and the user can find a possible draft in Drafts.
 - Recipient display names are not kept when a draft is edited; the address is.
 - Graph's send has no `If-Match`, so the preflight narrows the window between read and send but cannot close it.
 
-Rejected: a local-only draft row with a placeholder ID that is remapped after the server answers (the remap window is the duplicate and loss risk the issue names), retrying an uncertain create (the one way to make a duplicate), `/beta/` draft endpoints, creating a draft through `createReply` or `createForward` (out of scope), and saving a draft whose server copy holds attachments or HTML the editor cannot show (the save would strip them).
+Rejected: a local-only draft row with a placeholder ID that is remapped after the server answers (the remap window is the duplicate and loss risk the issue names), retrying an uncertain create (the one way to make a duplicate), `/beta/` draft endpoints, creating a draft through `createReply` or `createForward` (out of scope), and saving a draft whose server copy holds attachments or HTML the editor cannot show (the save would strip them). Draft attachments follow the same rule: an inline file, an attached message or a listing the server did not give in full is not editable.
 
 **Verification.** Synthetic fixtures cover each request and each response class. Domain tests cover the version, content, update and marker types and their redaction. Persistence tests cover migration 31 from schema 30, its constraints and the rescan. Application tests cover the gates, marker order, every outcome class, recovery with one, none and several matches, and no retry. Provider tests pin the Graph URLs, headers and bodies, the OData filter validation, the EWS SOAP shapes, and every fail-closed rule. Headless `ui.NewTester` tests cover create, edit, conflict and reload, discard confirmation, recovery without a duplicate, a refused HTML or attachment draft, and a saved-draft send. **Live Microsoft 365 tenant and Exchange Server behavior is unverified.** In particular the following are unconfirmed: that a Graph `POST /me/messages` lands in Drafts, that `If-Match` on `PATCH` and `DELETE` returns `412` for a stale tag, that `$filter` on the extended property is accepted, that `changeKey` is stable across a read and the next write, and that EWS accepts the named tag in `FindItem` and `0x0E07` = 9 on `CreateItem`.
 
@@ -910,7 +946,7 @@ Every domain, application, wire, and transport type holding attachment names, ID
 
 ### Scope boundaries & unverified disclaimer
 
-- Attachments on replies, reply-all, forwards, and saved drafts are out of scope for `#496`. Saving a draft is disabled while files are attached in the new-message composer, preserving `#495`'s fail-closed `hasAttachments` server-draft edit guard.
+- Attachments on replies, reply-all and forwards are out of scope for `#496`. Saved drafts keep their files ([Draft attachments](#draft-attachments)).
 - **Not verified live:** Live Microsoft 365 (Graph) and real or sanitized Exchange Server (EWS) attachment listing, download, upload session, and multipart MIME send behavior has **not** been verified against live services and must not be claimed as live-verified.
 
 ## Rich Text (HTML) Compose
@@ -979,7 +1015,7 @@ Every domain, application, wire, and transport type holding attachment names, ID
 
 **Write safety.** Unchanged. The create still commits the body-free marker before its one request, the update still holds the version check, nothing is retried, and no write step is added. The HTML check and the `MailActionSendHTML` gate run before the reservation and the marker, so a refusal leaves no trace. An echo whose body differs, or that no longer parses, is an unknown outcome and keeps the marker. The router also requires `MailActionSendHTML` for an HTML draft create or update.
 
-**UI.** A bound draft opens in the one editor with its formatting. The format of a save follows the content: a draft nobody edited since it opened is saved as the server has it, so opening a draft never counts as a change. An edited draft is saved as HTML if it still has formatting and as plain text if it has none. The check for unsaved input (`HasUnsavedComposer`) follows the same rule. The footer note about attachments reads "Remove attachments to save a draft."
+**UI.** A bound draft opens in the one editor with its formatting. The format of a save follows the content: a draft nobody edited since it opened is saved as the server has it, so opening a draft never counts as a change. An edited draft is saved as HTML if it still has formatting and as plain text if it has none. The check for unsaved input (`HasUnsavedComposer`) follows the same rule. Files of a draft are shown and saved with it ([Draft attachments](#draft-attachments)).
 
 **Known limits.** The language of a block of code is not kept. A typed non-breaking space becomes a space. A numbered list split by a quotation restarts its numbers in HTML. If Exchange or Graph rewrites our HTML in a shape not listed above (for example `<p>&nbsp;</p>`, a `target` on links, or a `Generator` meta), the draft becomes not editable or the save outcome unknown, which fails safe. Whether Exchange adds markup to HTML we write is still open.
 

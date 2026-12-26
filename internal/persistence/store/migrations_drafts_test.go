@@ -2,6 +2,7 @@ package store_test
 
 import (
 	"context"
+	"database/sql"
 	"testing"
 
 	"einfach-mail/internal/persistence/store"
@@ -145,7 +146,7 @@ func TestMigrations_SavedDraftPendingSendConstraints(t *testing.T) {
 	}
 }
 
-func TestMigrations_PendingDraftCreationConstraints(t *testing.T) {
+func TestMigrations_PendingDraftSaveConstraints(t *testing.T) {
 	t.Parallel()
 
 	ctx := context.Background()
@@ -153,26 +154,86 @@ func TestMigrations_PendingDraftCreationConstraints(t *testing.T) {
 	if err := store.ApplySchema(ctx, db); err != nil {
 		t.Fatalf("ApplySchema failed: %v", err)
 	}
-	insert := func(account, operation string, nanos int64) error {
+	insert := func(account, operation string, nanos int64, phase string, draft any, files int) error {
 		_, err := db.ExecContext(ctx, `
-			INSERT INTO mail_pending_draft_creation (account_id, operation_id, subject, created_seconds, created_nanoseconds)
-			VALUES (?1, ?2, NULL, 1, ?3)`, account, operation, nanos)
+			INSERT INTO mail_pending_draft_save (account_id, operation_id, subject, created_seconds, created_nanoseconds, phase, draft_id, has_files)
+			VALUES (?1, ?2, NULL, 1, ?3, ?4, ?5, ?6)`, account, operation, nanos, phase, draft, files)
 		return err
 	}
-	if err := insert("a", "op-1", 999_999_999); err != nil {
+	if err := insert("a", "op-1", 999_999_999, "create_uncertain", nil, 0); err != nil {
 		t.Fatalf("a valid marker was refused: %v", err)
 	}
-	if err := insert("a", "op-2", 0); err == nil {
-		t.Error("an account held two draft creation markers")
+	if err := insert("a2", "op-a2", 0, "step_uncertain", "d1", 1); err != nil {
+		t.Fatalf("a marker that names its draft was refused: %v", err)
 	}
-	if err := insert("b", "op-1", 0); err == nil {
+	if err := insert("a3", "op-a3", 0, "incomplete", "d1", 1); err != nil {
+		t.Fatalf("an incomplete marker was refused: %v", err)
+	}
+	if err := insert("a", "op-2", 0, "create_uncertain", nil, 0); err == nil {
+		t.Error("an account held two draft save markers")
+	}
+	if err := insert("b", "op-1", 0, "create_uncertain", nil, 0); err == nil {
 		t.Error("two markers shared an operation ID")
 	}
-	if err := insert("c", "op-3", 1_000_000_000); err == nil {
+	if err := insert("c", "op-3", 1_000_000_000, "create_uncertain", nil, 0); err == nil {
 		t.Error("nanoseconds past 999999999 were accepted")
 	}
-	if err := insert("d", "op-4", -1); err == nil {
+	if err := insert("d", "op-4", -1, "create_uncertain", nil, 0); err == nil {
 		t.Error("negative nanoseconds were accepted")
+	}
+	for name, args := range map[string]struct {
+		phase string
+		draft any
+		files int
+	}{
+		"an unknown phase":            {"done", nil, 0},
+		"a create with a draft":       {"create_uncertain", "d1", 0},
+		"a step with no draft":        {"step_uncertain", nil, 0},
+		"an incomplete with no draft": {"incomplete", nil, 1},
+		"an empty draft ID":           {"incomplete", "", 1},
+		"a files flag past one":       {"incomplete", "d1", 2},
+		"a negative files flag":       {"incomplete", "d1", -1},
+	} {
+		if err := insert("e-"+name, "op-"+name, 0, args.phase, args.draft, args.files); err == nil {
+			t.Errorf("%s was accepted", name)
+		}
+	}
+}
+
+func TestMigrations_PendingDraftSaveKeepsAnOldCreationMarker(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	db := openInMemorySQLite(t)
+	if err := store.MigrateToVersion(ctx, db, 33); err != nil {
+		t.Fatalf("MigrateToVersion(33): %v", err)
+	}
+	if _, err := db.ExecContext(ctx, `
+		INSERT INTO mail_pending_draft_creation (account_id, operation_id, subject, created_seconds, created_nanoseconds)
+		VALUES ('account', 'op-old', 'Synthetic', 11, 2)`); err != nil {
+		t.Fatalf("seed schema 33 marker: %v", err)
+	}
+	if err := store.ApplySchema(ctx, db); err != nil {
+		t.Fatalf("ApplySchema: %v", err)
+	}
+	var operation, phase string
+	var subject sql.NullString
+	var draft sql.NullString
+	var files, seconds, nanos int64
+	if err := db.QueryRowContext(ctx, `
+		SELECT operation_id, subject, created_seconds, created_nanoseconds, phase, draft_id, has_files
+		FROM mail_pending_draft_save WHERE account_id = 'account'`).Scan(&operation, &subject, &seconds, &nanos, &phase, &draft, &files); err != nil {
+		t.Fatalf("read migrated marker: %v", err)
+	}
+	if operation != "op-old" || subject.String != "Synthetic" || seconds != 11 || nanos != 2 ||
+		phase != "create_uncertain" || draft.Valid || files != 0 {
+		t.Fatalf("migrated marker = (%q, %q, %d, %d, %q, %v, %d), want the old create as create_uncertain with no draft",
+			operation, subject.String, seconds, nanos, phase, draft, files)
+	}
+	for _, table := range []string{"mail_pending_draft_creation", "mail_pending_draft_creation_v33"} {
+		if got := countRows(t, db, `SELECT COUNT(*) FROM sqlite_master WHERE name = '`+table+`'`); got != 0 {
+			t.Errorf("table %s survived the migration", table)
+		}
 	}
 }
 

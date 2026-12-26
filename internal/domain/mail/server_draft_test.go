@@ -222,11 +222,11 @@ func TestNewDraftUpdateRejectsNoOp(t *testing.T) {
 	}
 }
 
-func TestPendingDraftCreationKeepsNoBody(t *testing.T) {
+func TestPendingDraftSaveKeepsNoBody(t *testing.T) {
 	t.Parallel()
 	local := time.Date(2026, 5, 1, 12, 0, 0, 5, time.FixedZone("x", 3600))
 	operation := mail.NewDraftOperationID()
-	pending := mail.NewPendingDraftCreation(accountID(t, "acct"), operation, shared.Some("Synthetic subject"), local)
+	pending := mail.NewPendingDraftSave(accountID(t, "acct"), operation, shared.Some("Synthetic subject"), local)
 	if pending.CreatedAt().Location() != time.UTC || !pending.CreatedAt().Equal(local) {
 		t.Errorf("CreatedAt = %v, want the same instant in UTC", pending.CreatedAt())
 	}
@@ -264,7 +264,7 @@ func TestServerDraftValuesHidePrivateText(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pending := mail.NewPendingDraftCreation(accountID(t, "private-account"), mail.NewDraftOperationID(), shared.Some("Private subject text"), time.Now())
+	pending := mail.NewPendingDraftSave(accountID(t, "private-account"), mail.NewDraftOperationID(), shared.Some("Private subject text"), time.Now())
 	markers := []string{"private-", "Private", "Another"}
 	for name, value := range map[string]any{"version": version, "content": content, "draft": draft, "update": update, "pending": pending} {
 		t.Run(name, func(t *testing.T) {

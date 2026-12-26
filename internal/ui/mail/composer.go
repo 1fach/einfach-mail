@@ -65,6 +65,7 @@ const (
 	composerDraftFailed
 	composerDraftConflict
 	composerDraftOutcomeUnknown
+	composerDraftIncomplete
 	composerDraftDiscarding
 	composerDraftDiscarded
 )
@@ -131,7 +132,12 @@ type composerState struct {
 	// unknown. Check Drafts binds the draft it finds only to this message.
 	createAttempt domainshared.Option[domainmail.DraftOperationID]
 
+	// attachments are the files picked from the disk, read when the message is
+	// sent or saved. removed are the files of the bound draft the user took off,
+	// and fileAttempt is what a save that stopped early had in flight.
 	attachments   []SelectedLocalFile
+	removed       []domainmail.AttachmentID
+	fileAttempt   *draftFileAttempt
 	attachPicking bool
 	attachErr     string
 
@@ -834,14 +840,6 @@ func (v *View) composerStatusDetails(cs *composerState) (msg string, tone theme.
 	default:
 		return "", theme.ToneInfo, false, ""
 	}
-}
-
-// draftAttachmentsNote says why a message with attachments cannot be saved as
-// a draft.
-const draftAttachmentsNote = "Remove attachments to save a draft."
-
-func (v *View) draftNoteVisible(cs *composerState) bool {
-	return v.draftWritesSupported() && cs.mode == composerNewMessage && len(cs.attachments) > 0
 }
 
 func (v *View) buildComposerActions(cs *composerState) {

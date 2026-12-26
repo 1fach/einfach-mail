@@ -822,15 +822,24 @@ func (r *AccountProviderRouter) CreateServerDraft(
 	accountID domainshared.AccountID,
 	operationID domainmail.DraftOperationID,
 	content domainmail.DraftContent,
+	additions []domainmail.OutgoingAttachment,
 ) (domainmail.VersionedServerDraft, error) {
 	backend, err := r.requireSendActions(ctx, accountID, domainaccount.MailActionSaveDraft, content.From())
 	if err != nil {
 		return domainmail.VersionedServerDraft{}, err
 	}
+	if len(additions) > 0 {
+		if _, err := r.requireMailAction(ctx, accountID, domainaccount.MailActionSendAttachments); err != nil {
+			return domainmail.VersionedServerDraft{}, err
+		}
+		if err := domainmail.ValidateOutgoingAttachments(additions); err != nil {
+			return domainmail.VersionedServerDraft{}, err
+		}
+	}
 	if err := r.requireOutgoingBody(ctx, accountID, content.Body()); err != nil {
 		return domainmail.VersionedServerDraft{}, err
 	}
-	return backend.CreateServerDraft(ctx, accountID, operationID, content)
+	return backend.CreateServerDraft(ctx, accountID, operationID, content, additions)
 }
 
 func (r *AccountProviderRouter) RecoverServerDraftCreation(
@@ -856,6 +865,11 @@ func (r *AccountProviderRouter) UpdateServerDraft(
 	backend, err := r.requireSendActions(ctx, accountID, domainaccount.MailActionSaveDraft, update.Updated().From())
 	if err != nil {
 		return domainmail.VersionedServerDraft{}, err
+	}
+	if update.ChangesFiles() {
+		if _, err := r.requireMailAction(ctx, accountID, domainaccount.MailActionSendAttachments); err != nil {
+			return domainmail.VersionedServerDraft{}, err
+		}
 	}
 	if err := r.requireOutgoingBody(ctx, accountID, update.Updated().Body()); err != nil {
 		return domainmail.VersionedServerDraft{}, err

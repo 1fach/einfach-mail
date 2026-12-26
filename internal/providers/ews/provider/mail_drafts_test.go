@@ -181,7 +181,7 @@ func TestCreateServerDraftSavesTaggedMIMEWithBccOutOfBandAndUnsentFlags(t *testi
 	srv = s
 	content := draftContent(t, "Synthetic subject", "Synthetic body", []string{"bob@example.test"}, "hidden@example.test")
 
-	draft, err := prov.CreateServerDraft(t.Context(), accountID, operationID, content)
+	draft, err := prov.CreateServerDraft(t.Context(), accountID, operationID, content, nil)
 	if err != nil {
 		t.Fatalf("CreateServerDraft() error = %v", err)
 	}
@@ -240,7 +240,7 @@ func TestCreateServerDraftOutcomes(t *testing.T) {
 				"CreateItem": func(string) (int, string) { return tc.status, tc.body(srv) },
 			})
 			srv = s
-			_, err := prov.CreateServerDraft(t.Context(), accountID, domainmail.NewDraftOperationID(), draftContent(t, "s", "b", []string{"bob@example.test"}))
+			_, err := prov.CreateServerDraft(t.Context(), accountID, domainmail.NewDraftOperationID(), draftContent(t, "s", "b", []string{"bob@example.test"}), nil)
 			if !errors.Is(err, tc.want) {
 				t.Fatalf("error = %v, want %v", err, tc.want)
 			}
@@ -271,7 +271,7 @@ func TestEWSDraftWritesRefuseAnAliasBeforeTheServer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := prov.CreateServerDraft(t.Context(), accountID, domainmail.NewDraftOperationID(), withAlias(held.Content())); !errors.Is(err, appshared.ErrUnsupportedOperation) {
+	if _, err := prov.CreateServerDraft(t.Context(), accountID, domainmail.NewDraftOperationID(), withAlias(held.Content()), nil); !errors.Is(err, appshared.ErrUnsupportedOperation) {
 		t.Errorf("CreateServerDraft error = %v, want ErrUnsupportedOperation", err)
 	}
 	if _, err := prov.UpdateServerDraft(t.Context(), accountID, update); !errors.Is(err, appshared.ErrUnsupportedOperation) {
@@ -650,7 +650,7 @@ func TestEWSDraftWritesClassifyPostDispatchUncertainThrottleAndConflictErrors(t 
 			unknown:  appmail.ErrDraftSaveOutcomeUnknown,
 			rejected: appmail.ErrDraftSaveRejected,
 			run: func(t *testing.T, prov *provider.Provider, accountID domainshared.AccountID) error {
-				_, err := prov.CreateServerDraft(t.Context(), accountID, domainmail.NewDraftOperationID(), draftContent(t, "s", "b", []string{"bob@example.test"}))
+				_, err := prov.CreateServerDraft(t.Context(), accountID, domainmail.NewDraftOperationID(), draftContent(t, "s", "b", []string{"bob@example.test"}), nil)
 				return err
 			},
 		},
@@ -834,7 +834,7 @@ func TestEWSDraftWritesPreDispatchNetworkFailureMapsToServiceUnavailable(t *test
 	}{
 		"CreateServerDraft": {
 			fn: func(t *testing.T, prov *provider.Provider, accountID domainshared.AccountID) error {
-				_, err := prov.CreateServerDraft(t.Context(), accountID, domainmail.NewDraftOperationID(), draftContent(t, "s", "b", []string{"bob@example.test"}))
+				_, err := prov.CreateServerDraft(t.Context(), accountID, domainmail.NewDraftOperationID(), draftContent(t, "s", "b", []string{"bob@example.test"}), nil)
 				return err
 			},
 			rejected: appmail.ErrDraftSaveRejected,
@@ -921,7 +921,7 @@ func TestHTMLDraftsWriteTheHTMLPartAndAnHTMLBody(t *testing.T) {
 	}
 	content := draftContent(t, "Synthetic subject", "", []string{"bob@example.test"}).WithBody(html)
 
-	if _, err := prov.CreateServerDraft(t.Context(), accountID, domainmail.NewDraftOperationID(), content); err != nil {
+	if _, err := prov.CreateServerDraft(t.Context(), accountID, domainmail.NewDraftOperationID(), content, nil); err != nil {
 		t.Fatalf("CreateServerDraft() error = %v", err)
 	}
 	mime, err := base64.StdEncoding.DecodeString(extractXMLText(server.last("CreateItem"), "MimeContent"))

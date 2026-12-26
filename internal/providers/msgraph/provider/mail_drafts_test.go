@@ -84,6 +84,7 @@ func draftJSON(overrides map[string]any) string {
 		"from":           recipientJSON("ada@example.test"),
 		"isDraft":        true,
 		"hasAttachments": false,
+		"attachments":    []any{},
 	}
 	for key, value := range overrides {
 		if value == nil {
@@ -160,7 +161,7 @@ func TestProvider_CreateServerDraftSendsOneTaggedPostAndConfirmsTheEcho(t *testi
 		})),
 	})
 
-	draft, err := p.CreateServerDraft(context.Background(), accountID, operationID, content)
+	draft, err := p.CreateServerDraft(context.Background(), accountID, operationID, content, nil)
 	if err != nil {
 		t.Fatalf("CreateServerDraft() error = %v", err)
 	}
@@ -237,7 +238,7 @@ func TestProvider_CreateServerDraftOutcomes(t *testing.T) {
 			p, accountID, graph := newDraftProvider(t, map[string]func(http.ResponseWriter, *http.Request){
 				"POST /v1.0/me/messages": respond(tc.status, tc.body),
 			})
-			_, err := p.CreateServerDraft(context.Background(), accountID, operationID, content)
+			_, err := p.CreateServerDraft(context.Background(), accountID, operationID, content, nil)
 			if !errors.Is(err, tc.want) {
 				t.Fatalf("error = %v, want %v", err, tc.want)
 			}
@@ -686,7 +687,7 @@ func TestProvider_HTMLDraftsSendHTMLAndPassTheServerDocumentUp(t *testing.T) {
 	}
 	content := withHTMLBody(t, draftContent(t, "Synthetic subject", "", "bob@example.test"), fragment)
 
-	created, err := p.CreateServerDraft(context.Background(), accountID, operationID, content)
+	created, err := p.CreateServerDraft(context.Background(), accountID, operationID, content, nil)
 	if err != nil {
 		t.Fatalf("CreateServerDraft() error = %v", err)
 	}

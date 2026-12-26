@@ -339,7 +339,7 @@ type View struct {
 
 	// pendingDraft marks a save that may have created a draft. draftBusy covers
 	// a draft read or recovery.
-	pendingDraft *domainmail.PendingDraftCreation
+	pendingDraft *domainmail.PendingDraftSave
 	draftNotice  draftNotice
 	draftBusy    bool
 

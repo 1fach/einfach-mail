@@ -33,6 +33,9 @@ const (
 	CalendarEventEditSelect            = "id,subject,location,start,end,isAllDay,originalStartTimeZone,originalEndTimeZone,type,isOrganizer,organizer,attendees,responseStatus,responseRequested,isCancelled,hideAttendees,isOnlineMeeting,isReminderOn,reminderMinutesBeforeStart,onlineMeetingProvider,seriesMasterId,recurrence,changeKey"
 	CalendarOnlineMeetingSupportSelect = "allowedOnlineMeetingProviders,defaultOnlineMeetingProvider"
 	DraftEditSelect                    = "id,subject,body,toRecipients,ccRecipients,bccRecipients,from,isDraft,hasAttachments,changeKey"
+	// DraftAttachmentSelect is what a draft read asks for of each expanded file, so the
+	// bytes of an attachment never come with the draft.
+	DraftAttachmentSelect = "id,name,contentType,size,isInline"
 	// DraftOperationPropertyID names the extended property that tags a draft with the
 	// operation ID of the request that created it. It lets a creation whose outcome is
 	// unknown be found again without creating a second draft.
@@ -402,7 +405,8 @@ func (a Authority) FindDraftByOperationIDURL(operationID string) (URL, error) {
 }
 
 func draftReadQuery() string {
-	expand := "singleValueExtendedProperties($filter=id eq '" + DraftOperationPropertyID + "')"
+	expand := "singleValueExtendedProperties($filter=id eq '" + DraftOperationPropertyID + "')," +
+		"attachments($select=" + DraftAttachmentSelect + ")"
 	return "$select=" + url.QueryEscape(DraftEditSelect) + "&$expand=" + escapeODataQuery(expand)
 }
 
@@ -477,6 +481,19 @@ func (a Authority) MessageAttachmentsCreateURL(messageID string) (URL, error) {
 		return URL{}, err
 	}
 	return a.buildURL("me/messages/"+escapedMsg+"/attachments", "")
+}
+
+// MessageAttachmentURL returns DELETE /v1.0/me/messages/{id}/attachments/{attachmentId}.
+func (a Authority) MessageAttachmentURL(messageID, attachmentID string) (URL, error) {
+	escapedMsg, err := escapeStrictPathSegment(messageID)
+	if err != nil {
+		return URL{}, err
+	}
+	escapedAtt, err := escapeStrictPathSegment(attachmentID)
+	if err != nil {
+		return URL{}, err
+	}
+	return a.buildURL("me/messages/"+escapedMsg+"/attachments/"+escapedAtt, "")
 }
 
 func (a Authority) MessageAttachmentValueURL(messageID, attachmentID string) (URL, error) {

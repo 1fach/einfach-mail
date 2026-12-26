@@ -61,7 +61,7 @@ func newUpgradedRescanFixture(t *testing.T, fromSchema int) *rescanFixture {
 
 	rewind := []string{
 		`ALTER TABLE mail_messages DROP COLUMN recipients_json`,
-		`DROP TABLE mail_pending_draft_creation`,
+		`DROP TABLE mail_pending_draft_save`,
 		`ALTER TABLE mail_messages DROP COLUMN is_draft`,
 		`ALTER TABLE calendar_pending_event_creation DROP COLUMN recurrence_json`,
 		`ALTER TABLE mail_folders DROP COLUMN unread_reported_fresh`,

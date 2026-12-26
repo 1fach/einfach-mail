@@ -298,11 +298,11 @@ func TestComposerAttachRemoveSaveDraftDisabledAndLocalReadBeforePendingSend(t *t
 	}, "file attached")
 	tt.Frame()
 
-	if h.view.canSaveDraft() {
-		t.Fatal("Save draft must be disabled while files are attached")
+	if !h.view.canSaveDraft() {
+		t.Fatal("Save draft must stay enabled while files are attached")
 	}
-	if !tt.HasText("doc.txt") || !tt.HasText(draftAttachmentsNote) {
-		t.Fatal("expected attached file and the draft note")
+	if !tt.HasText("doc.txt") {
+		t.Fatal("expected the attached file")
 	}
 
 	// A local read failure comes before SendMessage, so it must not stage a
@@ -340,12 +340,12 @@ func TestComposerAttachRemoveSaveDraftDisabledAndLocalReadBeforePendingSend(t *t
 	h.view.commit(h.view.openNewComposer)
 	h.view.commit(h.view.pickComposerAttachments)
 	waitMailUntil(t, tt, func() bool { return h.view.composer != nil && len(h.view.composer.attachments) == 1 }, "file attached again")
-	if h.view.canSaveDraft() {
-		t.Fatal("Save draft should be disabled with attachment")
+	if !h.view.canSaveDraft() {
+		t.Fatal("Save draft should stay enabled with an attachment")
 	}
 	h.view.commit(func() { h.view.composer.removeAttachment(h.view.composer.attachments[0].Path) })
 	if !h.view.canSaveDraft() {
-		t.Fatal("Save draft should re-enable after removing attachments")
+		t.Fatal("Save draft should stay enabled after removing attachments")
 	}
 }
 
@@ -564,24 +564,6 @@ func TestComposerSendIsDisabledWhileAFilePickerIsOpen(t *testing.T) {
 	h.view.commit(h.view.submitComposer)
 	if h.view.composer.inFlight || countCalls(h, "SendMail") != 0 {
 		t.Fatal("submitComposer proceeded while attachPicking")
-	}
-}
-
-func TestAttachFileIsHiddenWhenEditingABoundServerDraft(t *testing.T) {
-	t.Parallel()
-	ui.TakeTurn(t)
-	h, tt, _ := composerAttachmentHarness(t)
-	if !tt.HasText("Attach file…") {
-		t.Fatal("Attach file… should be shown for a new unbound composer")
-	}
-	h.view.commit(func() { h.view.composer.bound = true })
-	tt.Frame()
-	if tt.HasText("Attach file…") {
-		t.Fatal("Attach file… must be hidden while editing a bound server draft")
-	}
-	h.view.commit(h.view.pickComposerAttachments)
-	if h.view.composer.attachPicking {
-		t.Fatal("pickComposerAttachments ran for a bound draft")
 	}
 }
 

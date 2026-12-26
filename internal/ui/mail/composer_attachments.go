@@ -19,14 +19,39 @@ import (
 func (v *View) canAttachFiles(cs *composerState) bool {
 	return cs != nil &&
 		cs.mode == composerNewMessage &&
-		!cs.bound &&
 		v.opts.AttachmentFiles != nil &&
-		v.mailCaps().Supports(domainaccount.MailActionSend) &&
+		(cs.bound || v.mailCaps().Supports(domainaccount.MailActionSend)) &&
 		v.mailCaps().Supports(domainaccount.MailActionSendAttachments)
+}
+
+// keptFiles are the files of the bound draft that a save would leave on it.
+func (cs *composerState) keptFiles() []domainmail.Attachment {
+	if !cs.bound {
+		return nil
+	}
+	return slices.DeleteFunc(cs.draft.Attachments(), func(a domainmail.Attachment) bool {
+		return slices.Contains(cs.removed, a.ID())
+	})
+}
+
+// attachedCount is every file the message would carry: those kept on the draft
+// and those picked.
+func (cs *composerState) attachedCount() int {
+	return len(cs.keptFiles()) + len(cs.attachments)
+}
+
+// changesFiles is true once a save has files to upload or to take off.
+func (cs *composerState) changesFiles() bool {
+	return len(cs.attachments) > 0 || len(cs.removed) > 0
 }
 
 func (cs *composerState) totalAttachedBytes() int64 {
 	var total int64
+	for _, f := range cs.keptFiles() {
+		if size, ok := f.Size().Get(); ok {
+			total += size
+		}
+	}
 	for _, f := range cs.attachments {
 		if f.Size > 0 {
 			total += f.Size
@@ -75,7 +100,7 @@ func (cs *composerState) addPickedAttachments(picked []SelectedLocalFile) {
 		if cs.hasAttachmentPath(f.Path) {
 			continue
 		}
-		if len(cs.attachments) >= domainmail.MaxOutgoingAttachments {
+		if cs.attachedCount() >= domainmail.MaxOutgoingAttachments {
 			rejectedReason = fmt.Sprintf("You can attach at most %d files to one message.", domainmail.MaxOutgoingAttachments)
 			break
 		}
@@ -113,6 +138,16 @@ func (cs *composerState) removeAttachment(path string) {
 	cs.attachErr = ""
 }
 
+// removeDraftFile takes a file of the bound draft off the next save. The server
+// keeps it until that save runs.
+func (cs *composerState) removeDraftFile(id domainmail.AttachmentID) {
+	if !cs.bound || slices.Contains(cs.removed, id) {
+		return
+	}
+	cs.removed = append(slices.Clone(cs.removed), id)
+	cs.attachErr = ""
+}
+
 // buildAttachButton is the footer's paperclip. It shows only where files can be
 // attached.
 func (v *View) buildAttachButton(cs *composerState) {
@@ -124,7 +159,7 @@ func (v *View) buildAttachButton(cs *composerState) {
 			Label(label).
 			Tooltip(label).
 			Disabled(live(v, func() bool {
-				return v.composerFieldsDisabled() || cs.attachPicking || len(cs.attachments) >= domainmail.MaxOutgoingAttachments
+				return v.composerFieldsDisabled() || cs.attachPicking || cs.attachedCount() >= domainmail.MaxOutgoingAttachments
 			})).
 			OnClick(v.act(v.pickComposerAttachments)).
 			Style(
@@ -144,7 +179,10 @@ func (v *View) buildAttachButton(cs *composerState) {
 func (v *View) buildComposerAttachments(cs *composerState) {
 	disabled := live(v, func() bool { return v.composerFieldsDisabled() || cs.attachPicking })
 	files := ui.NewMemoFunc(live(v, func() []SelectedLocalFile { return cs.attachments }), slices.Equal[[]SelectedLocalFile])
-	v.show(func() bool { return v.canAttachFiles(cs) && (len(cs.attachments) > 0 || cs.attachErr != "") }, func() {
+	kept := ui.NewMemoFunc(live(v, cs.keptFiles), sameDraftFileList)
+	v.show(func() bool {
+		return (v.canAttachFiles(cs) || len(cs.keptFiles()) > 0) && (cs.attachedCount() > 0 || cs.attachErr != "")
+	}, func() {
 		ui.Column().Key(fmt.Sprintf("mail-composer-attachments-%d", cs.session)).
 			Style(
 				s.NoShrink(true), s.Gap(theme.SpaceS), s.Padding(theme.SpaceM, theme.SpaceXL),
@@ -157,6 +195,9 @@ func (v *View) buildComposerAttachments(cs *composerState) {
 						Style(s.FontSize(theme.Caption), s.TextColor(theme.Of().Danger.Base))
 				})
 				ui.Row().Style(s.Gap(theme.SpaceS), s.Wrap(true)).Children(func() {
+					ui.For(kept, func(f domainmail.Attachment) string { return f.ID().Value() }, func(f domainmail.Attachment) {
+						v.buildDraftFileChip(cs, f, disabled)
+					})
 					ui.For(files, func(f SelectedLocalFile) string { return f.Path }, func(f SelectedLocalFile) {
 						v.buildComposerAttachmentChip(cs, f, disabled)
 					})
@@ -168,10 +209,32 @@ func (v *View) buildComposerAttachments(cs *composerState) {
 // buildComposerAttachmentChip is the reader's attachment chip for a file still
 // on the disk, with its own remove button.
 func (v *View) buildComposerAttachmentChip(cs *composerState, f SelectedLocalFile, disabled func() bool) {
+	v.buildOutgoingFileChip(composerAttachmentRowKey(cs.session, f.Path), f.Name, f.ContentType, f.Size, disabled,
+		func() { cs.removeAttachment(f.Path) })
+}
+
+// buildDraftFileChip is the chip of a file the bound draft already holds on the
+// server. Its remove button takes it off the next save.
+func (v *View) buildDraftFileChip(cs *composerState, f domainmail.Attachment, disabled func() bool) {
+	size, _ := f.Size().Get()
+	v.buildOutgoingFileChip(composerAttachmentRowKey(cs.session, "server:"+f.ID().Value()), f.Name(), f.ContentType(), size, disabled,
+		func() { cs.removeDraftFile(f.ID()) })
+}
+
+// sameDraftFileList compares what a chip shows, so a rebuilt list of the same
+// files keeps its rows.
+func sameDraftFileList(a, b []domainmail.Attachment) bool {
+	return slices.EqualFunc(a, b, func(x, y domainmail.Attachment) bool {
+		xs, _ := x.Size().Get()
+		ys, _ := y.Size().Get()
+		return x.ID() == y.ID() && x.Name() == y.Name() && xs == ys
+	})
+}
+
+func (v *View) buildOutgoingFileChip(rowKey, rawName, contentType string, size int64, disabled func() bool, remove func()) {
 	p := theme.Of()
-	rowKey := composerAttachmentRowKey(cs.session, f.Path)
-	name := domainmail.SanitizeAttachmentName(f.Name)
-	meta := formatByteSize(f.Size)
+	name := domainmail.SanitizeAttachmentName(rawName)
+	meta := formatByteSize(size)
 	if label := attachmentTypeLabel(name); label != "" {
 		meta = label + " · " + meta
 	}
@@ -183,19 +246,19 @@ func (v *View) buildComposerAttachmentChip(cs *composerState, f SelectedLocalFil
 			s.Padding(theme.SpaceS), s.Background(p.Muted), s.BorderWidth(1), s.BorderColor(p.Divider), s.Radius(attachmentChipRadius),
 		).
 		Children(func() {
-			buildChipTile(rowKey+"-tile", kindTint(domainmail.PreviewKindFor(name, f.ContentType)))
+			buildChipTile(rowKey+"-tile", kindTint(domainmail.PreviewKindFor(name, contentType)))
 			ui.Column().Style(s.MinWidth(0)).Children(func() {
 				ui.Text(name).Style(s.FontSize(theme.Label), s.FontWeight(s.Medium), s.SingleLine(true))
 				ui.Text(meta).Style(s.FontSize(theme.Caption), s.TextColor(p.TextSubtle), s.SingleLine(true))
 			})
-			size := theme.Length(theme.IconXS + 6)
+			iconSize := theme.Length(theme.IconXS + 6)
 			ui.ButtonBase().Key(rowKey+"-remove").
 				Label("Remove "+name).
 				Tooltip("Remove").
 				Disabled(disabled).
-				OnClick(v.act(func() { cs.removeAttachment(f.Path) })).
+				OnClick(v.act(remove)).
 				Style(
-					s.Width(size), s.Height(size), s.NoShrink(true), s.Padding(0), s.Radius(theme.RadiusPill),
+					s.Width(iconSize), s.Height(iconSize), s.NoShrink(true), s.Padding(0), s.Radius(theme.RadiusPill),
 					s.TextColor(p.TextSubtle), s.Hover(s.Background(p.ListHover), s.TextColor(p.Text)),
 					s.Pressed(s.Background(p.Active)),
 					s.Disabled(s.TextColor(p.TextDisabled)),
